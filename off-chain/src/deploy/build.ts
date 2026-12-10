@@ -1,6 +1,7 @@
 import { deserializeDatum, type PartEntry, TxBuilder, type UTxO } from "@meshsdk/core";
 
 import type { Desk, DeskState } from "../desk.js";
+import { periodEnd } from "../assetPeriodLimit.js";
 import { buildPaymentParts } from "../payment.js";
 import { currentWalletUtxo, settingsUtxo } from "./chain.js";
 import { type DeploymentRecord, loadDeployment } from "./record.js";
@@ -42,12 +43,32 @@ export type BuildPaymentInput = {
   now?: number;
 };
 
+/** Least time a payment needs to be signed in; below this the app asks to wait for the next period. */
+export const MIN_WINDOW_MS = 15 * 60_000;
+/** Kept clear of the period boundary: the caps need the whole window inside one period. */
+const BOUNDARY_MARGIN_MS = 60_000;
+
+/**
+ * The spending caps need a transaction's whole validity window inside one
+ * period, so a window that would cross the next reset is cut short. Returns the
+ * window actually usable and whether it was shortened, or null when too little
+ * of the period is left to sign in.
+ */
+export function windowWithinPeriods(validFrom: number, wantedMs: number, intervals: number[]): { windowMs: number; shortened: boolean } | null {
+  const end = Math.min(...intervals.map((i) => periodEnd(validFrom, i))) - BOUNDARY_MARGIN_MS;
+  const usable = Math.min(wantedMs, end - validFrom);
+  if (usable < MIN_WINDOW_MS) return null;
+  return { windowMs: usable, shortened: usable < wantedMs };
+}
+
 export type BuiltPayment = {
   tx: string;
   fee: number;
   nextState: DeskState;
   /** POSIX ms after which the transaction is no longer valid. */
   validUntil: number;
+  /** True when the approval window was cut short so it ends before the caps reset. */
+  shortened: boolean;
 };
 
 /** How far back the validity window starts: slack for clock skew and a lagging indexer. */
@@ -59,6 +80,13 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
   const loaded = loadDeployment(record);
   const walletUtxo = await currentWalletUtxo(provider, record);
   const validFrom = (input.now ?? Date.now()) - VALID_FROM_SLACK_MS;
+  const fit = windowWithinPeriods(validFrom, input.windowMs + VALID_FROM_SLACK_MS, [
+    record.desk.config.tokenCap.interval,
+    record.desk.config.adaCap.interval,
+  ]);
+  if (!fit) {
+    throw new Error("The spending caps reset in under 15 minutes (at 00:00 UTC), too little time to collect signatures. Build this payment again just after the reset.");
+  }
   const built = buildPaymentParts({
     desk: loaded.desk,
     refs: loaded.refs,
@@ -72,10 +100,34 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
     invoiceId: input.invoiceId,
     signers: input.signers,
     validFrom,
-    windowMs: input.windowMs + VALID_FROM_SLACK_MS,
+    windowMs: fit.windowMs,
   });
   const { tx } = await new TxBuilder({ network: "preprod", provider }).build(built.parts as PartEntry[], {
     payer: { changeAddress: input.payer.address, utxos: input.payer.utxos },
   });
-  return { tx, fee: built.fee, nextState: built.nextState, validUntil: validFrom + input.windowMs + VALID_FROM_SLACK_MS };
+  return { tx, fee: built.fee, nextState: built.nextState, validUntil: validFrom + fit.windowMs, shortened: fit.shortened };
+}
+
+const RULE_NAMES: Record<string, string> = {
+  recipients: "supplier allow-list",
+  assets: "asset allow-list",
+  tokenCap: "spending cap for the payment token",
+  adaCap: "ADA spending cap",
+  feeCap: "network-fee ceiling",
+  treasuryFee: "treasury fee",
+};
+
+/**
+ * Which desk rule a script-evaluation failure names. The chain numbers the
+ * withdrawal scripts in ascending script-hash order ("Reward[1] failed"), so
+ * the index points at the rule at that position. Null when the message is not
+ * a script failure.
+ */
+export function refusingRule(message: string, record: DeploymentRecord): string | null {
+  const byHash = Object.entries(record.desk.hashes).find(([, h]) => message.includes(h));
+  if (byHash) return RULE_NAMES[byHash[0]] ?? byHash[0];
+  const m = /Reward\[(\d+)\]/.exec(message);
+  if (!m) return null;
+  const name = Object.entries(record.desk.hashes).sort(([, a], [, b]) => (a < b ? -1 : 1))[Number(m[1])]?.[0];
+  return name ? (RULE_NAMES[name] ?? name) : null;
 }

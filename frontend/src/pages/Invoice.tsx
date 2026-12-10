@@ -388,11 +388,13 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
       await reload();
     } catch (e) {
       const m = e instanceof Error ? e.message : "Could not build the payment.";
-      setErr(
-        m.includes("script evaluation failed")
-          ? `The desk's rules refuse this payment, so it cannot be built. ${m.split("\n")[0]}`
-          : m,
-      );
+      if (m.includes("script evaluation failed") && deployment) {
+        const { refusingRule } = await import("@mensa/deploy/build");
+        const rule = refusingRule(m, deployment);
+        setErr(`The desk's ${rule ? `${rule} rule` : "rules"} refuse this payment, so it cannot be built.`);
+      } else {
+        setErr(m);
+      }
     } finally {
       setBusy(false);
     }
@@ -406,7 +408,7 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
             Build the payment
           </div>
           <div className="slate" style={{ marginTop: 4, lineHeight: 1.5 }}>
-            Builds one transaction from the deployed desk: {units(inv.amount)} USDCx to the supplier, {units(fee)} USDCx fee to the treasury, and the invoice hash as a receipt. The desk's six rules are run before it is offered for signing, so a payment they refuse never reaches the approvers.
+            Builds one transaction from the deployed desk: {units(inv.amount)} USDCx to the supplier, {units(fee)} USDCx fee to the treasury, and the invoice hash as a receipt. The desk's six rules are run before it is offered for signing, so a payment they refuse never reaches the approvers. The spending caps reset at 00:00 UTC and a payment must be signed inside one period, so a window that would cross the reset is shortened to end before it.
           </div>
         </div>
         <div className="field">
