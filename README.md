@@ -23,6 +23,7 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | `asset_spending_period_limit`: a per-period cap on a native asset (USDCx), with 38 unit tests | New |
 | `treasury_fee`: requires the treasury output on every payment, with 13 unit tests | New |
 | Desk composition: six scripts, reference-script deployment, payment builder with fee output and receipt metadata | New (`off-chain/src/desk*.ts`, `payment.ts`) |
+| Supplier-list change: admin swaps the allow-list script, with a before/after diff and the cap state preserved | New (`supplierChange.ts`; no screen yet) |
 | Signature backend: invoices, witness merging, audit log | New (`off-chain/src/server/`) |
 | Transaction decoder and invoice checks | New (`decodeTx.ts`, `rules.ts`) |
 | Audit lookup by invoice hash, with look-alike detection | New (`audit.ts`) |
@@ -82,7 +83,7 @@ Frontend settings are optional and documented in [`frontend/.env.example`](front
 ## Status
 
 - Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
-- Not done: the preprod deployment and its addresses, an in-app transaction builder (the requester pastes the unsigned transaction), supplier-list admin with a before/after diff, and the emergency close flow.
+- Not done: the preprod deployment and its addresses, an in-app transaction builder (the requester pastes the unsigned transaction), the screen for changing the supplier list (the transaction logic is built and tested on the devnet), and the emergency close flow.
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
 ## Limits

@@ -27,6 +27,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { BlockfrostSource, describePayment, lookupReceipt } from "./audit.js";
 import { checkAgainstInvoice, decodeTx } from "./decodeTx.js";
+import { supplierChangeParts, supplierDiff, withSuppliers } from "./supplierChange.js";
 import { createApp } from "./server/app.js";
 import { Store } from "./server/db.js";
 import { meshSignatures } from "./server/signatures.js";
@@ -157,7 +158,7 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
     const walletHash = resolveScriptHash(wallet.code, wallet.version);
 
     const interval = Math.round(1_000_000 * slotConfig.slotLength);
-    const desk = buildDesk({
+    let desk = buildDesk({
       walletHash,
       walletTokenName: WALLET_TOKEN_NAME,
       suppliers: [supplier.address],
@@ -405,5 +406,62 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
     const again = await payment(supplier.address, 40 * UNIT, [a1, a3]);
     const againHash = await cosignAndSubmit(again.tx, [a1, a3]);
     expect(await received(againHash, supplier.address, TOKEN_UNIT)).toBe(BigInt(40 * UNIT));
-  }, 300_000);
+    walletUtxo = await scriptOutputOf(provider, againHash, walletAddr);
+    state = again.nextState;
+
+    // 6. Changing the supplier list. A new supplier is refused until the admin
+    //    swaps the allow-list script; the swap keeps the cap state, and a
+    //    removed supplier stops being payable.
+    const supplier2 = await fundedAccount(provider);
+    await expect(payment(supplier2.address, 5 * UNIT, [a1, a2])).rejects.toThrow(desk.hashes.recipients);
+
+    async function applySuppliers(suppliers: string[]) {
+      const next = withSuppliers(desk, suppliers);
+      const parts = supplierChangeParts({
+        wallet,
+        oldDesk: desk,
+        newDesk: next,
+        walletUtxo,
+        currentState: state,
+        admin: { kind: "key", hash: admin.keyHash },
+      });
+      const tx = await buildWith(provider, admin, parts);
+      const hash = await admin.wallet.submitTx(await admin.wallet.signTx(tx, true));
+      await waitForTx(provider, hash);
+      walletUtxo = await scriptOutputOf(provider, hash, walletAddr);
+      // The new allow-list script needs its own reference output for payments.
+      const deployTx = await buildWith(provider, stranger, deployReferenceParts([next.scripts.recipients], refHolder.address));
+      const deployHash = await stranger.wallet.submitTx(await stranger.wallet.signTx(deployTx, true));
+      await waitForTx(provider, deployHash);
+      const [ref] = (await provider.fetchUTxOs(deployHash)).filter((u) => u.output.address === refHolder.address);
+      refs.desk[0] = refScriptOf(ref, next.scripts.recipients);
+      desk = next;
+    }
+
+    const grown = [supplier.address, supplier2.address];
+    expect(supplierDiff(desk.config.suppliers, grown)).toEqual({
+      added: [supplier2.address],
+      removed: [],
+      kept: [supplier.address],
+    });
+    await applySuppliers(grown);
+
+    const second = await payment(supplier2.address, 5 * UNIT, [a1, a2]);
+    const secondHash = await cosignAndSubmit(second.tx, [a1, a2]);
+    expect(await received(secondHash, supplier2.address, TOKEN_UNIT)).toBe(BigInt(5 * UNIT));
+    walletUtxo = await scriptOutputOf(provider, secondHash, walletAddr);
+    state = second.nextState;
+
+    // The period total survived the swap: 50 + 40 + 5 plus fees is already
+    // above 90 of the 100 cap, so 11 more is refused although a fresh state
+    // would have allowed it.
+    await expect(payment(supplier2.address, 11 * UNIT, [a1, a2])).rejects.toThrow(desk.hashes.tokenCap);
+
+    // Remove the first supplier: it is no longer payable, the second still is.
+    await applySuppliers([supplier2.address]);
+    await expect(payment(supplier.address, 1 * UNIT, [a1, a2])).rejects.toThrow(desk.hashes.recipients);
+    const third = await payment(supplier2.address, 1 * UNIT, [a1, a2]);
+    const thirdHash = await cosignAndSubmit(third.tx, [a1, a2]);
+    expect(await received(thirdHash, supplier2.address, TOKEN_UNIT)).toBe(BigInt(1 * UNIT));
+  }, 420_000);
 });

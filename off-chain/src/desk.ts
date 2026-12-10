@@ -86,6 +86,7 @@ const hashOf = (s: PlutusScript) => resolveScriptHash(s.code, s.version);
 /** Build the six delegated scripts for a desk. Pure: no chain access. */
 export function buildDesk(config: DeskConfig): Desk {
   const wallet = { kind: "script" as const, hash: config.walletHash };
+  // Sorted, so the same set of addresses always gives the same script hash.
   const allowedAddresses = [
     ...new Set([
       ...config.suppliers,
@@ -93,7 +94,7 @@ export function buildDesk(config: DeskConfig): Desk {
       ...config.payerAddresses,
       FEE_ESTIMATION_CHANGE_ADDRESS,
     ]),
-  ];
+  ].sort();
   const allowedAssets: AssetList = [[config.asset.policy, [config.asset.name]]];
 
   const recipients = fullRecipientAllowListScript({

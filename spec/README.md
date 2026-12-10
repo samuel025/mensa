@@ -23,3 +23,9 @@ against: if the code and the spec disagree, one of them is wrong.
 
 - [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
   generated project. Replace it with your own protocol's spec.
+
+## Index
+
+- [`asset_spending_period_limit`](asset_spending_period_limit.md): per-period cap on a native asset.
+- [`treasury_fee`](treasury_fee.md): the 0.5% fee as a wallet rule.
+- Supplier-list change: the recipient allow-list takes the list as a parameter, so a change swaps the script. The admin's `UpdatePermissions` removes the old script and adds the new one in one transaction and leaves every other entry, including the cap state, untouched.

@@ -16,7 +16,7 @@ Approvals, supplier list, asset list, per-period cap (token and ADA), the 0.5% t
 | 4 | **Fee payer's change.** The browser cannot know which output is the payer's change. | Such outputs fail the check until the approver ticks that they recognise the address. |
 | 5 | **Receipt is not delivery.** The hash proves a payment against a file. | Documented. Match receipts to delivery in your own process. |
 | 6 | **Look-alike receipts.** Anyone can attach the same metadata label to any transaction. | The audit counts a match only if the transaction also spent from the wallet; others are listed as look-alikes. |
-| 7 | **Stale supplier list.** A supplier whose account is compromised stays on the list until it is changed. | The list change flow is not built yet. Until then, changing it means a new allow-list script and an admin update. |
+| 7 | **Stale supplier list.** A supplier whose account is compromised stays on the list until it is changed. | The admin can swap the allow-list in one transaction (`supplierChange.ts`, tested on the devnet), so removing a supplier takes effect at once. It is an admin action, so it is as safe as the admin key. There is no screen for it yet. |
 | 8 | **Dust and spam.** Unsolicited outputs sent to the wallet address. | The audit scans the wallet's transactions in bounded pages and reports when it stops early. |
 | 9 | **Preview dependencies.** ContractsLibrary v0.2.0 and `@contracts-library/meshjs@next` are previews and have not been audited as used here. | Pinned versions. Not audited. Do not hold funds you cannot afford to lose. |
 | 10 | **Approval window.** A signed transaction is valid for a bounded time; after that it must be rebuilt and re-signed. | The backend rejects signatures after the window and offers a reset. |
