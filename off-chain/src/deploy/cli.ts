@@ -6,11 +6,9 @@ import { BlockfrostProvider, KoiosProvider, MeshTxBuilder, MeshWallet, TxBuilder
 
 type Provider = BlockfrostProvider | KoiosProvider;
 
-import { INITIAL_DESK_STATE, type DeskState } from "../desk.js";
-import { buildPaymentParts } from "../payment.js";
-import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
+import { buildPayment } from "./build.js";
 import { runDeploy, waitForTx, type Account, type DeployState } from "./deploy.js";
-import { loadDeployment, type DeploymentRecord } from "./record.js";
+import { type DeploymentRecord } from "./record.js";
 import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
 
 // Preprod deployment tool.
@@ -169,39 +167,31 @@ async function deploy() {
 // ones the desk must refuse. A refusal happens when the transaction's scripts
 // are evaluated, before anything is submitted, so it has no transaction hash.
 const PAYMENTS = "../deployments/preprod-payments.json";
-const PAY_STATE = "deploy/pay-state.preprod.json";
 type Kind = "accept" | "nofee" | "stranger";
 
 async function pay(kind: Kind, amountUnits: number) {
   const p = provider();
   const acc = await accounts(p);
   const record = JSON.parse(readFileSync(RECORD, "utf8")) as DeploymentRecord;
-  const loaded = loadDeployment(record);
-  const state: DeskState = existsSync(PAY_STATE) ? (JSON.parse(readFileSync(PAY_STATE, "utf8")) as DeskState) : INITIAL_DESK_STATE;
   const supplier = kind === "stranger" ? acc.refHolder.address : record.roles.suppliers[0].address;
   const invoiceId = `INV-PREPROD-${kind.toUpperCase()}-${Date.now().toString(36)}`;
-  const validFrom = Date.now() - 5 * 60_000; // margin for clock skew and a lagging indexer
-  const built = buildPaymentParts({
-    desk: loaded.desk,
-    refs: loaded.refs,
-    walletUtxo: await currentWalletUtxo(p, record),
-    settingsUtxo: await settingsUtxoOf(p, record),
-    currentState: state,
-    supplierAddress: supplier,
-    amount: amountUnits * 1_000_000,
-    feeBps: kind === "nofee" ? 0 : record.desk.config.feeBps,
-    invoiceHash: createHash("sha256").update(invoiceId).digest("hex"), // stands in for the invoice file
-    invoiceId,
-    signers: [acc.approver1.keyHash, acc.approver2.keyHash],
-    validFrom,
-    windowMs: 20 * 60_000,
-  });
+  // `nofee` is the same payment with the fee left out, so it builds from the
+  // record with a copy that says 0 bps.
+  const used = kind === "nofee" ? { ...record, desk: { ...record.desk, config: { ...record.desk.config, feeBps: 0 } } } : record;
   const payer = acc.approver1;
-  let tx: string;
+  let built;
   try {
-    ({ tx } = await new TxBuilder({ network: "preprod", provider: p }).build(built.parts, {
-      payer: { changeAddress: payer.address, utxos: await payer.wallet.getUtxos() },
-    }));
+    built = await buildPayment({
+      record: used,
+      provider: p as never,
+      supplierAddress: supplier,
+      amount: amountUnits * 1_000_000,
+      invoiceHash: createHash("sha256").update(invoiceId).digest("hex"), // stands in for the invoice file
+      invoiceId,
+      signers: [acc.approver1.keyHash, acc.approver2.keyHash],
+      payer: { address: payer.address, utxos: await payer.wallet.getUtxos() },
+      windowMs: 15 * 60_000,
+    });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (!msg.includes("script evaluation failed")) throw e; // an outage is not a refusal
@@ -211,13 +201,11 @@ async function pay(kind: Kind, amountUnits: number) {
     return;
   }
   if (kind !== "accept") throw new Error(`the ${kind} payment was NOT refused; this is a bug`);
-  let signed = tx;
+  let signed = built.tx;
   for (const a of [acc.approver1, acc.approver2]) signed = await a.wallet.signTx(signed, true);
   const hash = await payer.wallet.submitTx(signed);
   console.log(`submitted ${hash}; waiting for it to land`);
   await waitForTx(p, hash);
-  mkdirSync("deploy", { recursive: true });
-  writeFileSync(PAY_STATE, JSON.stringify(built.nextState));
   const log = existsSync(PAYMENTS) ? (JSON.parse(readFileSync(PAYMENTS, "utf8")) as unknown[]) : [];
   log.push({ at: new Date().toISOString(), invoiceId, supplier, amount: amountUnits, fee: built.fee / 1e6, txHash: hash });
   writeFileSync(PAYMENTS, JSON.stringify(log, null, 2) + "\n");

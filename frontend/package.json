@@ -19,9 +19,11 @@
     "@meshsdk/core": "^2.0.1",
     "@meshsdk/core-cst": "^2.0.1",
     "buffer": "^6.0.3",
+    "events": "^3.3.0",
     "motion": "^15.0.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "stream-browserify": "^3.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

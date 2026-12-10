@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { Desk, Invoice, Store } from "./db.js";
+import { chainTarget, ProxyRefused } from "./chainProxy.js";
 import type { Signatures } from "./signatures.js";
 
 // HTTP API of the signature backend. It is convenience, not authority: it
@@ -21,6 +22,8 @@ export class HttpError extends Error {
 export type AppDeps = {
   store: Store;
   signatures: Signatures;
+  /** Koios base URL the chain pass-through forwards to; defaults to public preprod. */
+  chainUpstream?: string;
   /** Clock in POSIX ms; injectable for tests. */
   now?: () => number;
 };
@@ -251,6 +254,39 @@ export function createApp(deps: AppDeps) {
   }
 
   /** Node `http` request listener. */
+  async function forwardChain(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    const cors = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+      "access-control-allow-headers": "content-type",
+    };
+    let target: string;
+    try {
+      target = chainTarget(url.pathname, req.method ?? "GET", url.search, deps.chainUpstream);
+    } catch (e) {
+      if (!(e instanceof ProxyRefused)) throw e;
+      res.writeHead(403, { "content-type": "application/json", ...cors });
+      res.end(JSON.stringify({ error: e.message }));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    if (req.method === "POST") {
+      for await (const c of req) {
+        size += (c as Buffer).length;
+        if (size > MAX_BODY) throw new HttpError(413, "request body too large");
+        chunks.push(c as Buffer);
+      }
+    }
+    const up = await fetch(target, {
+      method: req.method,
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: req.method === "POST" ? Buffer.concat(chunks) : undefined,
+    });
+    res.writeHead(up.status, { "content-type": up.headers.get("content-type") ?? "application/json", ...cors });
+    res.end(Buffer.from(await up.arrayBuffer()));
+  }
+
   return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const send = (status: number, body: unknown) => {
       res.writeHead(status, {
@@ -265,6 +301,7 @@ export function createApp(deps: AppDeps) {
     try {
       if (req.method === "OPTIONS") return send(204, {});
       const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname.startsWith("/api/chain/")) return await forwardChain(req, res, url);
       let body: Json = {};
       if (req.method === "POST" || req.method === "PUT") {
         const chunks: Buffer[] = [];

@@ -1,6 +1,8 @@
 import { motion } from "motion/react";
 import { useState } from "react";
 
+import { deployment } from "../lib/deployment";
+
 import { Dots, ErrorNotice, Loading, Notice, StatusBadge } from "../components/bits";
 import { Arrow, Reveal } from "../components/ui";
 import { api, type DeskRecord, type InvoiceView } from "../lib/api";
@@ -150,9 +152,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function CreateDesk({ wallet, onDone }: { wallet: Wallet | null; onDone: (d: DeskRecord) => void }) {
-  const [name, setName] = useState("");
-  const [keys, setKeys] = useState("");
-  const [threshold, setThreshold] = useState(2);
+  const [name, setName] = useState(deployment ? "Preprod payment desk" : "");
+  const [keys, setKeys] = useState(deployment ? deployment.roles.approvers.map((a) => a.keyHash).join("\n") : "");
+  const [threshold, setThreshold] = useState(deployment?.settings.threshold ?? 2);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const list = keys.split(/[\s,]+/).filter(Boolean);
@@ -184,6 +186,11 @@ function CreateDesk({ wallet, onDone }: { wallet: Wallet | null; onDone: (d: Des
         </p>
       </Reveal>
       <form className="card form" onSubmit={submit}>
+        {deployment && (
+          <Notice kind="good" title="Prefilled from the preprod deployment">
+            These are the {deployment.roles.approvers.length} approvers in the deployed desk's Settings output, {deployment.settings.threshold} required.
+          </Notice>
+        )}
         <div className="field">
           <label htmlFor="name">Desk name</label>
           <input id="name" className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} placeholder="Accounts payable" />

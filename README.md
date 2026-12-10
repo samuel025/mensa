@@ -22,6 +22,7 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | Project layout, `giftcard` example, Justfiles | Output of `cardano-init`, left as generated (first commit) |
 | `asset_spending_period_limit`: a per-period cap on a native asset (USDCx), with 38 unit tests | New |
 | `treasury_fee`: requires the treasury output on every payment, with 13 unit tests | New |
+| Payment building from the deployment record, in the browser and the CLI (`off-chain/src/deploy/`) | New |
 | Desk composition: six scripts, reference-script deployment, payment builder with fee output and receipt metadata | New (`off-chain/src/desk*.ts`, `payment.ts`) |
 | Supplier-list change: admin swaps the allow-list script, with a before/after diff and the cap state preserved | New (`supplierChange.ts`; no screen yet) |
 | Signature backend: invoices, witness merging, audit log | New (`off-chain/src/server/`) |
@@ -108,7 +109,8 @@ A refused payment is rejected when the transaction's scripts are evaluated, befo
 ## Status
 
 - Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
-- Not done: the preprod deployment itself (the tooling is built and rehearsed on a devnet; it waits for funded wallets and an API key), an in-app transaction builder (the requester pastes the unsigned transaction), the screen for changing the supplier list (the transaction logic is built and tested on the devnet), and the emergency close flow.
+- Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Run the backend (`npm run server` in `off-chain/`) and the app (`just -f frontend/Justfile dev`).
+- Not done: the screen for changing the supplier list (the transaction logic is built and tested on the devnet), the emergency close flow, and an end-to-end browser run with a real wallet extension (the build, decode and check path was driven in headless Chrome with a stand-in wallet that returns an approver's address; signing and submitting through an extension has not been exercised).
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
 ## Limits

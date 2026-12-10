@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     resolve: {
-      alias: { "@mensa": offChain },
+      alias: { "@mensa": offChain, events: "events/", stream: "stream-browserify" }, // the chain library extends Node's EventEmitter and stream.Transform
       dedupe: ["@meshsdk/core", "@meshsdk/core-cst"],
     },
     define: { __INDEXER_URL__: JSON.stringify(root.INDEXER_URL ?? "") },

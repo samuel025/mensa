@@ -22,6 +22,7 @@ Approvals, supplier list, asset list, per-period cap (token and ADA), the 0.5% t
 | 10 | **Approval window.** A signed transaction is valid for a bounded time; after that it must be rebuilt and re-signed. | The backend rejects signatures after the window and offers a reset. |
 | 12 | **The treasury address is fixed in the fee script.** If the treasury key is lost or compromised, fee revenue goes to the wrong place until the script is replaced. | Replacing it is a new script plus an admin `UpdatePermissions`. Use a multi-signature treasury. |
 | 11 | **Duplicate payment.** The same invoice paid twice. | The backend refuses duplicate invoice numbers and file hashes per desk. Nothing on chain prevents a second payment (see OPEN_QUESTIONS 5). |
+| 13 | **The backend forwards chain reads.** `/api/chain/*` passes a fixed list of Koios read endpoints through, because Koios does not send CORS headers on real responses and a page cannot read it directly. A hostile or wrong backend could feed the builder false chain data. | It forwards nothing that writes, and the allow-list rejects `submittx` and path tricks (tested). A false view could only make a built transaction fail or be refused: the approver's screen decodes the final transaction itself, and the chain enforces the rules whatever the builder saw. |
 
 ## Not audited
 

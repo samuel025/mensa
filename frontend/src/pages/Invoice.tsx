@@ -11,6 +11,7 @@ import { short, units, when } from "../lib/format";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
+import { deployment } from "../lib/deployment";
 
 export function InvoicePage({ id, wallet }: { id: string; wallet: Wallet | null }) {
   const inv = useAsync(() => api.invoice(id), [id], (v) => (v && (v.status === "awaiting_approval" || v.status === "ready") ? 4000 : null));
@@ -163,6 +164,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
             </div>
           </Reveal>
 
+          {inv.status === "registered" && <Build inv={inv} desk={desk} wallet={wallet} reload={reload} />}
           {inv.status === "registered" && <Attach inv={inv} desk={desk} reload={reload} />}
 
           {inv.unsignedTx && (
@@ -346,6 +348,85 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
   );
 }
 
+function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRecord; wallet: Wallet | null; reload: () => Promise<void> }) {
+  const [hours, setHours] = useState(2);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!deployment) return null;
+
+  const isApprover = Boolean(wallet && deployment.roles.approvers.some((a) => a.address === wallet.address));
+  const wrongNetwork = wallet !== null && wallet.networkId !== deployment.networkId;
+  const fee = (BigInt(inv.amount) * BigInt(deployment.desk.config.feeBps)) / 10_000n;
+  const why = !wallet
+    ? "Connect a wallet that holds one of the approver keys. It pays the network fee."
+    : wrongNetwork
+      ? "Your wallet is on a different network. Switch it to the Cardano preprod test network."
+      : !isApprover
+        ? "The connected address is not one of the desk's approvers. The desk lists approver addresses as the only allowed fee payers, so build from an approver's wallet."
+        : null;
+
+  async function build() {
+    if (!wallet) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const { buildFromRecord } = await import("../lib/chain");
+      const built = await buildFromRecord({
+        supplierAddress: inv.supplierAddress,
+        amount: Number(inv.amount),
+        invoiceHash: inv.fileHash,
+        invoiceId: inv.invoiceNumber,
+        signers: desk.approvers.slice(0, desk.threshold),
+        payerAddress: wallet.address,
+        windowMs: hours * 3_600_000,
+      });
+      await api.attachTx(inv.id, {
+        unsignedTx: built.tx,
+        requiredSigners: desk.approvers.slice(0, desk.threshold),
+        validUntil: built.validUntil,
+      });
+      await reload();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "Could not build the payment.";
+      setErr(
+        m.includes("script evaluation failed")
+          ? `The desk's rules refuse this payment, so it cannot be built. ${m.split("\n")[0]}`
+          : m,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Reveal>
+      <div className="card form">
+        <div>
+          <div className="feature-heading" style={{ fontSize: 24 }}>
+            Build the payment
+          </div>
+          <div className="slate" style={{ marginTop: 4, lineHeight: 1.5 }}>
+            Builds one transaction from the deployed desk: {units(inv.amount)} USDCx to the supplier, {units(fee)} USDCx fee to the treasury, and the invoice hash as a receipt. The desk's six rules are run before it is offered for signing, so a payment they refuse never reaches the approvers.
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="bhrs">Approval window (hours)</label>
+          <input id="bhrs" className="input" type="number" min={1} max={72} value={hours} onChange={(e) => setHours(Number(e.target.value))} style={{ maxWidth: 120 }} />
+        </div>
+        {err && <Notice kind="bad">{err}</Notice>}
+        <div style={{ display: "grid", gap: 8 }}>
+          <div>
+            <button className="btn btn-aqua" disabled={busy || why !== null} onClick={() => void build()}>
+              {busy ? "Building and checking the rules…" : "Build and open for approval"} <Arrow />
+            </button>
+          </div>
+          {why && <span className="slate" style={{ fontSize: 12 }}>{why}</span>}
+        </div>
+      </div>
+    </Reveal>
+  );
+}
+
 function Attach({ inv, desk, reload }: { inv: InvoiceView; desk: DeskRecord; reload: () => Promise<void> }) {
   const [tx, setTx] = useState("");
   const [signers, setSigners] = useState<Set<string>>(new Set(desk.approvers.slice(0, desk.threshold)));
@@ -372,10 +453,10 @@ function Attach({ inv, desk, reload }: { inv: InvoiceView; desk: DeskRecord; rel
       <form className="card form" onSubmit={submit}>
         <div>
           <div className="feature-heading" style={{ fontSize: 24 }}>
-            Attach the payment transaction
+            Attach a transaction you built yourself
           </div>
           <div className="slate" style={{ marginTop: 4, lineHeight: 1.5 }}>
-            Build the unsigned payment with the off-chain package and paste its CBOR here. A builder inside this app comes with the preprod deployment.
+            Or paste an unsigned payment built elsewhere. The same checks run on it before anyone can sign.
           </div>
         </div>
         <div className="field">
