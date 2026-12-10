@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
-import { BlockfrostProvider, KoiosProvider, MeshWallet, TxBuilder } from "@meshsdk/core";
+import { BlockfrostProvider, KoiosProvider, MeshTxBuilder, MeshWallet, TxBuilder } from "@meshsdk/core";
 
 type Provider = BlockfrostProvider | KoiosProvider;
 
@@ -12,6 +12,7 @@ import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
 //
 //   npm run preprod:wallets   create the deploy keys and print their addresses
 //   npm run preprod:status    show each address's balance against what it needs
+//   npm run preprod:distribute  split the admin's funds across the other roles
 //   npm run preprod:deploy    deploy the desk and write deployments/preprod.json
 //
 // No key needed (Koios). Optional: DEMETER_API_KEY or KOIOS_TOKEN in off-chain/.env.local.
@@ -28,7 +29,16 @@ function provider(): Provider {
   const demeter = (process.env.DEMETER_API_KEY ?? "").trim();
   if (demeter) return new BlockfrostProvider(`https://${demeter}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`);
   const token = (process.env.KOIOS_TOKEN ?? "").trim();
-  return token ? new KoiosProvider("preprod", token) : new KoiosProvider("https://preprod.koios.rest/api/v1");
+  if (token) return new KoiosProvider("preprod", token);
+  // Mesh sends "Authorization: Bearer undefined" when built from a URL, and Koios
+  // answers that with 403. Drop the header so the public tier is used.
+  const koios = new KoiosProvider("https://preprod.koios.rest/api/v1");
+  const http = (koios as unknown as { _axiosInstance: { interceptors: { request: { use(f: (c: { headers: { delete(k: string): void } }) => unknown): void } } } })._axiosInstance;
+  http.interceptors.request.use((c) => {
+    c.headers.delete("Authorization");
+    return c;
+  });
+  return koios;
 }
 
 async function accounts(p: Provider): Promise<Record<Role, Account>> {
@@ -74,6 +84,25 @@ async function status() {
   }
   console.log(ready ? "\nReady to deploy." : "\nFund the addresses marked LOW, then run this again.");
   return ready;
+}
+
+// Splits the admin's balance across the other funded roles, so one faucet
+// request is enough. Sends only to the addresses in the key file.
+async function distribute() {
+  const p = provider();
+  const acc = await accounts(p);
+  const targets = ROLES.filter((r) => r !== "admin" && FUNDING_ADA[r] > 0);
+  const todo: Role[] = [];
+  for (const r of targets) if ((await balance(p, acc[r])) < BigInt(FUNDING_ADA[r]) * 1_000_000n) todo.push(r);
+  if (todo.length === 0) return console.log("Every role already has its share.");
+  const need = todo.reduce((n, r) => n + FUNDING_ADA[r], 0) + 200;
+  const have = Number(await balance(p, acc.admin)) / 1e6;
+  if (have < need) throw new Error(`admin holds ${have} tADA but needs ${need} to fund ${todo.join(", ")} and keep its own 200`);
+  const tx = new MeshTxBuilder({ fetcher: p, submitter: p });
+  for (const r of todo) tx.txOut(acc[r].address, [{ unit: "lovelace", quantity: String(FUNDING_ADA[r] * 1_000_000) }]);
+  const built = await tx.changeAddress(acc.admin.address).selectUtxosFrom(await acc.admin.wallet.getUtxos()).complete();
+  const hash = await acc.admin.wallet.submitTx(await acc.admin.wallet.signTx(built, true));
+  console.log(`Sent ${todo.map((r) => `${FUNDING_ADA[r]} to ${r}`).join(", ")}\ntx ${hash}`);
 }
 
 async function deploy() {
@@ -131,9 +160,9 @@ async function deploy() {
 }
 
 const cmd = process.argv[2];
-const run = { wallets, status, deploy }[cmd as "wallets"];
+const run = { wallets, status, distribute, deploy }[cmd as "wallets"];
 if (!run) {
-  console.log("usage: tsx src/deploy/cli.ts wallets | status | deploy");
+  console.log("usage: tsx src/deploy/cli.ts wallets | status | distribute | deploy");
   process.exit(1);
 }
 run().catch((e: unknown) => {
