@@ -146,6 +146,7 @@ The desk is deployed on the Cardano preprod network (`deployments/preprod.json` 
 | What happened | Result | Transaction |
 |---|---|---|
 | Pay a listed supplier 100 USDCx, 2 of 3 approvers sign | **Accepted.** Supplier received 100, treasury 0.5 (0.5%), wallet kept 899.5, receipt in metadata label 7770 | `edbd32f081fc5bf28fff2cdf2b8f479dcab398f7550888c54d6187ddffc38f84` |
+| Pay a listed supplier 25 USDCx **from the web app**: built in the browser, signed by two approvers with a real browser wallet, submitted from the app. Supplier received 25, treasury 0.125 (0.5%), receipt `INV-001` | **Accepted** | `7cebc842eaa70d5e6a3f9437f152c891bc6243bcd74688af4453b2e68ae9e562` |
 | Same payment with no treasury fee | **Refused** by the `treasury_fee` script | none (see below) |
 | Pay an address that is not on the supplier list | **Refused** by the `recipients` script | none (see below) |
 
@@ -155,7 +156,8 @@ A refused payment is rejected when the transaction's scripts are evaluated, befo
 
 - Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
 - Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Start it all with `just -f frontend/Justfile preprod`.
-- Not done: the screen for changing the supplier list (the transaction logic is built and tested on the devnet), the emergency close flow, and an end-to-end browser run with a real wallet extension (the build, decode and check path was driven in headless Chrome with a stand-in wallet that returns an approver's address; signing and submitting through an extension has not been exercised).
+- Verified with a real wallet: connecting a browser wallet, building the payment, signing as two different approvers, submitting, and finding it again on the audit page. The first payment above and the 50 USDCx one were made from a command-line tool; the 25 USDCx one went through the app.
+- Not done: the screen for changing the supplier list (the transaction logic is built and tested on the devnet) and the emergency close flow.
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
 ## Limits
