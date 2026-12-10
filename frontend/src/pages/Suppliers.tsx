@@ -5,29 +5,17 @@ import { Person } from "../components/people";
 import { useDirectory } from "../lib/directory";
 import { Arrow, Reveal } from "../components/ui";
 import { api } from "../lib/api";
-import { builderProvider } from "../lib/provider";
+import { applyRulesChange, CHANGE_STEPS, friendlyError, previewRulesChange, type Step } from "../lib/applyChange";
 import { loadLiveDesk, type LiveDesk } from "../lib/liveDesk";
 import { short, when } from "../lib/format";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
-import type { BuildTx } from "@mensa/deploy/suppliers";
 
 // The supplier allow-list: the addresses the desk is allowed to pay. Changing it
 // swaps one rule script, so it takes two admin transactions (swap the rule, then
 // publish the new rule's script). Everything else, including the spending totals
 // so far in the period, is carried over untouched.
-
-type Step = { label: string; state: "todo" | "doing" | "done" | "failed"; detail?: string };
-
-const STEPS = [
-  "Prepare the change",
-  "Approve in your wallet (1 of 2)",
-  "Wait for the network",
-  "Approve in your wallet (2 of 2)",
-  "Wait for the network",
-  "Save the new list",
-];
 
 const ADDRESS = /^addr_test1[0-9a-z]{50,}$/;
 
@@ -58,31 +46,25 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [diffInfo, setDiffInfo] = useState<{ added: string[]; removed: string[]; kept: string[]; oldHash: string; newHash: string } | null>(null);
 
   const addresses = draft;
   const problems: string[] = [];
-  // Hash of the rule the typed list would produce. Approvers' and the treasury's
-  // addresses are always payable, so adding only those leaves the hash unchanged.
-  const [newHash, setNewHash] = useState<string | null>(null);
+  // What the typed list would do on chain. Approvers' and the treasury's addresses
+  // are always payable, so adding only those changes no script.
+  const [preview, setPreview] = useState<{ changed: string[]; resumable: boolean } | null>(null);
   useEffect(() => {
     let alive = true;
-    setNewHash(null);
-    if (problems.length > 0 || addresses.length === 0) return;
-    void import("@mensa/deploy/suppliers").then((lib) => {
-      try {
-        if (alive) setNewHash(lib.recipientsHashFor(record, addresses));
-      } catch {
-        if (alive) setNewHash(null);
-      }
-    });
+    setPreview(null);
+    if (draft.length === 0) return;
+    previewRulesChange(live, { suppliers: draft })
+      .then((p) => alive && setPreview({ changed: p.changed, resumable: p.resumable }))
+      .catch(() => alive && setPreview(null));
     return () => {
       alive = false;
     };
-  }, [draft, record]);
-  const noop = newHash !== null && newHash === record.desk.hashes.recipients;
-  // The swap already happened on chain but the new script was never published.
-  const resumable = newHash !== null && live.datumHashes.includes(newHash) && newHash !== record.desk.hashes.recipients;
+  }, [draft, live]);
+  const noop = preview !== null && preview.changed.length === 0;
+  const resumable = Boolean(preview?.resumable);
   const isAdmin = Boolean(wallet && wallet.keyHash === record.roles.admin.keyHash);
   const added = addresses.filter((a) => !current.includes(a));
   const removed = current.filter((a) => !addresses.includes(a));
@@ -102,95 +84,25 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
               ? "No changes to save."
               : noop
                 ? "These suppliers are already payable, so there is nothing to save."
-                : newHash === null
+                : preview === null
                   ? "Checking the list…"
                   : null;
-
-  function mark(i: number, state: Step["state"], detail?: string) {
-    setSteps((s) => s && s.map((x, n) => (n === i ? { ...x, state, detail } : x)));
-  }
 
   async function apply() {
     if (!wallet) return;
     setBusy(true);
     setErr(null);
-    setSteps(STEPS.map((label) => ({ label, state: "todo" })));
-    let at = 0;
+    setSteps(CHANGE_STEPS.map((label) => ({ label, state: "todo" })));
     try {
-      const [lib, provider, mesh] = await Promise.all([import("@mensa/deploy/suppliers"), builderProvider(), import("@meshsdk/core")]);
-      const build: BuildTx = async (parts, payer) => {
-        const { tx } = await new mesh.TxBuilder({ network: "preprod", provider }).build(parts, {
-          payer: { changeAddress: payer.address, utxos: payer.utxos },
-        });
-        return tx;
-      };
-      const admin = async () => {
-        const utxos = await provider.fetchAddressUTxOs(wallet.address);
-        if (utxos.length === 0) throw new Error("The administrator's wallet has no test funds, or the network could not be reached.");
-        return { address: wallet.address, utxos };
-      };
-      const waitFor = async (hash: string) => {
-        const until = Date.now() + 240_000;
-        while (Date.now() < until) {
-          try {
-            if ((await provider.fetchUTxOs(hash)).length > 0) return;
-          } catch {
-            // not indexed yet
-          }
-          await new Promise((r) => setTimeout(r, 3000));
-        }
-        throw new Error("The network is taking longer than usual. Reload this page in a minute and save again: steps already done are not repeated.");
-      };
-      const { buildSupplierChange, buildRecipientsReference, findReferenceOutput } = lib;
-      const input = { record, build, admin: await admin(), suppliers: addresses };
-
-      // Resume support: if the swap already happened (the wallet lists the new
-      // rule) but the new script was never published, skip straight to publishing.
-      const swapped = resumable;
-
-      at = 0;
-      mark(0, "doing");
-      let planned: Awaited<ReturnType<typeof buildSupplierChange>> | null = null;
-      if (!swapped) planned = await buildSupplierChange({ ...input, provider });
-      setDiffInfo(planned ? { ...planned.diff, oldHash: planned.oldRecipientsHash, newHash: planned.newRecipientsHash } : null);
-      mark(0, "done", swapped ? "already done, continuing" : undefined);
-
-      at = 1;
-      if (planned) {
-        mark(1, "doing", "check your wallet");
-        const witness = await wallet.api.signTx(planned.tx, true);
-        const hash = await wallet.api.submitTx(await mesh.addWitnesses(planned.tx, witness));
-        mark(1, "done", short(hash, 10, 6));
-        at = 2;
-        mark(2, "doing");
-        await waitFor(hash);
-      } else {
-        mark(1, "done", "skipped");
-        at = 2;
-        mark(2, "done", "skipped");
-      }
-      mark(2, "done");
-
-      at = 3;
-      mark(3, "doing", "check your wallet");
-      const ref = await buildRecipientsReference({ ...input, admin: await admin() });
-      const refWitness = await wallet.api.signTx(ref.tx, true);
-      const refHash = await wallet.api.submitTx(await mesh.addWitnesses(ref.tx, refWitness));
-      mark(3, "done", short(refHash, 10, 6));
-      at = 4;
-      mark(4, "doing");
-      await waitFor(refHash);
-      mark(4, "done");
-
-      at = 5;
-      mark(5, "doing");
-      const out = await findReferenceOutput(provider, refHash, record);
-      await api.addSupplierVersion({ suppliers: addresses, recipientsHash: ref.recipientsHash, ref: out });
-      mark(5, "done");
+      await applyRulesChange({
+        wallet,
+        live,
+        change: { suppliers: draft },
+        mark: (i, state, detail) => setSteps((s) => s && s.map((x, n) => (n === i ? { ...x, state, detail } : x))),
+      });
       await reload();
     } catch (e) {
-      mark(at, "failed", e instanceof Error ? e.message.slice(0, 200) : "failed");
-      setErr(/declin|cancel|reject|denied/i.test(String((e as { info?: string })?.info ?? (e as Error)?.message ?? "")) ? "You cancelled in your wallet. Nothing was changed; you can save again when ready." : e instanceof Error ? e.message : "The change did not complete.");
+      setErr(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -363,19 +275,6 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                 Rule script <span className="mono">{short(record.desk.hashes.recipients, 12, 8)}</span>
                 {live.version ? ` · changed ${when(Date.parse(live.version.createdAt ?? "") || Date.now())}` : " · as first set up"}
               </span>
-              {live.versions.length > 0 && (
-                <ul className="timeline" style={{ marginTop: 10 }}>
-                  {live.versions.map((v) => (
-                    <li key={v.recipientsHash + v.ref.txHash}>
-                      <span>
-                        <time>{when(Date.parse(v.createdAt))}</time>
-                        {v.suppliers.length} supplier{v.suppliers.length === 1 ? "" : "s"} · {short(v.recipientsHash, 8, 4)}
-                        {live.version?.recipientsHash === v.recipientsHash && <b style={{ marginLeft: 8 }}>in force</b>}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
           </details>
         </Reveal>

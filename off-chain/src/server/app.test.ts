@@ -167,27 +167,38 @@ describe("signature backend", () => {
   });
 });
 
-describe("supplier versions", () => {
+describe("desk versions", () => {
   it("stores a version, lists newest first, and rejects malformed input", async () => {
     const app = createApp({ store: new Store(), signatures: fake });
     const server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const post = (b: unknown) => fetch(`${base}/api/suppliers`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
-    const v = (h: string, ix = 0) => ({ suppliers: ["addr_test1aaa", "addr_test1aaa", "addr_test1bbb"], recipientsHash: h, ref: { txHash: "ab".repeat(32), outputIndex: ix } });
+    const post = (b: unknown) => fetch(`${base}/api/versions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    const RULES = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"];
+    const v = (h: string, max = 500_000_000) => ({
+      suppliers: ["addr_test1aaa", "addr_test1aaa", "addr_test1bbb"],
+      limits: { tokenMax: max, adaMax: 50_000_000, maxFee: 3_000_000 },
+      hashes: Object.fromEntries(RULES.map((k, i) => [k, i === 0 ? h : "aa".repeat(28)])),
+      refs: Object.fromEntries(RULES.map((k, i) => [k, { txHash: "ab".repeat(32), outputIndex: i }])),
+    });
     try {
       expect((await post(v("11".repeat(28)))).status).toBe(201);
-      expect((await post(v("22".repeat(28), 1))).status).toBe(201);
-      await post(v("22".repeat(28), 1)); // the same version again changes nothing
-      const list = (await (await fetch(`${base}/api/suppliers`)).json()) as { recipientsHash: string; suppliers: string[] }[];
-      expect(list.map((x) => x.recipientsHash)).toEqual(["22".repeat(28), "11".repeat(28)]);
+      expect((await post(v("22".repeat(28), 400_000_000))).status).toBe(201);
+      await post(v("22".repeat(28), 400_000_000)); // the same version again changes nothing
+      const list = (await (await fetch(`${base}/api/versions`)).json()) as { hashes: Record<string, string>; suppliers: string[]; limits: { tokenMax: number } }[];
+      expect(list.map((x) => x.hashes.recipients)).toEqual(["22".repeat(28), "11".repeat(28)]);
       expect(list[0].suppliers).toEqual(["addr_test1aaa", "addr_test1bbb"]); // de-duplicated
+      expect(list[0].limits.tokenMax).toBe(400_000_000);
+      const good = v("11".repeat(28));
       for (const bad of [
-        { ...v("11".repeat(28)), suppliers: [] },
-        { ...v("11".repeat(28)), suppliers: ["not-an-address"] },
-        { ...v("zz"), },
-        { ...v("11".repeat(28)), ref: { txHash: "nope", outputIndex: 0 } },
-        { ...v("11".repeat(28)), ref: { txHash: "ab".repeat(32), outputIndex: -1 } },
+        { ...good, suppliers: [] },
+        { ...good, suppliers: ["not-an-address"] },
+        { ...good, hashes: { ...good.hashes, tokenCap: "zz" } },
+        { ...good, limits: { ...good.limits, tokenMax: -5 } },
+        { ...good, limits: { ...good.limits, maxFee: 1.5 } },
+        { ...good, refs: { ...good.refs, feeCap: { txHash: "nope", outputIndex: 0 } } },
+        { ...good, refs: { ...good.refs, feeCap: { txHash: "ab".repeat(32), outputIndex: -1 } } },
+        { ...good, refs: { ...good.refs, adaCap: undefined } },
       ]) {
         expect((await post(bad)).status).toBe(400);
       }

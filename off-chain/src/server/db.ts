@@ -39,10 +39,12 @@ export type Invoice = {
   createdAt: string;
 };
 
-export type SupplierVersionRow = {
-  recipientsHash: string;
+/** A change to the desk's rules, kept as the complete state after it. Untrusted: readers check it against the chain. */
+export type DeskVersionRow = {
   suppliers: string[];
-  ref: { txHash: string; outputIndex: number };
+  limits: { tokenMax: number; adaMax: number; maxFee: number };
+  hashes: Record<string, string>;
+  refs: Record<string, { txHash: string; outputIndex: number }>;
   createdAt: string;
 };
 
@@ -85,14 +87,11 @@ CREATE TABLE IF NOT EXISTS approvals (
   created_at TEXT NOT NULL,
   PRIMARY KEY (invoice_id, key_hash)
 );
-CREATE TABLE IF NOT EXISTS supplier_versions (
+CREATE TABLE IF NOT EXISTS desk_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  recipients_hash TEXT NOT NULL,
-  suppliers TEXT NOT NULL,
-  ref_tx_hash TEXT NOT NULL,
-  ref_output_index INTEGER NOT NULL,
-  created_at TEXT NOT NULL,
-  UNIQUE (recipients_hash, ref_tx_hash, ref_output_index)
+  fingerprint TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS labels (
   key TEXT PRIMARY KEY,
@@ -154,27 +153,23 @@ export class Store {
     return Object.fromEntries(rows.map((r) => [r.key, r.name]));
   }
 
-  // ------------------------------------------------- supplier versions
-  // Every supplier-list change the admin has made, kept so a screen can show the
-  // list and a payment can find the reference output. The chain is the authority:
-  // readers check each version against the wallet's script hashes before using it.
+  // ------------------------------------------------------ desk versions
+  // Every change the admin has made to the supplier list or limits, kept so a
+  // screen can show it and a payment can find the reference outputs. The chain is
+  // the authority: readers check each version against the wallet's script hashes
+  // before using it.
 
-  insertSupplierVersion(v: SupplierVersionRow): void {
+  insertDeskVersion(fingerprint: string, v: DeskVersionRow): void {
     this.db
-      .prepare("INSERT OR IGNORE INTO supplier_versions (recipients_hash, suppliers, ref_tx_hash, ref_output_index, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(v.recipientsHash, JSON.stringify(v.suppliers), v.ref.txHash, v.ref.outputIndex, v.createdAt);
+      .prepare("INSERT OR IGNORE INTO desk_versions (fingerprint, payload, created_at) VALUES (?, ?, ?)")
+      .run(fingerprint, JSON.stringify(v), v.createdAt);
   }
 
   /** Newest first. */
-  listSupplierVersions(limit = 50): SupplierVersionRow[] {
-    return (
-      this.db.prepare("SELECT * FROM supplier_versions ORDER BY id DESC LIMIT ?").all(limit) as Row[]
-    ).map((r) => ({
-      recipientsHash: r.recipients_hash as string,
-      suppliers: JSON.parse(r.suppliers as string) as string[],
-      ref: { txHash: r.ref_tx_hash as string, outputIndex: Number(r.ref_output_index) },
-      createdAt: r.created_at as string,
-    }));
+  listDeskVersions(limit = 50): DeskVersionRow[] {
+    return (this.db.prepare("SELECT payload FROM desk_versions ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map(
+      (r) => JSON.parse(r.payload as string) as DeskVersionRow,
+    );
   }
 
   // ------------------------------------------------------------- desks

@@ -22,6 +22,14 @@ export function short(text: string, head = 8, tail = 6): string {
   return text.length <= head + tail + 1 ? text : `${text.slice(0, head)}…${text.slice(-tail)}`;
 }
 
+/** "in about 5 hours", "in 40 minutes": how long until a time, for people. */
+export function timeUntil(ms: number): string {
+  const mins = Math.max(0, Math.round((ms - Date.now()) / 60_000));
+  if (mins < 60) return mins <= 1 ? "in a minute" : `in ${mins} minutes`;
+  const h = Math.round(mins / 60);
+  return `in about ${h} hour${h === 1 ? "" : "s"}`;
+}
+
 export function when(iso: string | number): string {
   const d = new Date(iso);
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });

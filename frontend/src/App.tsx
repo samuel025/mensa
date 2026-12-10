@@ -7,6 +7,7 @@ import { useWallet } from "./lib/wallet";
 import { AuditPage } from "./pages/Audit";
 import { DeskPage } from "./pages/Desk";
 import { InvoicePage } from "./pages/Invoice";
+import { SettingsPage } from "./pages/Settings";
 import { SuppliersPage } from "./pages/Suppliers";
 import { TeamPage } from "./pages/Team";
 import { Landing } from "./pages/Landing";
@@ -22,6 +23,7 @@ export function App() {
   if (path === "/") page = <Landing />;
   else if (path === "/desk") page = <DeskPage wallet={wallet.wallet} />;
   else if (path === "/desk/suppliers") page = <SuppliersPage wallet={wallet.wallet} />;
+  else if (path === "/desk/settings") page = <SettingsPage wallet={wallet.wallet} />;
   else if (path === "/desk/team") page = <TeamPage wallet={wallet.wallet} />;
   else if (path === "/desk/new") page = <NewInvoicePage query={query} />;
   else if (inv) page = <InvoicePage id={inv[1]} wallet={wallet.wallet} />;

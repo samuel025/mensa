@@ -1,3 +1,5 @@
+import type { DeskVersion } from "@mensa/deploy/versions";
+
 import { config } from "../config";
 
 // Client for the signature backend (off-chain/src/server/app.ts).
@@ -25,7 +27,7 @@ export type InvoiceView = {
   log: { at: string; event: string; detail: string }[];
 };
 
-export type SupplierVersionView = { suppliers: string[]; recipientsHash: string; ref: { txHash: string; outputIndex: number }; createdAt: string };
+export type DeskVersionView = DeskVersion & { createdAt: string };
 
 export class ApiError extends Error {
   constructor(
@@ -55,9 +57,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   labels: () => call<Record<string, string>>("GET", "/api/labels"),
   setLabel: (key: string, name: string) => call<{ key: string; name: string }>("PUT", "/api/labels", { key, name }),
-  supplierVersions: () => call<SupplierVersionView[]>("GET", "/api/suppliers"),
-  addSupplierVersion: (b: { suppliers: string[]; recipientsHash: string; ref: { txHash: string; outputIndex: number } }) =>
-    call<SupplierVersionView>("POST", "/api/suppliers", b),
+  deskVersions: () => call<DeskVersionView[]>("GET", "/api/versions"),
+  addDeskVersion: (b: Omit<DeskVersionView, "createdAt">) => call<DeskVersionView>("POST", "/api/versions", b),
   desks: () => call<DeskRecord[]>("GET", "/api/desks"),
   createDesk: (b: { name: string; approvers: string[]; threshold: number }) => call<DeskRecord>("POST", "/api/desks", b),
   invoices: (deskId?: string) => call<InvoiceView[]>("GET", `/api/invoices${deskId ? `?deskId=${deskId}` : ""}`),

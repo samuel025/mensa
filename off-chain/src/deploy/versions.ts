@@ -1,0 +1,172 @@
+import type { PartEntry, UTxO } from "@meshsdk/core";
+
+import { type Desk, type DeskState } from "../desk.js";
+import { deployReferenceParts } from "../deskParts.js";
+import {
+  changedRules,
+  type Limits,
+  limitsOfConfig,
+  RULE_KEYS,
+  type RuleKey,
+  rulesChangeParts,
+  type RulesChange,
+  supplierDiff,
+  type SupplierDiff,
+  withChanges,
+} from "../supplierChange.js";
+import { currentWalletUtxo } from "./chain.js";
+import { datumScriptHashes, readDeskState } from "./build.js";
+import { type DeploymentRecord, loadDeployment, type OutRef } from "./record.js";
+
+// Changing a deployed desk's rules (supplier list, spending limits) end to end,
+// without a command line. A change is two admin transactions: (1) swap the
+// changed rule scripts in the wallet, (2) publish the new scripts as reference
+// outputs so payments can use them. The result is a `DeskVersion`: the complete
+// state of the desk after the change. The deployment record stays as it was
+// deployed; a version is applied on top of it, and only after it has been
+// checked against the script hashes the wallet lists on chain.
+
+type Reader = Parameters<typeof currentWalletUtxo>[0];
+
+/** Builds an unsigned transaction for `parts`, `payer` paying and taking change. */
+export type BuildTx = (parts: PartEntry[], payer: { address: string; utxos: UTxO[] }) => Promise<string>;
+
+export type DeskVersion = {
+  suppliers: string[];
+  limits: Limits;
+  /** All six rule script hashes after the change. */
+  hashes: Desk["hashes"];
+  /** The reference output holding each rule's script. */
+  refs: Record<RuleKey, OutRef>;
+  createdAt?: string;
+};
+
+export { RULE_KEYS, type Limits, type RuleKey, type RulesChange };
+
+/** The suppliers a record says the desk pays. */
+export const suppliersOf = (record: DeploymentRecord): string[] => record.desk.config.suppliers;
+export const limitsOf = (record: DeploymentRecord): Limits => limitsOfConfig(record.desk.config);
+
+/** The record with `version` applied. Throws if the version's own hashes do not follow from its contents. */
+export function applyDeskVersion(record: DeploymentRecord, version: DeskVersion): DeploymentRecord {
+  const desk = withChanges(loadDeployment(record).desk, { suppliers: version.suppliers, limits: version.limits });
+  for (const k of RULE_KEYS) {
+    if (desk.hashes[k] !== version.hashes[k]) throw new Error(`the version does not produce the ${k} script hash it claims`);
+    if (!version.refs[k]) throw new Error(`the version has no reference for ${k}`);
+  }
+  return {
+    ...record,
+    desk: { config: { ...desk.config, suppliers: [...new Set(version.suppliers)] }, hashes: desk.hashes },
+    references: {
+      ...record.references,
+      desk: RULE_KEYS.map((k) => ({ reference: version.refs[k], scriptHash: desk.hashes[k], version: "V3" as const })),
+    },
+  };
+}
+
+export type LiveDesk = {
+  record: DeploymentRecord;
+  /** The version in force, or null when the record as deployed is. */
+  version: DeskVersion | null;
+  /** True when what is in force matches the script hashes the wallet lists on chain. */
+  verified: boolean;
+};
+
+/**
+ * The desk as it stands on chain. `versions` come from anywhere (a backend, a
+ * file) and are not trusted: the newest one whose six script hashes the wallet
+ * datum actually lists wins; otherwise the record as deployed, if that still
+ * matches. A junk or outdated entry can never redirect a payment.
+ */
+export function resolveLiveDesk(record: DeploymentRecord, versions: DeskVersion[], walletUtxo: UTxO): LiveDesk {
+  const listed = new Set(datumScriptHashes(walletUtxo));
+  for (const v of versions) {
+    if (!RULE_KEYS.every((k) => listed.has(v.hashes[k]))) continue;
+    try {
+      return { record: applyDeskVersion(record, v), version: v, verified: true };
+    } catch {
+      // a version that does not hold together is skipped
+    }
+  }
+  return { record, version: null, verified: RULE_KEYS.every((k) => listed.has(record.desk.hashes[k])) };
+}
+
+/** What a change would do, without touching the chain: for the screen to preview and for tests. */
+export function previewChange(record: DeploymentRecord, change: RulesChange) {
+  const oldDesk = loadDeployment(record).desk;
+  const newDesk = withChanges(oldDesk, change);
+  return {
+    newDesk,
+    changed: changedRules(oldDesk, newDesk),
+    newHashes: newDesk.hashes,
+    supplierDiff: supplierDiff(record.desk.config.suppliers, newDesk.config.suppliers),
+  };
+}
+
+export type RulesChangeInput = {
+  /** The desk as it stands now (after `resolveLiveDesk`). */
+  record: DeploymentRecord;
+  provider: Reader;
+  build: BuildTx;
+  /** The admin's address and UTxOs: the admin key authorises the change and pays for it. */
+  admin: { address: string; utxos: UTxO[] };
+} & RulesChange;
+
+export type PlannedChange = {
+  tx: string;
+  changed: RuleKey[];
+  newHashes: Desk["hashes"];
+  supplierDiff: SupplierDiff;
+};
+
+/** Step 1: the admin's transaction that swaps every changed rule script. */
+export async function buildRulesChange(input: RulesChangeInput): Promise<PlannedChange> {
+  const { record } = input;
+  const loaded = loadDeployment(record);
+  const walletUtxo = await currentWalletUtxo(input.provider, record);
+  const preview = previewChange(record, input);
+  const parts = rulesChangeParts({
+    wallet: loaded.wallet,
+    oldDesk: loaded.desk,
+    newDesk: preview.newDesk,
+    walletUtxo,
+    currentState: readDeskState(loaded.desk, walletUtxo) as DeskState,
+    admin: { kind: "key", hash: record.roles.admin.keyHash },
+  });
+  return { tx: await input.build(parts, input.admin), changed: preview.changed, newHashes: preview.newHashes, supplierDiff: preview.supplierDiff };
+}
+
+/** Step 2: publish the changed scripts as reference outputs, one transaction, at the record's reference address. */
+export async function buildRulesReferences(input: Omit<RulesChangeInput, "provider">): Promise<{ tx: string; changed: RuleKey[] }> {
+  const { newDesk, changed } = previewChange(input.record, input);
+  const tx = await input.build(
+    deployReferenceParts(
+      changed.map((k) => newDesk.scripts[k]),
+      input.record.roles.refHolder.address,
+    ),
+    input.admin,
+  );
+  return { tx, changed };
+}
+
+/** The reference outputs of `tx` at the reference address, in the order the scripts were published. */
+export async function findReferenceOutputs(provider: Reader, txHash: string, record: DeploymentRecord, count: number): Promise<OutRef[]> {
+  const outs = (await provider.fetchUTxOs(txHash))
+    .filter((u) => u.output.address === record.roles.refHolder.address)
+    .map((u) => u.input.outputIndex)
+    .sort((a, b) => a - b);
+  if (outs.length !== count) throw new Error(`expected ${count} reference output(s) in the transaction, found ${outs.length}`);
+  return outs.map((outputIndex) => ({ txHash, outputIndex }));
+}
+
+/** The complete version after a change: new references for the changed scripts, the current ones for the rest. */
+export function versionAfter(record: DeploymentRecord, change: RulesChange, changed: RuleKey[], newRefs: OutRef[]): DeskVersion {
+  const { newDesk } = previewChange(record, change);
+  const refs = Object.fromEntries(
+    RULE_KEYS.map((k, i) => {
+      const at = changed.indexOf(k);
+      return [k, at >= 0 ? newRefs[at] : record.references.desk[i].reference];
+    }),
+  ) as Record<RuleKey, OutRef>;
+  return { suppliers: [...new Set(newDesk.config.suppliers)], limits: limitsOfConfig(newDesk.config), hashes: newDesk.hashes, refs };
+}

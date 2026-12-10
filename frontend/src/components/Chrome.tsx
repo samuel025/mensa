@@ -147,6 +147,9 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
             <Link to="/desk/team" aria-current={path === "/desk/team" ? "page" : undefined}>
               Team
             </Link>
+            <Link to="/desk/settings" aria-current={path === "/desk/settings" ? "page" : undefined}>
+              Settings
+            </Link>
             <Link to="/audit" aria-current={path === "/audit" ? "page" : undefined}>
               Proof of payment
             </Link>

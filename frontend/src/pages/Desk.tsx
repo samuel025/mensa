@@ -7,7 +7,7 @@ import { Arrow, Reveal } from "../components/ui";
 import { api, type DeskRecord, type InvoiceStatus, type InvoiceView } from "../lib/api";
 import { deployment } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
-import { short, units } from "../lib/format";
+import { short, timeUntil, units } from "../lib/format";
 import { loadLiveDeskCached } from "../lib/liveDesk";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
@@ -42,7 +42,6 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
   const st = live.value?.status;
 
   const usedPct = st && st.limit > 0n ? Number((st.used * 100n) / st.limit) : 0;
-  const hoursLeft = st ? Math.max(0, Math.round((st.resetsAt - Date.now()) / 3_600_000)) : 0;
 
   return (
     <Shell>
@@ -123,7 +122,7 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
             <div className={`meter ${usedPct >= 100 ? "full" : usedPct >= 80 ? "warn" : ""}`}>
               <i style={{ width: `${Math.min(100, usedPct)}%` }} />
             </div>
-            <span>{st ? `Resets in about ${hoursLeft} hour${hoursLeft === 1 ? "" : "s"}` : "Reading the desk…"}</span>
+            <span>{st ? `Resets ${timeUntil(st.resetsAt)}` : "Reading the desk…"}</span>
           </div>
           <div className="figure">
             <small>In progress</small>

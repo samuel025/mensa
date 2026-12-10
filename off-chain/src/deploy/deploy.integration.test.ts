@@ -18,13 +18,15 @@ import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
 import { type DeployState, runDeploy } from "./deploy.js";
 import { readDeskState } from "./build.js";
 import {
-  applySupplierVersion,
-  buildRecipientsReference,
-  buildSupplierChange,
-  findReferenceOutput,
+  applyDeskVersion,
+  buildRulesChange,
+  buildRulesReferences,
+  type DeskVersion,
+  findReferenceOutputs,
+  type RulesChange,
   resolveLiveDesk,
-  type SupplierVersion,
-} from "./suppliers.js";
+  versionAfter,
+} from "./versions.js";
 import { loadDeployment, type DeploymentRecord } from "./record.js";
 
 const UNIT = 1_000_000;
@@ -134,7 +136,7 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     // Before: the new supplier is not payable, and the record as deployed is the live desk.
     const before = resolveLiveDesk(record, [], await currentWalletUtxo(provider, record));
     expect(before).toMatchObject({ version: null, verified: true });
-    const payTo = async (live: DeploymentRecord, to: string) => {
+    const payTo = async (live: DeploymentRecord, to: string, units = 5) => {
       const l = loadDeployment(live);
       const wu = await currentWalletUtxo(provider, live);
       const sl = unixTimeToEnclosingSlot(await chainNowMs(), slots);
@@ -145,7 +147,7 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
         settingsUtxo: await settingsUtxoOf(provider, live),
         currentState: readDeskState(l.desk, wu),
         supplierAddress: to,
-        amount: 5 * UNIT,
+        amount: units * UNIT,
         feeBps: live.desk.config.feeBps,
         invoiceHash: "ef".repeat(32),
         invoiceId: "INV-NEW-SUPPLIER",
@@ -156,30 +158,32 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     };
     await expect(buildWith(provider, a1, (await payTo(record, supplier2.address)).parts)).rejects.toThrow(record.desk.hashes.recipients);
 
-    // Step 1 and 2: the admin swaps the allow-list script, then publishes the new one.
-    const grown = [...record.desk.config.suppliers, supplier2.address];
-    const planned = await buildSupplierChange({ record, provider, build: buildAsAdmin, admin: await asAdmin(), suppliers: grown });
-    expect(planned.diff).toEqual({ added: [supplier2.address], removed: [], kept: record.desk.config.suppliers });
-    const changeHash = await submitAs(admin, planned.tx);
-    const refTx = await buildRecipientsReference({ record, build: buildAsAdmin, admin: await asAdmin(), suppliers: grown });
-    expect(refTx.recipientsHash).toBe(planned.newRecipientsHash);
-    const refHash = await submitAs(admin, refTx.tx);
-    const version: SupplierVersion = {
-      suppliers: grown,
-      recipientsHash: planned.newRecipientsHash,
-      ref: await findReferenceOutput(provider, refHash, record),
+    // A change is two admin transactions: swap the changed scripts, then publish them.
+    const applyChange = async (from: DeploymentRecord, change: RulesChange) => {
+      const planned = await buildRulesChange({ record: from, provider, build: buildAsAdmin, admin: await asAdmin(), ...change });
+      const changeHash = await submitAs(admin, planned.tx);
+      const refs = await buildRulesReferences({ record: from, build: buildAsAdmin, admin: await asAdmin(), ...change });
+      expect(refs.changed).toEqual(planned.changed);
+      const refHash = await submitAs(admin, refs.tx);
+      expect(changeHash).not.toBe(refHash);
+      const version = versionAfter(from, change, planned.changed, await findReferenceOutputs(provider, refHash, from, planned.changed.length));
+      return { planned, version };
     };
-    expect(changeHash).not.toBe(refHash);
 
-    // A junk version listed first is ignored; the real one is picked because the chain lists its hash.
-    const junk: SupplierVersion = { ...version, suppliers: [supplier2.address], recipientsHash: "00".repeat(28) };
+    const grown = [...record.desk.config.suppliers, supplier2.address];
+    const { planned, version } = await applyChange(record, { suppliers: grown });
+    expect(planned.supplierDiff).toEqual({ added: [supplier2.address], removed: [], kept: record.desk.config.suppliers });
+    expect(planned.changed).toEqual(["recipients"]); // only the allow-list script was swapped
+
+    // A junk version listed first is ignored; the real one is picked because the chain lists its hashes.
+    const junk: DeskVersion = { ...version, suppliers: [supplier2.address], hashes: { ...version.hashes, recipients: "00".repeat(28) } };
     const after = await currentWalletUtxo(provider, record);
     const live = resolveLiveDesk(record, [junk, version], after);
     expect(live.verified).toBe(true);
     expect(live.version).toEqual(version);
     // The record as deployed no longer matches the chain, and says so.
     expect(resolveLiveDesk(record, [], after).verified).toBe(false);
-    expect(() => applySupplierVersion(record, { ...version, recipientsHash: "11".repeat(28) })).toThrow(/claims/);
+    expect(() => applyDeskVersion(record, { ...version, hashes: { ...version.hashes, recipients: "11".repeat(28) } })).toThrow(/claims/);
 
     // The cap state survived the swap, and the new supplier is paid using only the resolved record.
     expect(readDeskState(loadDeployment(live.record).desk, after).token.accSpend).toBeGreaterThan(0);
@@ -194,5 +198,39 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
       .filter((x) => x.unit === record.asset.unit)
       .reduce((n, x) => n + BigInt(x.quantity), 0n);
     expect(got).toBe(BigInt(5 * UNIT));
+
+    // --- Changing the spending limit, on top of the supplier change. ----------
+    // A new cap script can only be registered with a fresh counter, so the spend so
+    // far in the period starts again from zero; every other rule is untouched.
+    const spentNow = readDeskState(loadDeployment(live.record).desk, await currentWalletUtxo(provider, live.record)).token.accSpend;
+    expect(spentNow).toBeGreaterThan(55 * UNIT);
+    const lowered = await applyChange(live.record, { limits: { tokenMax: 8 * UNIT } });
+    expect(lowered.planned.changed).toEqual(["tokenCap"]);
+    const afterLowerUtxo = await currentWalletUtxo(provider, record);
+    const afterLower = resolveLiveDesk(record, [lowered.version, version], afterLowerUtxo);
+    expect(afterLower.verified).toBe(true);
+    expect(afterLower.record.desk.config.tokenCap.maxSpend).toBe(8 * UNIT);
+    expect(afterLower.record.desk.config.suppliers).toEqual(grown); // the earlier supplier change is still in force
+    expect(readDeskState(loadDeployment(afterLower.record).desk, afterLowerUtxo).token.accSpend).toBe(0);
+    // The new limit is enforced: 10 is over 8 and is refused by the new cap script; 3 goes through.
+    const payAmount = async (rec: DeploymentRecord, units: number) => {
+      const p = await payTo(rec, supplier2.address, units);
+      return buildWith(provider, a1, p.parts);
+    };
+    await expect(payAmount(afterLower.record, 10)).rejects.toThrow(afterLower.record.desk.hashes.tokenCap);
+    const small = await payAmount(afterLower.record, 3);
+    let smallSigned = small;
+    for (const s of [a1, a2]) smallSigned = await s.wallet.signTx(smallSigned, true);
+    await waitForTx(provider, await a1.wallet.submitTx(smallSigned));
+
+    // Raise it again: the version built on top of the previous one still holds together.
+    const raised = await applyChange(afterLower.record, { limits: { tokenMax: 200 * UNIT } });
+    const afterRaise = resolveLiveDesk(record, [raised.version, lowered.version, version], await currentWalletUtxo(provider, record));
+    expect(afterRaise.verified).toBe(true);
+    expect(afterRaise.record.desk.config.tokenCap.maxSpend).toBe(200 * UNIT);
+    const big = await payAmount(afterRaise.record, 10);
+    let bigSigned = big;
+    for (const s of [a1, a2]) bigSigned = await s.wallet.signTx(bigSigned, true);
+    await waitForTx(provider, await a1.wallet.submitTx(bigSigned));
   }, 900_000);
 });

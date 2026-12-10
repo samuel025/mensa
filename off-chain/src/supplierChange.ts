@@ -1,7 +1,7 @@
 import { walletUpdatePermissionsParts, type Credential } from "@contracts-library/meshjs";
 import type { PartEntry, PlutusScript, UTxO } from "@meshsdk/core";
 
-import { buildDesk, type Desk, deskDatum, type DeskState } from "./desk.js";
+import { buildDesk, type Desk, deskDatum, type DeskState, INITIAL_DESK_STATE } from "./desk.js";
 
 // Changing the supplier list. The list is baked into the recipient allow-list
 // script's hash, so a change is a new script: the admin swaps the old one for
@@ -69,3 +69,74 @@ export function supplierChangeParts(req: SupplierChangeRequest): PartEntry[] {
   ];
 }
 
+
+// ---------------------------------------------------------------------------
+// Changing the limits too. The spending cap and the fee ceiling are parameters
+// of their scripts exactly as the supplier list is, so any of them is changed
+// the same way: build the new script, swap it in with one `UpdatePermissions`.
+// The Mensa fee and the asset allow-list are deliberately not changeable here:
+// the fee is the protocol's revenue and is fixed when the desk is created.
+
+export const RULE_KEYS = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"] as const;
+export type RuleKey = (typeof RULE_KEYS)[number];
+
+/** The limits an admin may change. Token units, lovelace, lovelace. */
+export type Limits = { tokenMax: number; adaMax: number; maxFee: number };
+
+export const limitsOfConfig = (c: Desk["config"]): Limits => ({
+  tokenMax: c.tokenCap.maxSpend,
+  adaMax: c.adaCap.maxSpend,
+  maxFee: c.maxFee,
+});
+
+export type RulesChange = { suppliers?: string[]; limits?: Partial<Limits> };
+
+/** The same desk with the supplier list and/or limits changed; nothing else moves. */
+export function withChanges(desk: Desk, change: RulesChange): Desk {
+  const base = change.suppliers ? withSuppliers(desk, change.suppliers) : desk;
+  const l = { ...limitsOfConfig(base.config), ...change.limits };
+  for (const [name, v] of Object.entries(l)) {
+    if (!Number.isSafeInteger(v) || v <= 0) throw new Error(`${name} must be a positive whole number`);
+  }
+  return buildDesk({
+    ...base.config,
+    tokenCap: { ...base.config.tokenCap, maxSpend: l.tokenMax },
+    adaCap: { ...base.config.adaCap, maxSpend: l.adaMax },
+    maxFee: l.maxFee,
+  });
+}
+
+/** Which of the six rule scripts differ between two desks. */
+export function changedRules(a: Desk, b: Desk): RuleKey[] {
+  return RULE_KEYS.filter((k) => a.hashes[k] !== b.hashes[k]);
+}
+
+export type RulesChangeRequest = Omit<SupplierChangeRequest, "newDesk"> & { newDesk: Desk };
+
+/**
+ * Parts for the admin's `UpdatePermissions` swapping every changed rule script
+ * at once. Rules that are not replaced keep their state exactly as it is.
+ */
+export function rulesChangeParts(req: RulesChangeRequest): PartEntry[] {
+  const changed = changedRules(req.oldDesk, req.newDesk);
+  if (changed.length === 0) throw new Error("nothing changes");
+  for (const k of ["assets", "treasuryFee"] as const) {
+    if (changed.includes(k)) throw new Error(`the ${k} rule may not be changed here`);
+  }
+  // A cap script can only be registered with a fresh counter (the chain checks it),
+  // so replacing one starts that period's spending count again from zero.
+  const state: DeskState = {
+    token: changed.includes("tokenCap") ? INITIAL_DESK_STATE.token : req.currentState.token,
+    ada: changed.includes("adaCap") ? INITIAL_DESK_STATE.ada : req.currentState.ada,
+  };
+  return [
+    walletUpdatePermissionsParts({
+      script: req.wallet,
+      walletUtxo: req.walletUtxo,
+      newDatum: deskDatum(req.newDesk, state),
+      admin: req.admin,
+      registerScripts: changed.map((k) => req.newDesk.scripts[k]),
+      deregisterScripts: changed.map((k) => req.oldDesk.scripts[k]),
+    }),
+  ];
+}

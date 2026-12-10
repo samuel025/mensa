@@ -1,0 +1,323 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { Loading, Notice } from "../components/bits";
+import { Person } from "../components/people";
+import { Arrow, Reveal } from "../components/ui";
+import { config } from "../config";
+import { applyRulesChange, CHANGE_STEPS, friendlyError, previewRulesChange, type Step } from "../lib/applyChange";
+import { useDirectory } from "../lib/directory";
+import { parseUnits, short, timeUntil, units, when } from "../lib/format";
+import { loadLiveDeskCached, type LiveDesk } from "../lib/liveDesk";
+import { Link } from "../lib/router";
+import { useAsync } from "../lib/useAsync";
+import type { Wallet } from "../lib/wallet";
+
+// The desk's protections in plain words, and the limits the administrator can
+// change. A limit is a parameter of a rule script on chain, so a change swaps
+// that script (two admin transactions) and leaves the other rules, and the
+// spending so far in the period, exactly as they are.
+
+const ADA = 1_000_000;
+const ada = (lovelace: number) => (lovelace / ADA).toLocaleString(undefined, { maximumFractionDigits: 6 });
+
+function parseAda(text: string): number | null {
+  const v = parseUnits(text, 6);
+  return v === null ? null : Number(v);
+}
+
+export function SettingsPage({ wallet }: { wallet: Wallet | null }) {
+  const live = useAsync(() => loadLiveDeskCached(), []);
+  if (live.loading) return <Shell><Loading label="Reading the desk's settings from the network" /></Shell>;
+  if (live.error) return <Shell><Notice kind="bad" title="Could not read the network">{String((live.error as Error).message ?? live.error)}</Notice></Shell>;
+  if (!live.value) return <Shell><Notice kind="warn" title="No desk found">This build is not connected to a desk.</Notice></Shell>;
+  return <Editor live={live.value} wallet={wallet} reload={live.reload} />;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="app">
+      <div className="wrap" style={{ maxWidth: 880 }}>{children}</div>
+    </div>
+  );
+}
+
+function Rule({ title, value, note, action }: { title: string; value: React.ReactNode; note: string; action?: React.ReactNode }) {
+  return (
+    <div className="rowitem" style={{ alignItems: "flex-start" }}>
+      <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
+        <b style={{ fontSize: 15 }}>{title}</b>
+        <span className="help">{note}</span>
+      </div>
+      <div style={{ textAlign: "right", display: "grid", gap: 6, justifyItems: "end", flex: "none" }}>
+        <span style={{ fontFamily: "var(--font-display)", fontSize: 22, letterSpacing: "-0.02em" }}>{value}</span>
+        {action}
+      </div>
+    </div>
+  );
+}
+
+function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | null; reload: () => Promise<void> }) {
+  const { nameOf } = useDirectory();
+  const record = live.record;
+  const cfg = record.desk.config;
+  const [daily, setDaily] = useState(units(cfg.tokenCap.maxSpend));
+  const [adaDay, setAdaDay] = useState(ada(cfg.adaCap.maxSpend));
+  const [feeCeil, setFeeCeil] = useState(ada(cfg.maxFee));
+  const [steps, setSteps] = useState<Step[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const entered = useMemo(() => {
+    const tokenMax = parseUnits(daily.replace(/,/g, ""));
+    const adaMax = parseAda(adaDay.replace(/,/g, ""));
+    const maxFee = parseAda(feeCeil.replace(/,/g, ""));
+    if (tokenMax === null || adaMax === null || maxFee === null) return null;
+    return { tokenMax: Number(tokenMax), adaMax, maxFee };
+  }, [daily, adaDay, feeCeil]);
+
+  const differs = Boolean(entered && (entered.tokenMax !== cfg.tokenCap.maxSpend || entered.adaMax !== cfg.adaCap.maxSpend || entered.maxFee !== cfg.maxFee));
+  const [preview, setPreview] = useState<{ changed: string[]; resumable: boolean } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setPreview(null);
+    if (!entered || !differs) return;
+    previewRulesChange(live, { limits: entered })
+      .then((p) => alive && setPreview({ changed: p.changed, resumable: p.resumable }))
+      .catch(() => alive && setPreview(null));
+    return () => {
+      alive = false;
+    };
+  }, [entered?.tokenMax, entered?.adaMax, entered?.maxFee, differs, live]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const isAdmin = Boolean(wallet && wallet.keyHash === record.roles.admin.keyHash);
+  const used = live.status.used;
+  const why = !wallet
+    ? "Connect the administrator's wallet to save changes."
+    : !isAdmin
+      ? "Only the desk's administrator can change these limits. Connect the administrator's wallet."
+      : !live.verified && !preview?.resumable
+        ? "The settings on the network do not match what this app has on record, so it will not change them. Reload the page."
+        : !entered
+          ? "Enter each limit as a number, for example 500 or 1,000.50."
+          : !differs
+            ? "No changes to save."
+            : preview === null
+              ? "Checking…"
+              : null;
+
+  async function save() {
+    if (!wallet || !entered) return;
+    setBusy(true);
+    setErr(null);
+    setDone(false);
+    setSteps(CHANGE_STEPS.map((label) => ({ label, state: "todo" })));
+    try {
+      await applyRulesChange({
+        wallet,
+        live,
+        change: { limits: entered },
+        mark: (i, state, detail) => setSteps((s) => s && s.map((x, n) => (n === i ? { ...x, state, detail } : x))),
+      });
+      setDone(true);
+      await reload();
+    } catch (e) {
+      setErr(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Each version against the one before it (the record as deployed for the oldest).
+  const history = useMemo(() => {
+    const base = { suppliers: live.baseline.suppliers, limits: live.baseline.limits };
+    return live.versions
+      .filter((v) => v.createdAt)
+      .map((v, i, all) => {
+        const prev = all[i + 1] ?? base;
+        const notes: string[] = [];
+        if (v.limits.tokenMax !== prev.limits.tokenMax) notes.push(`Daily limit ${units(prev.limits.tokenMax)} → ${units(v.limits.tokenMax)} USDCx`);
+        if (v.limits.adaMax !== prev.limits.adaMax) notes.push(`Network funds limit ${ada(prev.limits.adaMax)} → ${ada(v.limits.adaMax)} ADA`);
+        if (v.limits.maxFee !== prev.limits.maxFee) notes.push(`Network fee ceiling ${ada(prev.limits.maxFee)} → ${ada(v.limits.maxFee)} ADA`);
+        const added = v.suppliers.filter((a) => !prev.suppliers.includes(a)).length;
+        const removed = prev.suppliers.filter((a) => !v.suppliers.includes(a)).length;
+        if (added) notes.push(`${added} supplier${added > 1 ? "s" : ""} added`);
+        if (removed) notes.push(`${removed} supplier${removed > 1 ? "s" : ""} removed`);
+        return { at: v.createdAt as string, text: notes.join(" · ") || "Settings updated" };
+      });
+  }, [live]);
+
+  const approvers = record.roles.approvers.length;
+
+  return (
+    <Shell>
+      <Reveal>
+        <div className="app-head">
+          <div>
+            <div className="eyebrow" style={{ marginBottom: 12 }}>
+              Settings
+            </div>
+            <h1>How your desk is protected.</h1>
+            <p className="subtle" style={{ marginTop: 12, maxWidth: 580 }}>
+              These rules are built into the desk's wallet on the network. Nobody, including Mensa, can pay out in a way they do not allow.
+            </p>
+          </div>
+        </div>
+      </Reveal>
+
+      <div style={{ display: "grid", gap: 24 }}>
+        <Reveal>
+          <div className="card" style={{ display: "grid", gap: 4 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <h2 className="section-title">The rules</h2>
+              {live.verified ? (
+                <span className="pill" style={{ background: "#e3f6e3", color: "#1a6b2a" }}>✓ Confirmed on the network</span>
+              ) : (
+                <span className="pill" style={{ background: "#fde4e4", color: "#b3262b" }}>Could not be confirmed</span>
+              )}
+            </div>
+            <div className="rowlist">
+              <Rule
+                title="Approvals needed"
+                value={`${record.settings.threshold} of ${approvers}`}
+                note="Every payment needs this many approvers to say yes in their own wallet."
+                action={<Link to="/desk/team" className="help">See the team</Link>}
+              />
+              <Rule
+                title="Daily spending limit"
+                value={`${units(cfg.tokenCap.maxSpend)} USDCx`}
+                note={`${units(used)} used so far today. It starts again ${timeUntil(live.status.resetsAt)}.`}
+              />
+              <Rule
+                title="Who can be paid"
+                value={`${cfg.suppliers.length} supplier${cfg.suppliers.length === 1 ? "" : "s"}`}
+                note="Money only goes to suppliers on your approved list."
+                action={<Link to="/desk/suppliers" className="help">Manage suppliers</Link>}
+              />
+              <Rule title="What can be paid" value="USDCx only" note="The desk cannot move any other token out of the wallet." />
+              <Rule
+                title="Mensa fee"
+                value={`${config.feeBps / 100}%`}
+                note="Added to each payment and sent to the Mensa treasury. It is set when the desk is created and is not changed here."
+              />
+              <Rule title="Network funds limit" value={`${ada(cfg.adaCap.maxSpend)} ADA a day`} note="A cap on the ADA the wallet can spend, so a mistake cannot drain it." />
+              <Rule title="Network fee ceiling" value={`${ada(cfg.maxFee)} ADA`} note="The most the desk allows a single payment to pay in network fees." />
+              <Rule
+                title="Administrator"
+                value={<Person id={record.roles.admin.keyHash} size={32} />}
+                note="Can change the limits and the supplier list. Approvers cannot."
+              />
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal delay={0.05}>
+          <div className="card" style={{ display: "grid", gap: 18 }}>
+            <div>
+              <h2 className="section-title">Change the limits</h2>
+              <p className="subtle">Only the administrator can do this. Changing a limit starts the spending count for the current day again from zero.</p>
+            </div>
+            <div className="row2">
+              <div className="field">
+                <label htmlFor="daily">Daily spending limit</label>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <input id="daily" className="input" inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value)} />
+                  <span className="subtle">USDCx</span>
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="adaday">Network funds limit</label>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <input id="adaday" className="input" inputMode="decimal" value={adaDay} onChange={(e) => setAdaDay(e.target.value)} />
+                  <span className="subtle">ADA a day</span>
+                </div>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="feeceil">Network fee ceiling</label>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <input id="feeceil" className="input" inputMode="decimal" value={feeCeil} onChange={(e) => setFeeCeil(e.target.value)} style={{ maxWidth: 200 }} />
+                <span className="subtle">ADA per payment</span>
+              </div>
+            </div>
+
+            {preview?.resumable && (
+              <Notice kind="info" title="A change was left half done">
+                The first part already went through. Saving will pick up where it stopped.
+              </Notice>
+            )}
+            {differs && (
+              <Notice kind="warn" title="Only the administrator can do this">
+                The administrator's wallet will be asked to confirm twice. Real organisations should use an administrator that needs several people.
+              </Notice>
+            )}
+            {steps && (
+              <ol className="checks" style={{ margin: 0 }}>
+                {steps.map((st, i) => (
+                  <li key={i} className={st.state === "failed" ? "bad" : st.state === "done" ? "" : "wait"}>
+                    <span className="mark">{st.state === "done" ? "✓" : st.state === "failed" ? "!" : st.state === "doing" ? "…" : i + 1}</span>
+                    <span>
+                      {st.label}
+                      {st.detail && <span className="help"> · {st.detail}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {err && <Notice kind="bad">{err}</Notice>}
+            {done && <Notice kind="good" title="Settings updated">New payments now follow the new limits.</Notice>}
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void save()}>
+                {busy ? "Working…" : "Save changes"} <Arrow />
+              </button>
+              {differs && (
+                <button
+                  className="btn btn-cloud"
+                  disabled={busy}
+                  onClick={() => (setDaily(units(cfg.tokenCap.maxSpend)), setAdaDay(ada(cfg.adaCap.maxSpend)), setFeeCeil(ada(cfg.maxFee)))}
+                >
+                  Discard
+                </button>
+              )}
+            </div>
+            {why && <span className="help">{why}</span>}
+          </div>
+        </Reveal>
+
+        {history.length > 0 && (
+          <Reveal delay={0.08}>
+            <div className="card">
+              <h2 className="section-title" style={{ marginBottom: 14 }}>
+                Change history
+              </h2>
+              <ul className="timeline">
+                {history.map((h) => (
+                  <li key={h.at}>
+                    <span>
+                      <time>{when(h.at)}</time>
+                      {h.text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Reveal>
+        )}
+
+        <Reveal delay={0.1}>
+          <details className="more">
+            <summary>Technical details</summary>
+            <div style={{ display: "grid", gap: 6 }}>
+              {Object.entries(record.desk.hashes).map(([k, h]) => (
+                <span className="help" key={k}>
+                  {k}: <span className="mono">{short(h, 12, 8)}</span>
+                </span>
+              ))}
+              <span className="help">Admin: {nameOf(record.roles.admin.keyHash)} · <span className="mono">{short(record.roles.admin.address, 14, 8)}</span></span>
+            </div>
+          </details>
+        </Reveal>
+      </div>
+    </Shell>
+  );
+}

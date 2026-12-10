@@ -10,9 +10,9 @@ export async function loadLiveDesk() {
   if (!deployment) return null;
   const [chain, suppliers, provider, versions] = await Promise.all([
     import("@mensa/deploy/chain"),
-    import("@mensa/deploy/suppliers"),
+    import("@mensa/deploy/versions"),
     builderProvider(),
-    api.supplierVersions().catch(() => []),
+    api.deskVersions().catch(() => []),
   ]);
   const walletUtxo = await chain.currentWalletUtxo(provider, deployment);
   const { datumScriptHashes, readDeskState } = await import("@mensa/deploy/build");
@@ -20,6 +20,8 @@ export async function loadLiveDesk() {
   const resolved = suppliers.resolveLiveDesk(deployment, versions, walletUtxo);
   return {
     ...resolved,
+    /** The desk as first deployed, for describing what each later change did. */
+    baseline: { suppliers: deployment.desk.config.suppliers, limits: suppliers.limitsOf(deployment) },
     versions,
     datumHashes: datumScriptHashes(walletUtxo),
     provider,
@@ -53,11 +55,23 @@ function deskStatus(
   return { balance, limit: BigInt(cap.maxSpend), used, resetsAt };
 }
 
+// The public Koios tier occasionally answers a lookup with nothing; a second try almost always works.
+async function withRetry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= tries) throw e;
+      await new Promise((r) => setTimeout(r, 1500 * i));
+    }
+  }
+}
+
 // One shared read for a few seconds, so moving between pages does not re-query the chain each time.
 let cached: { at: number; value: Promise<Awaited<ReturnType<typeof loadLiveDesk>>> } | null = null;
 export function loadLiveDeskCached(force = false) {
   if (!force && cached && Date.now() - cached.at < 15_000) return cached.value;
-  const value = loadLiveDesk();
+  const value = withRetry(loadLiveDesk);
   cached = { at: Date.now(), value };
   value.catch(() => {
     if (cached?.value === value) cached = null;

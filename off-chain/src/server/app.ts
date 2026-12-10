@@ -133,9 +133,9 @@ export function createApp(deps: AppDeps) {
       }
     }
 
-    // ----------------------------------------------- supplier versions
-    if (seg[1] === "suppliers" && seg.length === 2) {
-      if (method === "GET") return ok(store.listSupplierVersions());
+    // -------------------------------------------------- desk versions
+    if (seg[1] === "versions" && seg.length === 2) {
+      if (method === "GET") return ok(store.listDeskVersions());
       if (method === "POST") {
         const list = body.suppliers;
         if (
@@ -146,20 +146,35 @@ export function createApp(deps: AppDeps) {
         ) {
           throw new HttpError(400, "suppliers must be a list of 1 to 200 bech32 addresses");
         }
-        const hash = str(body, "recipientsHash", 56).toLowerCase();
-        if (!KEY_HASH.test(hash)) throw new HttpError(400, "recipientsHash must be a 56-character script hash");
-        const ref = body.ref as { txHash?: unknown; outputIndex?: unknown } | undefined;
-        if (!ref || typeof ref.txHash !== "string" || !HEX64.test(ref.txHash) || !Number.isInteger(ref.outputIndex) || (ref.outputIndex as number) < 0) {
-          throw new HttpError(400, "ref must be { txHash: 64 hex characters, outputIndex: a non-negative integer }");
+        const lim = body.limits as Record<string, unknown> | undefined;
+        const limits = { tokenMax: lim?.tokenMax, adaMax: lim?.adaMax, maxFee: lim?.maxFee };
+        if (!Object.values(limits).every((v) => Number.isSafeInteger(v) && (v as number) > 0)) {
+          throw new HttpError(400, "limits must be positive whole numbers: tokenMax, adaMax, maxFee");
+        }
+        const RULES = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"];
+        const hashesIn = (body.hashes ?? {}) as Record<string, unknown>;
+        const refsIn = (body.refs ?? {}) as Record<string, { txHash?: unknown; outputIndex?: unknown } | undefined>;
+        const hashes: Record<string, string> = {};
+        const refs: Record<string, { txHash: string; outputIndex: number }> = {};
+        for (const k of RULES) {
+          const h = hashesIn[k];
+          if (typeof h !== "string" || !KEY_HASH.test(h.toLowerCase())) throw new HttpError(400, `hashes.${k} must be a 56-character script hash`);
+          hashes[k] = h.toLowerCase();
+          const r = refsIn[k];
+          if (!r || typeof r.txHash !== "string" || !HEX64.test(r.txHash) || !Number.isInteger(r.outputIndex) || (r.outputIndex as number) < 0) {
+            throw new HttpError(400, `refs.${k} must be { txHash: 64 hex characters, outputIndex: a non-negative integer }`);
+          }
+          refs[k] = { txHash: r.txHash, outputIndex: r.outputIndex as number };
         }
         const row = {
-          recipientsHash: hash,
           suppliers: [...new Set(list as string[])],
-          ref: { txHash: ref.txHash, outputIndex: ref.outputIndex as number },
+          limits: limits as { tokenMax: number; adaMax: number; maxFee: number },
+          hashes,
+          refs,
           createdAt: new Date(now()).toISOString(),
         };
-        store.insertSupplierVersion(row);
-        store.log(null, "supplier_version", hash);
+        store.insertDeskVersion(RULES.map((k) => hashes[k]).join(""), row);
+        store.log(null, "desk_version", hashes.recipients);
         return ok(row, 201);
       }
     }
