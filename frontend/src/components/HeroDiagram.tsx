@@ -69,7 +69,7 @@ export function HeroDiagram() {
     ["Supplier is on the allow-list", ""],
     ["Asset is USDCx", ""],
     ["Within the 24h cap", "50.25 / 500"],
-    ["Fee output to treasury", "0.25"],
+    ["Network fee under ceiling", "0.19"],
   ];
 
   return (

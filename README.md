@@ -1,6 +1,6 @@
 # Mensa
 
-A stablecoin payment desk for organisations on Cardano. Suppliers are paid in USDCx from a smart wallet whose rules are enforced by the wallet's own scripts: M-of-N approvals, a supplier allow-list, an asset allow-list, a spending cap per period, and a 0.5% fee output to a treasury. A payment that breaks a rule is an invalid transaction, not a request someone can approve by mistake.
+A stablecoin payment desk for organisations on Cardano. Suppliers are paid in USDCx from a smart wallet whose rules are enforced by the wallet's own scripts: M-of-N approvals, a supplier allow-list, an asset allow-list, a spending cap per period, and a ceiling on the network fee. A payment that breaks one of these is an invalid transaction, not a request someone can approve by mistake. Every payment also pays a 0.5% fee to a treasury; that fee is built into the transaction and checked on the approver's screen, but it is not enforced on chain (see Limits).
 
 Each payment also carries the SHA-256 of the invoice file, so anyone holding the file can later find the payment.
 
@@ -51,10 +51,10 @@ The backend stores invoices and merges signatures. It never holds keys, and an a
 | Rule | Enforced by | Breach |
 |---|---|---|
 | M-of-N approvals | Smart Wallet + Settings reference input | Quorum missing, transaction rejected |
-| Supplier allow-list | `recipient_allowlist` script | Output to an unlisted address |
+| Supplier allow-list | full recipient allow-list script | Output to an unlisted address |
 | Asset allow-list | asset allow-list script | Any other token leaves the wallet |
 | Spending cap per period | `asset_spending_period_limit` | Period total over the cap, or a falsified total |
-| Fee output | fee script | Fee below 0.5% of the payment |
+| Network fee ceiling | `fee_cap` script | Transaction fee above the limit |
 
 The running spend lives in the wallet datum and the cap script requires the new total to equal the old one plus this payment. See [`spec/`](spec/) for the full specification.
 
@@ -79,13 +79,13 @@ Frontend settings are optional and documented in [`frontend/.env.example`](front
 
 ## Status
 
-- Works and tested: the cap script (43 Aiken tests), the full desk on a devnet (approved payment with fee, over-budget, unlisted-supplier and one-signature rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
+- Works and tested: the cap script (43 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier and one-signature rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
 - Not done: the preprod deployment and its addresses, an in-app transaction builder (the requester pastes the unsigned transaction), supplier-list admin with a before/after diff, and the emergency close flow.
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
 ## Limits
 
-These are written up in [`docs/SECURITY.md`](docs/SECURITY.md). In short: the wallet's admin key can change the rules and withdraw everything; approvers must read what they sign; a receipt proves a payment against a file, not delivery of goods; the ContractsLibrary release used is a preview.
+These are written up in [`docs/SECURITY.md`](docs/SECURITY.md). In short: the 0.5% treasury fee is not enforced by any script, so a requester could build a payment without it and only the approver's check would catch that; the wallet's admin key can change the rules and withdraw everything; approvers must read what they sign; a receipt proves a payment against a file, not delivery of goods; the ContractsLibrary release used is a preview.
 
 ## Layout
 

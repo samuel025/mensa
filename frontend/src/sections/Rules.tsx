@@ -75,16 +75,16 @@ const RULES: Rule[] = [
   },
   {
     id: "fee",
-    name: "Fee output",
-    summary: "Every payment carries a 0.5% fee output to the treasury, in the same transaction. There is no separate invoice for the fee and no way to pay the supplier without it.",
-    breach: "A payment leaves out the fee or pays too little of it. The fee script reads the outputs and the transaction is invalid.",
+    name: "Network fee ceiling",
+    summary: "A spend may not pay more than a set network fee. A transaction cannot be padded with a huge fee to drain the ADA that pays for it.",
+    breach: "A transaction arrives with an inflated fee. The fee-ceiling script compares it with the limit and the transaction is invalid. The figures here are an example; the limit is set when the desk is created.",
     good: [
-      { ok: true, text: "amount", note: "50.00" },
-      { ok: true, text: "fee ≥ 0.5%", note: "0.25 to treasury" },
+      { ok: true, text: "network fee", note: "0.19 ₳" },
+      { ok: true, text: "ceiling", note: "3.00 ₳" },
     ],
     bad: [
-      { ok: true, text: "amount", note: "50.00" },
-      { ok: false, text: "fee ≥ 0.5%", note: "0.00 to treasury" },
+      { ok: false, text: "network fee", note: "9.00 ₳" },
+      { ok: true, text: "ceiling", note: "3.00 ₳" },
     ],
   },
 ];
@@ -106,7 +106,7 @@ export function Rules() {
             </h2>
             <div>
               <p>The rules are not settings in a web app. They are scripts the wallet runs on every spend, so a payment that breaks one is not a bad request, it is an invalid transaction.</p>
-              <p>Pick a rule, then switch to a payment that breaks it.</p>
+              <p>Pick a rule, then switch to a payment that breaks it. The 0.5% Mensa fee to the treasury is not one of the five: every payment is built with it and the approver's screen checks it, but the chain does not require it yet.</p>
             </div>
           </div>
         </Reveal>
