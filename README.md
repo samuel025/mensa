@@ -80,10 +80,22 @@ just -f frontend/Justfile dev        # web app on http://localhost:5173
 
 Frontend settings are optional and documented in [`frontend/.env.example`](frontend/.env.example). With a Blockfrost, Demeter or Yaci Store endpoint the audit page works; Koios is not supported by the audit lookup.
 
+## Deploy to preprod
+
+```bash
+cd off-chain
+echo 'BLOCKFROST_PROJECT_ID=preprod...' >> .env.local   # a Cardano preprod project key; git-ignored
+npm run preprod:wallets    # creates deploy keys (git-ignored) and prints the addresses to fund
+npm run preprod:status     # balances against what each address needs
+npm run preprod:deploy     # token, Settings, six reference scripts, wallet, deposit
+```
+
+`preprod:deploy` resumes after a failure instead of repeating steps, and writes `deployments/preprod.json`: addresses, script hashes, reference outputs and transaction hashes, with no secrets. Without `PAYMENT_ASSET=policyId.assetNameHex` it mints a mock USDCx (a native-script policy only the admin key can use); the record says `mock: true`. The same deploy code is rehearsed against a local devnet in `src/deploy/deploy.integration.test.ts`, which also reloads the desk from the record and pays a supplier using nothing else.
+
 ## Status
 
 - Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
-- Not done: the preprod deployment and its addresses, an in-app transaction builder (the requester pastes the unsigned transaction), the screen for changing the supplier list (the transaction logic is built and tested on the devnet), and the emergency close flow.
+- Not done: the preprod deployment itself (the tooling is built and rehearsed on a devnet; it waits for funded wallets and an API key), an in-app transaction builder (the requester pastes the unsigned transaction), the screen for changing the supplier list (the transaction logic is built and tested on the devnet), and the emergency close flow.
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
 ## Limits

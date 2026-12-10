@@ -1,0 +1,314 @@
+import {
+  launchParts,
+  SETTINGS_TOKEN_NAME,
+  type SettingsDatum,
+  settingsScript,
+  settingsScriptAddress,
+  smartWalletScript,
+  smartWalletScriptAddress,
+  walletConfigToData,
+} from "@contracts-library/meshjs";
+import {
+  type Asset,
+  ForgeScript,
+  type IFetcher,
+  type ISubmitter,
+  MeshTxBuilder,
+  type MeshWallet,
+  type PartEntry,
+  resolveScriptHash,
+  type UTxO,
+} from "@meshsdk/core";
+
+import { buildDesk, deskDatum, type DeskConfig, INITIAL_DESK_STATE } from "../desk.js";
+import { deployReferenceParts, deskDepositParts, deskMintParts, type DeskRefs, refScriptOf } from "../deskParts.js";
+import type { DeploymentRecord } from "./record.js";
+
+// Deploys one payment desk end to end: the payment token (a mock unless one is
+// given), the Settings output with the approver set, every script as a
+// reference output, the Smart Wallet itself, and the first deposit. It does not
+// know which network it is on: the caller passes the provider and the builder,
+// so the same code runs on a local devnet as a rehearsal and on preprod.
+
+export type Account = { wallet: MeshWallet; address: string; keyHash: string };
+
+export type DeployContext = {
+  network: DeploymentRecord["network"];
+  networkId: 0 | 1;
+  provider: {
+    fetchUTxOs(txHash: string): Promise<UTxO[]>;
+    fetchAddressUTxOs(address: string): Promise<UTxO[]>;
+  };
+  /** Builds an unsigned transaction for `parts`, `payer` paying and taking change. */
+  build(payer: Account, parts: PartEntry[], utxos?: UTxO[]): Promise<string>;
+  /** Fetcher and submitter for the one plain mint transaction. */
+  txServices: { fetcher: IFetcher; submitter: ISubmitter };
+  accounts: {
+    admin: Account;
+    approvers: Account[];
+    requester: Account;
+    treasury: { address: string };
+    suppliers: { address: string }[];
+    refHolder: { address: string };
+  };
+  threshold: number;
+  /** An existing payment token; omit to mint a mock one of the same shape. */
+  asset?: { policy: string; name: string };
+  params: {
+    tokenCapUnits: number;
+    tokenCapIntervalMs: number;
+    adaCapLovelace: number;
+    maxFeeLovelace: number;
+    feeBps: number;
+    applyDelayMs: number;
+    depositUnits: number;
+    depositLovelace: bigint;
+  };
+  /** Persisted between runs so a failed deploy resumes instead of repeating steps. */
+  state: DeployState;
+  save(state: DeployState): void | Promise<void>;
+  log(message: string): void;
+};
+
+export type DeployState = Partial<{
+  token: { policy: string; name: string; tx?: string };
+  settingsSeed: { txHash: string; outputIndex: number };
+  settingsTx: string;
+  walletSeed: { txHash: string; outputIndex: number };
+  referenceTxs: string[];
+  mintTx: string;
+  depositTx: string;
+}>;
+
+const WALLET_TOKEN_NAME = "57414c4c4554"; // hex "WALLET"
+const TOKEN_NAME = "5553444378"; // hex "USDCx"
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function waitForTx(provider: DeployContext["provider"], txHash: string, timeoutMs = 300_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      if ((await provider.fetchUTxOs(txHash)).length > 0) return;
+    } catch {
+      // not indexed yet
+    }
+    await sleep(3_000);
+  }
+  throw new Error(`transaction ${txHash} is not on chain after ${timeoutMs / 1000}s`);
+}
+
+async function submit(ctx: DeployContext, who: Account, tx: string): Promise<string> {
+  const hash = await who.wallet.submitTx(await who.wallet.signTx(tx, true));
+  await waitForTx(ctx.provider, hash);
+  return hash;
+}
+
+/** Mint a mock stablecoin: a native-script policy only the admin can use. */
+async function mintMockToken(ctx: DeployContext, units: number) {
+  const { admin } = ctx.accounts;
+  const forge = ForgeScript.withOneSignature(admin.address);
+  const policy = resolveScriptHash(forge);
+  const tx = await new MeshTxBuilder({
+    fetcher: ctx.txServices.fetcher,
+    submitter: ctx.txServices.submitter,
+  })
+    .mint(String(units), policy, TOKEN_NAME)
+    .mintingScript(forge)
+    .changeAddress(admin.address)
+    .selectUtxosFrom(await admin.wallet.getUtxos())
+    .complete();
+  const hash = await submit(ctx, admin, tx);
+  return { policy, name: TOKEN_NAME, tx: hash };
+}
+
+const ref = (u: UTxO) => ({ txHash: u.input.txHash, outputIndex: u.input.outputIndex });
+
+export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
+  const { admin, approvers, requester, treasury, suppliers, refHolder } = ctx.accounts;
+  const { params: p, state, log } = ctx;
+  const save = async () => ctx.save(state);
+
+  // 1. The payment token.
+  if (!state.token) {
+    if (ctx.asset) {
+      state.token = { ...ctx.asset };
+    } else {
+      log("minting the mock USDCx token");
+      state.token = await mintMockToken(ctx, p.depositUnits * 2);
+    }
+    await save();
+  }
+  const token = state.token;
+  const unit = token.policy + token.name;
+
+  // 2. Settings: the approver set and threshold.
+  if (!state.settingsSeed) {
+    state.settingsSeed = ref((await admin.wallet.getUtxos())[0]);
+    await save();
+  }
+  const settings = settingsScript({
+    seedUtxo: state.settingsSeed,
+    proposeAuth: { kind: "key", hash: admin.keyHash },
+    applyAuth: { kind: "key", hash: admin.keyHash },
+    applyDelay: p.applyDelayMs,
+    settingsTokenName: SETTINGS_TOKEN_NAME,
+  });
+  const settingsAddress = settingsScriptAddress(settings, ctx.networkId);
+  if (!state.settingsTx) {
+    log("creating the Settings output");
+    const seedUtxo = (await admin.wallet.getUtxos()).find(
+      (u) => u.input.txHash === state.settingsSeed?.txHash && u.input.outputIndex === state.settingsSeed?.outputIndex,
+    );
+    if (!seedUtxo) throw new Error("the Settings seed UTxO is gone; delete the deploy state and start again");
+    const datum: SettingsDatum = {
+      current: walletConfigToData({ members: approvers.map((a) => a.keyHash), threshold: ctx.threshold }),
+      next: null,
+      nextApply: null,
+    };
+    const tx = await ctx.build(
+      admin,
+      launchParts({
+        script: settings,
+        seedUtxo,
+        datum,
+        applyAuth: { kind: "key", hash: admin.keyHash },
+        minUtxoLovelace: 3_000_000n,
+      }),
+    );
+    state.settingsTx = await submit(ctx, admin, tx);
+    await save();
+  }
+  const settingsUtxo = (await ctx.provider.fetchUTxOs(state.settingsTx)).find((u) => u.output.address === settingsAddress);
+  if (!settingsUtxo) throw new Error("the Settings output was not found");
+
+  // 3. The wallet and the desk's scripts.
+  if (!state.walletSeed) {
+    state.walletSeed = ref((await admin.wallet.getUtxos())[0]);
+    await save();
+  }
+  const wallet = smartWalletScript({
+    seedUtxo: state.walletSeed,
+    settingsPolicy: resolveScriptHash(settings.code, settings.version),
+    settingsTokenName: SETTINGS_TOKEN_NAME,
+    walletTokenName: WALLET_TOKEN_NAME,
+    admin: { kind: "key", hash: admin.keyHash },
+  });
+  const walletAddress = smartWalletScriptAddress(wallet, ctx.networkId);
+  const walletHash = resolveScriptHash(wallet.code, wallet.version);
+
+  const config: DeskConfig = {
+    walletHash,
+    walletTokenName: WALLET_TOKEN_NAME,
+    suppliers: suppliers.map((s) => s.address),
+    treasuryAddress: treasury.address,
+    payerAddresses: approvers.map((a) => a.address),
+    asset: { policy: token.policy, name: token.name },
+    tokenCap: { interval: p.tokenCapIntervalMs, maxSpend: p.tokenCapUnits },
+    adaCap: { interval: p.tokenCapIntervalMs, maxSpend: p.adaCapLovelace },
+    maxFee: p.maxFeeLovelace,
+    feeBps: p.feeBps,
+  };
+  const desk = buildDesk(config);
+
+  const toDeploy = [wallet, ...desk.all];
+  const batches: typeof toDeploy[] = [];
+  for (let i = 0; i < toDeploy.length; i += 3) batches.push(toDeploy.slice(i, i + 3));
+  state.referenceTxs ??= [];
+  while (state.referenceTxs.length < batches.length) {
+    const n = state.referenceTxs.length;
+    log(`deploying reference scripts, batch ${n + 1} of ${batches.length}`);
+    // The requester pays, so the admin's seed UTxOs are never spent by a deploy.
+    const tx = await ctx.build(requester, deployReferenceParts(batches[n], refHolder.address));
+    state.referenceTxs.push(await submit(ctx, requester, tx));
+    await save();
+  }
+  const refUtxos: UTxO[] = [];
+  for (const h of state.referenceTxs) {
+    const outs = (await ctx.provider.fetchUTxOs(h)).filter((u) => u.output.address === refHolder.address);
+    outs.sort((a, b) => a.input.outputIndex - b.input.outputIndex);
+    refUtxos.push(...outs);
+  }
+  if (refUtxos.length !== toDeploy.length) throw new Error(`expected ${toDeploy.length} reference outputs, found ${refUtxos.length}`);
+  const refs: DeskRefs = {
+    wallet: refScriptOf(refUtxos[0], wallet),
+    desk: desk.all.map((s, i) => refScriptOf(refUtxos[i + 1], s)),
+  };
+
+  // 4. Mint the wallet and 5. fund it.
+  const initialDatum = deskDatum(desk, INITIAL_DESK_STATE);
+  if (!state.mintTx) {
+    log("minting the wallet");
+    const seedUtxo = (await admin.wallet.getUtxos()).find(
+      (u) => u.input.txHash === state.walletSeed?.txHash && u.input.outputIndex === state.walletSeed?.outputIndex,
+    );
+    if (!seedUtxo) throw new Error("the wallet seed UTxO is gone; delete the deploy state and start again");
+    const tx = await ctx.build(
+      admin,
+      deskMintParts({
+        wallet,
+        walletTokenName: WALLET_TOKEN_NAME,
+        seedUtxo,
+        datum: initialDatum,
+        admin: { kind: "key", hash: admin.keyHash },
+        refs,
+        walletLovelace: 3_000_000n,
+        networkId: ctx.networkId,
+      }),
+    );
+    state.mintTx = await submit(ctx, admin, tx);
+    await save();
+  }
+  const minted = (await ctx.provider.fetchUTxOs(state.mintTx)).find((u) => u.output.address === walletAddress);
+  if (!minted) throw new Error("the minted wallet output was not found");
+
+  if (!state.depositTx) {
+    log("depositing into the wallet");
+    const deposit: Asset[] = [
+      { unit, quantity: String(p.depositUnits) },
+      { unit: "lovelace", quantity: p.depositLovelace.toString() },
+    ];
+    const tx = await ctx.build(admin, deskDepositParts({ refs, walletUtxo: minted, datum: initialDatum, deposit }));
+    state.depositTx = await submit(ctx, admin, tx);
+    await save();
+  }
+
+  return {
+    network: ctx.network,
+    networkId: ctx.networkId,
+    createdAt: new Date().toISOString(),
+    asset: { policy: token.policy, name: token.name, unit, mock: !ctx.asset, decimals: 6 },
+    roles: {
+      admin: { address: admin.address, keyHash: admin.keyHash },
+      approvers: approvers.map((a) => ({ address: a.address, keyHash: a.keyHash })),
+      treasury: { address: treasury.address },
+      suppliers: suppliers.map((s) => ({ address: s.address })),
+      requester: { address: requester.address },
+      refHolder: { address: refHolder.address },
+    },
+    settings: {
+      seed: state.settingsSeed,
+      policy: resolveScriptHash(settings.code, settings.version),
+      tokenName: SETTINGS_TOKEN_NAME,
+      address: settingsAddress,
+      utxo: ref(settingsUtxo),
+      threshold: ctx.threshold,
+      applyDelayMs: p.applyDelayMs,
+    },
+    wallet: {
+      seed: state.walletSeed,
+      hash: walletHash,
+      address: walletAddress,
+      tokenName: WALLET_TOKEN_NAME,
+      initialUtxo: ref(minted),
+    },
+    desk: { config, hashes: desk.hashes },
+    references: refs,
+    transactions: {
+      token: state.token.tx,
+      settings: state.settingsTx,
+      references: state.referenceTxs,
+      mint: state.mintTx,
+      deposit: state.depositTx,
+    },
+  };
+}

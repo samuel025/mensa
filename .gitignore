@@ -33,3 +33,6 @@ devnet/yaci-cli.history
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# Preprod deploy keys and resume state: recovery phrases, never commit.
+/off-chain/deploy/

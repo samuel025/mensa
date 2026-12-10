@@ -29,7 +29,11 @@
     "start": "tsx src/cli.ts",
     "pretest": "npm run bundle-blueprint",
     "test": "vitest run --passWithNoTests",
-    "server": "tsx src/server/main.ts"
+    "server": "tsx src/server/main.ts",
+    "preprod:wallets": "tsx src/deploy/cli.ts wallets",
+    "preprod:status": "tsx src/deploy/cli.ts status",
+    "prepreprod:deploy": "npm run bundle-blueprint",
+    "preprod:deploy": "tsx src/deploy/cli.ts deploy"
   },
   "dependencies": {
     "@contracts-library/meshjs": "^0.2.0",
