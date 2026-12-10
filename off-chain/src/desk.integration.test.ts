@@ -18,7 +18,14 @@ import {
   unixTimeToEnclosingSlot,
   type UTxO,
 } from "@meshsdk/core";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import { beforeAll, describe, expect, it } from "vitest";
+
+import { createApp } from "./server/app.js";
+import { Store } from "./server/db.js";
+import { meshSignatures } from "./server/signatures.js";
 
 import {
   buildDesk,
@@ -252,14 +259,72 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
       return { tx, ...built };
     }
 
-    // 1. Happy path: 50 USDCx to the listed supplier, two approvers sign.
+    // 1. Happy path: 50 USDCx to the listed supplier. The two approvers do not
+    //    meet: each signs in their own wallet and posts the witness to the
+    //    backend, which merges them and checks who signed.
     const ok = await payment(supplier.address, 50 * UNIT, [a1, a2]);
     expect(ok.fee).toBe(250_000); // 0.5% of 50 USDCx, rounded down
-    const okHash = await cosignAndSubmit(ok.tx, [a1, a2]);
-    expect(await received(okHash, supplier.address, TOKEN_UNIT)).toBe(BigInt(50 * UNIT));
-    expect(await received(okHash, treasury.address, TOKEN_UNIT)).toBe(250_000n);
-    walletUtxo = await scriptOutputOf(provider, okHash, walletAddr);
-    state = ok.nextState;
+
+    const store = new Store();
+    const app = createApp({ store, signatures: meshSignatures });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const api = async (method: string, path: string, body?: object) => {
+      const res = await fetch(
+        `http://localhost:${(server.address() as AddressInfo).port}${path}`,
+        { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) },
+      );
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    try {
+      const deskRow = (await api("POST", "/api/desks", {
+        name: "Treasury",
+        approvers: [a1.keyHash, a2.keyHash, a3.keyHash],
+        threshold: 2,
+      })).body;
+      const invoice = (await api("POST", "/api/invoices", {
+        deskId: deskRow.id,
+        invoiceNumber: "INV-001",
+        fileHash: INVOICE_HASH,
+        supplierAddress: supplier.address,
+        amount: String(50 * UNIT),
+        dueDate: "2026-12-31",
+      })).body;
+      const attached = await api("PUT", `/api/invoices/${invoice.id}/tx`, {
+        unsignedTx: ok.tx,
+        requiredSigners: [a1.keyHash, a2.keyHash],
+        validUntil: Date.now() + 60_000,
+      });
+      expect(attached.status).toBe(200);
+
+      // A witness from a key outside the desk is refused.
+      const strangerWitness = await stranger.wallet.signTx(ok.tx, true);
+      expect((await api("POST", `/api/invoices/${invoice.id}/approvals`, { witness: strangerWitness })).status).toBe(403);
+
+      // A witness for a different transaction does not verify.
+      const other = await payment(supplier.address, 5 * UNIT, [a1, a2]);
+      const wrongTxWitness = await a1.wallet.signTx(other.tx, true);
+      expect((await api("POST", `/api/invoices/${invoice.id}/approvals`, { witness: wrongTxWitness })).status).toBe(400);
+
+      const w1 = await a1.wallet.signTx(ok.tx, true);
+      expect((await api("POST", `/api/invoices/${invoice.id}/approvals`, { witness: w1 })).body.status).toBe("awaiting_approval");
+      const w2 = await a2.wallet.signTx(ok.tx, true);
+      expect((await api("POST", `/api/invoices/${invoice.id}/approvals`, { witness: w2 })).body.status).toBe("ready");
+
+      const signed = (await api("GET", `/api/invoices/${invoice.id}/signed`)).body;
+      expect(signed.complete).toBe(true);
+      const okHash = await a1.wallet.submitTx(signed.tx);
+      await waitForTx(provider, okHash);
+      expect((await api("POST", `/api/invoices/${invoice.id}/paid`, { txHash: okHash })).body.status).toBe("paid");
+
+      expect(await received(okHash, supplier.address, TOKEN_UNIT)).toBe(BigInt(50 * UNIT));
+      expect(await received(okHash, treasury.address, TOKEN_UNIT)).toBe(250_000n);
+      walletUtxo = await scriptOutputOf(provider, okHash, walletAddr);
+      state = ok.nextState;
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+      store.close();
+    }
 
     // 2. Over budget: 50.25 already used, another 60 + fee passes 100.
     await expect(payment(supplier.address, 60 * UNIT, [a1, a2])).rejects.toThrow();

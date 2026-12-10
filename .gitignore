@@ -28,3 +28,8 @@ Thumbs.db
 devnet/.yaci-devnet.log
 devnet/logs/
 devnet/yaci-cli.history
+
+# Backend database
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

@@ -1,0 +1,297 @@
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import type { Desk, Invoice, Store } from "./db.js";
+import type { Signatures } from "./signatures.js";
+
+// HTTP API of the signature backend. It is convenience, not authority: it
+// stores invoices and witness sets and merges them, and it never holds a key.
+// Every rule that moves money is enforced on-chain; if this service vanished,
+// approvers could still co-sign and submit by hand.
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export type AppDeps = {
+  store: Store;
+  signatures: Signatures;
+  /** Clock in POSIX ms; injectable for tests. */
+  now?: () => number;
+};
+
+const HEX64 = /^[0-9a-f]{64}$/;
+const HEX = /^[0-9a-f]+$/;
+const KEY_HASH = /^[0-9a-f]{56}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_BODY = 256 * 1024;
+
+type Json = Record<string, unknown>;
+
+function str(body: Json, key: string, max = 256): string {
+  const v = body[key];
+  if (typeof v !== "string" || v.length === 0 || v.length > max) {
+    throw new HttpError(400, `${key} must be a non-empty string of at most ${max} characters`);
+  }
+  return v;
+}
+
+function keyHashList(body: Json, key: string): string[] {
+  const v = body[key];
+  if (!Array.isArray(v) || v.length === 0 || !v.every((k) => typeof k === "string" && KEY_HASH.test(k))) {
+    throw new HttpError(400, `${key} must be a non-empty list of 56-character hex key hashes`);
+  }
+  if (new Set(v).size !== v.length) throw new HttpError(400, `${key} must not repeat a key`);
+  return v as string[];
+}
+
+function progress(invoice: Invoice, desk: Desk, signed: string[]) {
+  const approversSigned = signed.filter((k) => desk.approvers.includes(k));
+  return {
+    required: invoice.requiredSigners,
+    signed: approversSigned,
+    missing: invoice.requiredSigners.filter((k) => !approversSigned.includes(k)),
+    threshold: desk.threshold,
+  };
+}
+
+export function createApp(deps: AppDeps) {
+  const { store, signatures } = deps;
+  const now = deps.now ?? (() => Date.now());
+
+  function deskOrFail(id: string): Desk {
+    const d = store.getDesk(id);
+    if (!d) throw new HttpError(404, "desk not found");
+    return d;
+  }
+  function invoiceOrFail(id: string): Invoice {
+    const i = store.getInvoice(id);
+    if (!i) throw new HttpError(404, "invoice not found");
+    return i;
+  }
+
+  function view(invoice: Invoice) {
+    const desk = deskOrFail(invoice.deskId);
+    const approvals = store.approvals(invoice.id);
+    return {
+      ...invoice,
+      progress: progress(invoice, desk, approvals.map((a) => a.keyHash)),
+      approvals: approvals.map((a) => ({ keyHash: a.keyHash, at: a.createdAt })),
+      log: store.auditLog(invoice.id),
+    };
+  }
+
+  async function route(method: string, path: string, query: URLSearchParams, body: Json): Promise<{ status: number; body: unknown }> {
+    const ok = (b: unknown, status = 200) => ({ status, body: b });
+    const seg = path.split("/").filter(Boolean); // ["api", "invoices", id, ...]
+    if (seg[0] !== "api") throw new HttpError(404, "not found");
+
+    // -------------------------------------------------------- desks
+    if (seg[1] === "desks") {
+      if (method === "POST" && seg.length === 2) {
+        const approvers = keyHashList(body, "approvers");
+        const threshold = body.threshold;
+        if (!Number.isInteger(threshold) || (threshold as number) < 1 || (threshold as number) > approvers.length) {
+          throw new HttpError(400, "threshold must be an integer between 1 and the number of approvers");
+        }
+        const desk: Desk = {
+          id: randomUUID(),
+          name: str(body, "name", 80),
+          approvers,
+          threshold: threshold as number,
+          createdAt: new Date(now()).toISOString(),
+        };
+        store.insertDesk(desk);
+        store.log(null, "desk_created", desk.id);
+        return ok(desk, 201);
+      }
+      if (method === "GET" && seg.length === 2) return ok(store.listDesks());
+      if (method === "GET" && seg.length === 3) return ok(deskOrFail(seg[2]));
+    }
+
+    // ----------------------------------------------------- invoices
+    if (seg[1] === "invoices") {
+      if (method === "POST" && seg.length === 2) {
+        const desk = deskOrFail(str(body, "deskId", 64));
+        const amount = str(body, "amount", 30);
+        if (!/^[1-9]\d*$/.test(amount)) throw new HttpError(400, "amount must be a positive integer of token units");
+        const fileHash = str(body, "fileHash", 64).toLowerCase();
+        if (!HEX64.test(fileHash)) throw new HttpError(400, "fileHash must be a SHA-256 as 64 hex characters");
+        const dueDate = str(body, "dueDate", 10);
+        if (!DATE.test(dueDate) || Number.isNaN(Date.parse(dueDate))) throw new HttpError(400, "dueDate must be YYYY-MM-DD");
+        const supplierAddress = str(body, "supplierAddress", 200);
+        if (!supplierAddress.startsWith("addr")) throw new HttpError(400, "supplierAddress must be a bech32 address");
+        const invoiceNumber = str(body, "invoiceNumber", 64);
+        for (const i of store.listInvoices(desk.id)) {
+          if (i.invoiceNumber === invoiceNumber) throw new HttpError(409, "duplicate invoice number for this desk");
+          if (i.fileHash === fileHash) throw new HttpError(409, "an invoice with this file hash already exists");
+        }
+        const invoice: Invoice = {
+          id: randomUUID(),
+          deskId: desk.id,
+          invoiceNumber,
+          fileHash,
+          supplierAddress,
+          amount,
+          dueDate,
+          status: "registered",
+          unsignedTx: null,
+          requiredSigners: [],
+          validUntil: null,
+          txHash: null,
+          createdAt: new Date(now()).toISOString(),
+        };
+        store.insertInvoice(invoice);
+        store.log(invoice.id, "registered", invoiceNumber);
+        return ok(view(invoice), 201);
+      }
+      if (method === "GET" && seg.length === 2) {
+        const deskId = query.get("deskId") ?? undefined;
+        return ok(store.listInvoices(deskId).map(view));
+      }
+      const invoice = seg[2] ? invoiceOrFail(seg[2]) : undefined;
+      if (invoice) {
+        const desk = deskOrFail(invoice.deskId);
+
+        if (method === "GET" && seg.length === 3) return ok(view(invoice));
+
+        // Attach the unsigned payment transaction built by the requester.
+        if (method === "PUT" && seg[3] === "tx") {
+          if (invoice.status !== "registered") throw new HttpError(409, "a transaction is already attached; reset the invoice to replace it");
+          const unsignedTx = str(body, "unsignedTx", 64 * 1024).toLowerCase();
+          if (!HEX.test(unsignedTx)) throw new HttpError(400, "unsignedTx must be hex");
+          const requiredSigners = keyHashList(body, "requiredSigners");
+          const outsiders = requiredSigners.filter((k) => !desk.approvers.includes(k));
+          if (outsiders.length > 0) throw new HttpError(400, "requiredSigners must all be approvers of this desk");
+          if (requiredSigners.length < desk.threshold) throw new HttpError(400, `at least ${desk.threshold} approvers must be required`);
+          const validUntil = body.validUntil;
+          if (!Number.isFinite(validUntil) || (validUntil as number) <= now()) throw new HttpError(400, "validUntil must be a future POSIX time in ms");
+          let existing: string[];
+          try {
+            existing = (await signatures.merge(unsignedTx, [])).signers;
+          } catch {
+            throw new HttpError(400, "unsignedTx is not a valid transaction");
+          }
+          if (existing.length > 0) throw new HttpError(400, "the attached transaction must carry no signatures yet");
+          store.attachTx(invoice.id, unsignedTx, requiredSigners, validUntil as number);
+          store.log(invoice.id, "tx_attached", `required: ${requiredSigners.length}`);
+          return ok(view(invoiceOrFail(invoice.id)));
+        }
+
+        // An approver's witness set, as returned by their wallet's signTx(tx, true).
+        if (method === "POST" && seg[3] === "approvals") {
+          if (invoice.status !== "awaiting_approval") throw new HttpError(409, `invoice is ${invoice.status}; it is not collecting signatures`);
+          if (invoice.validUntil !== null && invoice.validUntil <= now()) throw new HttpError(410, "the transaction's validity window has passed; reset the invoice and rebuild it");
+          const witness = str(body, "witness", 64 * 1024).toLowerCase();
+          if (!HEX.test(witness)) throw new HttpError(400, "witness must be hex");
+          const prior = store.approvals(invoice.id);
+          let merged: { tx: string; signers: string[] };
+          try {
+            merged = await signatures.merge(invoice.unsignedTx as string, [...prior.map((a) => a.witness), witness]);
+          } catch {
+            throw new HttpError(400, "the witness does not verify against this transaction");
+          }
+          const before = new Set(prior.map((a) => a.keyHash));
+          const added = merged.signers.filter((k) => !before.has(k));
+          if (added.length === 0) throw new HttpError(409, "this witness adds no new signature");
+          const outsiders = added.filter((k) => !desk.approvers.includes(k));
+          if (outsiders.length > 0) throw new HttpError(403, "the witness is signed by a key that is not an approver of this desk");
+          // One row per signer; every row of a multi-key witness keeps the same witness text.
+          for (const keyHash of added) {
+            store.insertApproval({ invoiceId: invoice.id, keyHash, witness, createdAt: new Date(now()).toISOString() });
+            store.log(invoice.id, "approved", keyHash);
+          }
+          const signed = new Set([...before, ...added]);
+          if (invoice.requiredSigners.every((k) => signed.has(k))) {
+            store.setStatus(invoice.id, "ready");
+            store.log(invoice.id, "ready");
+          }
+          return ok(view(invoiceOrFail(invoice.id)), 201);
+        }
+
+        // The transaction with every collected signature merged in.
+        if (method === "GET" && seg[3] === "signed") {
+          if (!invoice.unsignedTx) throw new HttpError(409, "no transaction attached");
+          const witnesses = [...new Set(store.approvals(invoice.id).map((a) => a.witness))];
+          const merged = await signatures.merge(invoice.unsignedTx, witnesses);
+          return ok({
+            tx: merged.tx,
+            signers: merged.signers,
+            complete: invoice.requiredSigners.every((k) => merged.signers.includes(k)),
+            validUntil: invoice.validUntil,
+          });
+        }
+
+        // Record the submitted transaction hash.
+        if (method === "POST" && seg[3] === "paid") {
+          if (invoice.status !== "ready") throw new HttpError(409, "invoice is not ready to be paid");
+          const txHash = str(body, "txHash", 64).toLowerCase();
+          if (!HEX64.test(txHash)) throw new HttpError(400, "txHash must be 64 hex characters");
+          store.setStatus(invoice.id, "paid", txHash);
+          store.log(invoice.id, "paid", txHash);
+          return ok(view(invoiceOrFail(invoice.id)));
+        }
+
+        // Drop an expired or replaced transaction and its signatures.
+        if (method === "POST" && seg[3] === "reset") {
+          if (invoice.status === "paid") throw new HttpError(409, "a paid invoice cannot be reset");
+          store.resetTx(invoice.id);
+          store.log(invoice.id, "reset");
+          return ok(view(invoiceOrFail(invoice.id)));
+        }
+      }
+    }
+
+    throw new HttpError(404, "not found");
+  }
+
+  /** Node `http` request listener. */
+  return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, {
+        "content-type": "application/json",
+        // No cookies or ambient credentials are used, so open CORS is safe.
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+        "access-control-allow-headers": "content-type",
+      });
+      res.end(JSON.stringify(body));
+    };
+    try {
+      if (req.method === "OPTIONS") return send(204, {});
+      const url = new URL(req.url ?? "/", "http://localhost");
+      let body: Json = {};
+      if (req.method === "POST" || req.method === "PUT") {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const c of req) {
+          size += (c as Buffer).length;
+          if (size > MAX_BODY) throw new HttpError(413, "request body too large");
+          chunks.push(c as Buffer);
+        }
+        const text = Buffer.concat(chunks).toString("utf8");
+        if (text.length > 0) {
+          try {
+            const parsed: unknown = JSON.parse(text);
+            if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+            body = parsed as Json;
+          } catch {
+            throw new HttpError(400, "body must be a JSON object");
+          }
+        }
+      }
+      const out = await route(req.method ?? "GET", url.pathname, url.searchParams, body);
+      send(out.status, out.body);
+    } catch (e) {
+      if (e instanceof HttpError) return send(e.status, { error: e.message });
+      // Never leak internals; the cause stays in the server log.
+      console.error(e);
+      send(500, { error: "internal error" });
+    }
+  };
+}
