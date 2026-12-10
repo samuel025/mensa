@@ -1,6 +1,6 @@
 # Mensa
 
-A stablecoin payment desk for organisations on Cardano. Suppliers are paid in USDCx from a smart wallet whose rules are enforced by the wallet's own scripts: M-of-N approvals, a supplier allow-list, an asset allow-list, a spending cap per period, and a ceiling on the network fee. A payment that breaks one of these is an invalid transaction, not a request someone can approve by mistake. Every payment also pays a 0.5% fee to a treasury; that fee is built into the transaction and checked on the approver's screen, but it is not enforced on chain (see Limits).
+A stablecoin payment desk for organisations on Cardano. Suppliers are paid in USDCx from a smart wallet whose rules are enforced by the wallet's own scripts: M-of-N approvals, a supplier allow-list, an asset allow-list, a spending cap per period, a 0.5% fee to a treasury, and a ceiling on the network fee. A payment that breaks one of these is an invalid transaction, not a request someone can approve by mistake.
 
 Each payment also carries the SHA-256 of the invoice file, so anyone holding the file can later find the payment.
 
@@ -21,7 +21,8 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | `off-chain/test-support/devnet.ts`, `fixtures.ts` | Borrowed from the library's e2e tests, attributed in the headers |
 | Project layout, `giftcard` example, Justfiles | Output of `cardano-init`, left as generated (first commit) |
 | `asset_spending_period_limit`: a per-period cap on a native asset (USDCx), with 38 unit tests | New |
-| Desk composition: five scripts, reference-script deployment, payment builder with fee output and receipt metadata | New (`off-chain/src/desk*.ts`, `payment.ts`) |
+| `treasury_fee`: requires the treasury output on every payment, with 13 unit tests | New |
+| Desk composition: six scripts, reference-script deployment, payment builder with fee output and receipt metadata | New (`off-chain/src/desk*.ts`, `payment.ts`) |
 | Signature backend: invoices, witness merging, audit log | New (`off-chain/src/server/`) |
 | Transaction decoder and invoice checks | New (`decodeTx.ts`, `rules.ts`) |
 | Audit lookup by invoice hash, with look-alike detection | New (`audit.ts`) |
@@ -54,6 +55,7 @@ The backend stores invoices and merges signatures. It never holds keys, and an a
 | Supplier allow-list | full recipient allow-list script | Output to an unlisted address |
 | Asset allow-list | asset allow-list script | Any other token leaves the wallet |
 | Spending cap per period | `asset_spending_period_limit` | Period total over the cap, or a falsified total |
+| Treasury fee (0.5%) | `treasury_fee` script (new) | No fee output, or below 0.5% of the payment |
 | Network fee ceiling | `fee_cap` script | Transaction fee above the limit |
 
 The running spend lives in the wallet datum and the cap script requires the new total to equal the old one plus this payment. See [`spec/`](spec/) for the full specification.
@@ -79,13 +81,13 @@ Frontend settings are optional and documented in [`frontend/.env.example`](front
 
 ## Status
 
-- Works and tested: the cap script (43 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier and one-signature rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
+- Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
 - Not done: the preprod deployment and its addresses, an in-app transaction builder (the requester pastes the unsigned transaction), supplier-list admin with a before/after diff, and the emergency close flow.
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
 ## Limits
 
-These are written up in [`docs/SECURITY.md`](docs/SECURITY.md). In short: the 0.5% treasury fee is not enforced by any script, so a requester could build a payment without it and only the approver's check would catch that; the wallet's admin key can change the rules and withdraw everything; approvers must read what they sign; a receipt proves a payment against a file, not delivery of goods; the ContractsLibrary release used is a preview.
+These are written up in [`docs/SECURITY.md`](docs/SECURITY.md). In short:  the wallet's admin key can change the rules and withdraw everything; approvers must read what they sign; a receipt proves a payment against a file, not delivery of goods; the ContractsLibrary release used is a preview.
 
 ## Layout
 

@@ -74,6 +74,20 @@ const RULES: Rule[] = [
     ],
   },
   {
+    id: "treasury",
+    name: "Treasury fee",
+    summary: "Every payment must carry a 0.5% fee to the treasury in the same transaction. A script reads the outputs and requires it, so there is no way to pay a supplier without paying the fee.",
+    breach: "A payment leaves out the fee, or pays 0.49% instead of 0.5%. The chain refuses it, and this is tested on the devnet.",
+    good: [
+      { ok: true, text: "paid to suppliers", note: "50.00" },
+      { ok: true, text: "fee ≥ 0.5%", note: "0.25 to treasury" },
+    ],
+    bad: [
+      { ok: true, text: "paid to suppliers", note: "50.00" },
+      { ok: false, text: "fee ≥ 0.5%", note: "0.00 to treasury" },
+    ],
+  },
+  {
     id: "fee",
     name: "Network fee ceiling",
     summary: "A spend may not pay more than a set network fee. A transaction cannot be padded with a huge fee to drain the ADA that pays for it.",
@@ -100,13 +114,13 @@ export function Rules() {
         <Reveal>
           <div className="sec-head">
             <h2 className="display">
-              Five rules.
+              Six rules.
               <br />
               Enforced by the wallet.
             </h2>
             <div>
               <p>The rules are not settings in a web app. They are scripts the wallet runs on every spend, so a payment that breaks one is not a bad request, it is an invalid transaction.</p>
-              <p>Pick a rule, then switch to a payment that breaks it. The 0.5% Mensa fee to the treasury is not one of the five: every payment is built with it and the approver's screen checks it, but the chain does not require it yet.</p>
+              <p>Pick a rule, then switch to a payment that breaks it.</p>
             </div>
           </div>
         </Reveal>

@@ -40,8 +40,8 @@ export function Landing() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.55, duration: 0.7 }}
             >
-              Mensa is a stablecoin payment desk for organisations on Cardano. Approvals, a supplier list, an asset list and a spending cap are
-              enforced by the wallet itself, so a payment that breaks them is not a mistake someone can make.
+              Mensa is a stablecoin payment desk for organisations on Cardano. Approvals, a supplier list, an asset list, a spending cap and the 0.5% fee
+              are enforced by the wallet itself, so a payment that breaks them is not a mistake someone can make.
             </motion.p>
             <motion.div
               className="hero-actions"

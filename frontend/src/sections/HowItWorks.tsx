@@ -7,7 +7,7 @@ const STEPS = [
   { t: "Register", p: "Someone attaches the invoice and its details. The file's SHA-256 is computed in the browser and stored with the amount and supplier.", who: "Requester" },
   { t: "Build", p: "The payment is built as one transaction: the supplier, the 0.5% fee to the treasury, and a receipt carrying the invoice hash.", who: "Requester" },
   { t: "Decode and sign", p: "Each approver's screen decodes the transaction itself and checks the payee, amount, fee and receipt against the invoice. Only then can they sign.", who: "Approvers" },
-  { t: "Validate", p: "The wallet runs its five rules on submission. If the quorum, the lists, the cap or the network fee is wrong, the chain rejects it.", who: "The chain" },
+  { t: "Validate", p: "The wallet runs its six rules on submission. If the quorum, the lists, the cap or the fee is wrong, the chain rejects it.", who: "The chain" },
   { t: "Receipt", p: "The payment is permanent and findable by the invoice's fingerprint, by anyone who holds the file.", who: "Anyone" },
 ];
 

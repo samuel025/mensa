@@ -167,13 +167,15 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
       tokenCap: { interval, maxSpend: 100 * UNIT },
       adaCap: { interval, maxSpend: 50_000_000 },
       maxFee: 3_000_000,
+      feeBps: 50,
     });
 
     // Deploy the wallet and desk scripts once as reference outputs, at an
-    // address no fee payer uses, in two transactions to stay under 16 KB.
+    // address no fee payer uses, in batches of three to stay under 16 KB.
     const toDeploy = [wallet, ...desk.all];
     const refUtxos: UTxO[] = [];
-    for (const batch of [toDeploy.slice(0, 3), toDeploy.slice(3)]) {
+    for (let i = 0; i < toDeploy.length; i += 3) {
+      const batch = toDeploy.slice(i, i + 3);
       // `stranger` pays, so admin's seed UTxO and the holder's reference
       // outputs are never selected as inputs.
       const tx = await buildWith(
@@ -242,7 +244,7 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
       slotConfig.zeroTime + (slot - slotConfig.zeroSlot) * slotConfig.slotLength;
 
     /** Parts for a payment of `amount` units to `to`, signed by `signers`. */
-    async function payment(to: string, amount: number, signers: Account[]) {
+    async function payment(to: string, amount: number, signers: Account[], feeBps = 50) {
       const nowMs = await chainNowMs();
       const slot = unixTimeToEnclosingSlot(nowMs, slotConfig);
       const built = buildPaymentParts({
@@ -253,7 +255,7 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
         currentState: state,
         supplierAddress: to,
         amount,
-        feeBps: 50,
+        feeBps,
         invoiceHash: INVOICE_HASH,
         invoiceId: "INV-001",
         signers: signers.map((s) => s.keyHash),
@@ -391,6 +393,12 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
 
     // 4. Too few signatures: one approver is below the 2-of-3 threshold.
     await expect(payment(supplier.address, 1 * UNIT, [a1])).rejects.toThrow();
+
+    // The treasury fee is enforced by the wallet, not only checked by people:
+    // a payment with no fee, or with 0.49% instead of 0.5%, is refused.
+    // The error names the script that failed, so the refusal is the fee script's.
+    await expect(payment(supplier.address, 10 * UNIT, [a1, a2], 0)).rejects.toThrow(desk.hashes.treasuryFee);
+    await expect(payment(supplier.address, 10 * UNIT, [a1, a2], 49)).rejects.toThrow(desk.hashes.treasuryFee);
 
     // 5. Control: the same builder with a legal payment still succeeds, so the
     //    three rejections above came from the rules, not from the setup.

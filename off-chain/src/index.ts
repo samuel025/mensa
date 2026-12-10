@@ -13,3 +13,4 @@ export * from "./payment.js";
 export * from "./deskParts.js";
 export * from "./audit.js";
 export * from "./decodeTx.js";
+export * from "./treasuryFee.js";

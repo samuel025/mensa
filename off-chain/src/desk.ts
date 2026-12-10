@@ -15,6 +15,7 @@ import {
   assetSpendingPeriodLimitScript,
   INITIAL_ASSET_PERIOD_STATE,
 } from "./assetPeriodLimit.js";
+import { treasuryFeeScript } from "./treasuryFee.js";
 
 // The placeholder change address Mesh's input selector uses while it estimates
 // the fee. A strict recipient allow-list sees that provisional output, so it
@@ -43,6 +44,8 @@ export type DeskConfig = {
   adaCap: { interval: number; maxSpend: number };
   /** Highest transaction fee (lovelace) a spend may pay. */
   maxFee: number;
+  /** Treasury fee in basis points of the amount paid out; enforced on chain. */
+  feeBps: number;
 };
 
 export type DeskState = {
@@ -64,6 +67,7 @@ export type Desk = {
     tokenCap: PlutusScript;
     adaCap: PlutusScript;
     feeCap: PlutusScript;
+    treasuryFee: PlutusScript;
   };
   /** All spender scripts as a list, in a stable order. */
   all: PlutusScript[];
@@ -73,12 +77,13 @@ export type Desk = {
     tokenCap: string;
     adaCap: string;
     feeCap: string;
+    treasuryFee: string;
   };
 };
 
 const hashOf = (s: PlutusScript) => resolveScriptHash(s.code, s.version);
 
-/** Build the five delegated scripts for a desk. Pure: no chain access. */
+/** Build the six delegated scripts for a desk. Pure: no chain access. */
 export function buildDesk(config: DeskConfig): Desk {
   const wallet = { kind: "script" as const, hash: config.walletHash };
   const allowedAddresses = [
@@ -120,17 +125,26 @@ export function buildDesk(config: DeskConfig): Desk {
     walletTokenName: config.walletTokenName,
     maxFee: config.maxFee,
   });
+  const treasuryFee = treasuryFeeScript({
+    walletHash: config.walletHash,
+    walletTokenName: config.walletTokenName,
+    treasuryAddress: config.treasuryAddress,
+    assetPolicy: config.asset.policy,
+    assetName: config.asset.name,
+    feeBps: config.feeBps,
+  });
 
   return {
     config,
-    scripts: { recipients, assets, tokenCap, adaCap, feeCap },
-    all: [recipients, assets, tokenCap, adaCap, feeCap],
+    scripts: { recipients, assets, tokenCap, adaCap, feeCap, treasuryFee },
+    all: [recipients, assets, tokenCap, adaCap, feeCap, treasuryFee],
     hashes: {
       recipients: hashOf(recipients),
       assets: hashOf(assets),
       tokenCap: hashOf(tokenCap),
       adaCap: hashOf(adaCap),
       feeCap: hashOf(feeCap),
+      treasuryFee: hashOf(treasuryFee),
     },
   };
 }
@@ -150,6 +164,7 @@ export function deskDatum(desk: Desk, state: DeskState): WalletDatum {
         data: spendingPeriodStateToData(state.ada),
       },
       { scriptHash: desk.hashes.feeCap, data: 0 },
+      { scriptHash: desk.hashes.treasuryFee, data: 0 },
     ],
     depositors: [],
   };

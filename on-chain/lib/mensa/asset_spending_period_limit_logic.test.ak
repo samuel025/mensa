@@ -1,5 +1,5 @@
 use aiken/interval
-use cardano/address.{Address, Script, from_script, from_verification_key}
+use cardano/address.{Script, from_script, from_verification_key}
 use cardano/assets.{Assets}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,

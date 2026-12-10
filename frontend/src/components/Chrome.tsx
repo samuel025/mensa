@@ -133,6 +133,7 @@ const MARQUEE = [
   "Supplier allow-list",
   "USDCx only",
   "Spending cap per period",
+  "0.5% fee to treasury",
   "Network fee ceiling",
   "Receipt hash on every payment",
   "Rules enforced by the wallet",

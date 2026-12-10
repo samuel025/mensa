@@ -4,7 +4,7 @@ What Mensa protects against, what it does not, and where trust sits. Written for
 
 ## What the chain enforces
 
-Approvals, supplier list, asset list, per-period cap (token and ADA) and the network fee ceiling are scripts the wallet runs on every spend. They hold regardless of the backend or the app. Devnet tests cover an approved payment and the rejection of over-cap, unlisted-supplier and under-signed payments.
+Approvals, supplier list, asset list, per-period cap (token and ADA), the 0.5% treasury fee and the network fee ceiling are scripts the wallet runs on every spend. They hold regardless of the backend or the app. Devnet tests cover an approved payment and the rejection of over-cap, unlisted-supplier and under-signed payments, and payments with no fee or a fee below 0.5%.
 
 ## Threats and limits
 
@@ -20,7 +20,7 @@ Approvals, supplier list, asset list, per-period cap (token and ADA) and the net
 | 8 | **Dust and spam.** Unsolicited outputs sent to the wallet address. | The audit scans the wallet's transactions in bounded pages and reports when it stops early. |
 | 9 | **Preview dependencies.** ContractsLibrary v0.2.0 and `@contracts-library/meshjs@next` are previews and have not been audited as used here. | Pinned versions. Not audited. Do not hold funds you cannot afford to lose. |
 | 10 | **Approval window.** A signed transaction is valid for a bounded time; after that it must be rebuilt and re-signed. | The backend rejects signatures after the window and offers a reset. |
-| 12 | **The 0.5% Mensa fee is not enforced on chain.** The payment builder adds the fee output and the approver's screen checks it, but no script requires it. A requester could build a payment without it; the chain would accept it if the other rules pass. | Approvers' check is the only guard. Enforcing it needs a script that requires a treasury output, listed in OPEN_QUESTIONS. |
+| 12 | **The treasury address is fixed in the fee script.** If the treasury key is lost or compromised, fee revenue goes to the wrong place until the script is replaced. | Replacing it is a new script plus an admin `UpdatePermissions`. Use a multi-signature treasury. |
 | 11 | **Duplicate payment.** The same invoice paid twice. | The backend refuses duplicate invoice numbers and file hashes per desk. Nothing on chain prevents a second payment (see OPEN_QUESTIONS 5). |
 
 ## Not audited
