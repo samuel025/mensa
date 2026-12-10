@@ -1428,3 +1428,570 @@ button {
     animation: none;
   }
 }
+
+/* =====================================================================
+   Product layer: app tabs, people, steppers, meters, checklists.
+   Plain-language screens for people who are not developers.
+   ===================================================================== */
+.apptabs {
+  display: flex;
+  gap: 4px;
+  margin-left: 24px;
+}
+.apptabs a {
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--charcoal);
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+.apptabs a:hover {
+  background: var(--cloud);
+  color: var(--ink);
+}
+.apptabs a[aria-current="page"] {
+  background: var(--ink);
+  color: #fff;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--cloud);
+  color: var(--charcoal);
+}
+.pill-test {
+  background: #fff6d6;
+  color: #7a5b00;
+}
+.pill-test::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e0a800;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px 5px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cloud);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: background 0.15s;
+}
+.chip:hover {
+  background: #ececee;
+}
+.chip-text {
+  display: grid;
+  line-height: 1.15;
+}
+.chip-text b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.chip-text small {
+  font-size: 11px;
+  color: var(--slate);
+}
+.menu {
+  position: absolute;
+  right: 0;
+  top: 48px;
+  width: 240px;
+  padding: 6px;
+  z-index: 60;
+}
+.menu-head {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+}
+.menu-head small {
+  color: var(--slate);
+  font-size: 12px;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+.menu-item:hover {
+  background: var(--cloud);
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.person-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  font-weight: 600;
+  position: relative;
+}
+.person-avatar.done {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--aqua);
+}
+.person-tick {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  display: grid;
+  place-items: center;
+}
+.person-text {
+  display: grid;
+  line-height: 1.25;
+  min-width: 0;
+}
+.person-text b {
+  font-weight: 600;
+  font-size: 14px;
+}
+.person-text small {
+  color: var(--slate);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.you-pill {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--aqua);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 2px 7px;
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+/* status pills */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.badge.registered {
+  background: var(--cloud);
+  color: var(--charcoal);
+}
+.badge.awaiting_approval {
+  background: #fff3cf;
+  color: #7a5b00;
+}
+.badge.ready {
+  background: #d8f5f1;
+  color: #0b6b63;
+}
+.badge.paid {
+  background: #e3f6e3;
+  color: #1a6b2a;
+}
+
+/* progress tracker */
+.stepper {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0;
+}
+.stepper li {
+  list-style: none;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--slate);
+  text-align: center;
+}
+.stepper li::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: -50%;
+  right: 50%;
+  height: 2px;
+  background: var(--steel);
+}
+.stepper li:first-child::before {
+  display: none;
+}
+.stepper li.on::before,
+.stepper li.now::before {
+  background: var(--ink);
+}
+.stepper .dot {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset 0 0 0 2px var(--steel);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+.stepper li.on .dot {
+  background: var(--ink);
+  box-shadow: none;
+  color: #fff;
+}
+.stepper li.now .dot {
+  background: var(--aqua);
+  box-shadow: inset 0 0 0 2px var(--ink);
+  color: var(--ink);
+}
+.stepper li.on,
+.stepper li.now {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* dashboard figures and the daily-limit meter */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+.figure {
+  background: #fff;
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-cloud);
+  padding: 20px 22px;
+  display: grid;
+  gap: 6px;
+}
+.figure small {
+  color: var(--slate);
+  font-size: 13px;
+}
+.figure b {
+  font-family: var(--font-display);
+  font-size: 32px;
+  letter-spacing: -0.03em;
+  font-weight: 500;
+  line-height: 1.05;
+}
+.figure span {
+  color: var(--slate);
+  font-size: 12.5px;
+}
+.meter {
+  height: 8px;
+  background: var(--cloud);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 6px 0 2px;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #07cddf, #9eed15);
+  transition: width 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.meter.warn i {
+  background: #e0a800;
+}
+.meter.full i {
+  background: var(--danger);
+}
+
+/* review checklist */
+.checks {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checks li {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 12px;
+  align-items: start;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+.checks .mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e3f6e3;
+  color: #1a6b2a;
+}
+.checks .bad .mark {
+  background: #fde4e4;
+  color: #b3262b;
+}
+.checks .wait .mark {
+  background: var(--cloud);
+  color: var(--slate);
+}
+
+/* the thing being approved */
+.hero-amount {
+  font-family: var(--font-display);
+  font-size: clamp(40px, 6vw, 60px);
+  letter-spacing: -0.045em;
+  font-weight: 500;
+  line-height: 1;
+}
+.hero-amount small {
+  font-size: 0.4em;
+  letter-spacing: 0;
+  color: var(--slate);
+  margin-left: 8px;
+  font-weight: 500;
+}
+.sumrows {
+  display: grid;
+  gap: 0;
+}
+.sumrows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--cloud);
+  font-size: 14.5px;
+}
+.sumrows > div:first-child {
+  border-top: 0;
+}
+.sumrows span:first-child {
+  color: var(--slate);
+}
+.sumrows .total {
+  font-weight: 600;
+}
+
+details.more {
+  border-radius: 12px;
+  background: var(--cloud);
+  padding: 0 16px;
+}
+details.more summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 14px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--charcoal);
+  display: flex;
+  justify-content: space-between;
+}
+details.more summary::-webkit-details-marker {
+  display: none;
+}
+details.more summary::after {
+  content: "Show";
+  font-weight: 500;
+  color: var(--slate);
+}
+details.more[open] summary::after {
+  content: "Hide";
+}
+details.more > div {
+  padding-bottom: 16px;
+}
+
+.empty {
+  text-align: center;
+  padding: 56px 24px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.empty .art {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: var(--cloud);
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  margin-bottom: 6px;
+}
+.empty h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.empty p {
+  margin: 0;
+  color: var(--slate);
+  max-width: 420px;
+  line-height: 1.5;
+}
+
+.checklist {
+  display: grid;
+  gap: 4px;
+}
+.checklist .item {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 6px;
+  border-top: 1px solid var(--cloud);
+}
+.checklist .item:first-child {
+  border-top: 0;
+}
+.checklist .num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--cloud);
+}
+.checklist .item.done .num {
+  background: var(--ink);
+  color: #fff;
+}
+.checklist .item.done b {
+  color: var(--slate);
+  text-decoration: line-through;
+}
+.checklist small {
+  display: block;
+  color: var(--slate);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.help {
+  color: var(--slate);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.btn-lg {
+  padding: 15px 24px;
+  font-size: 15px;
+}
+.section-title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 22px;
+  letter-spacing: -0.025em;
+  margin: 0 0 4px;
+}
+.subtle {
+  color: var(--slate);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+}
+.rowlist > .rowitem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 4px;
+  border-top: 1px solid var(--cloud);
+}
+.rowlist > .rowitem:first-child {
+  border-top: 0;
+}
+.rowitem .actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.namefield {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 8px;
+  width: 100%;
+  max-width: 260px;
+}
+.namefield:hover,
+.namefield:focus {
+  background: var(--cloud);
+  outline: none;
+}
+@media (max-width: 720px) {
+  .apptabs {
+    display: none;
+  }
+}
+
+.app-footer {
+  border-top: 1px solid var(--cloud);
+  padding: 24px 0;
+  font-size: 13px;
+  color: var(--slate);
+}
+.app-footer a {
+  color: var(--slate);
+  text-decoration: none;
+}
+.app-footer a:hover {
+  color: var(--ink);
+}

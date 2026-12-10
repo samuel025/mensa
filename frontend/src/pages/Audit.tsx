@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { describePayment, hashFile, lookupReceipt } from "@mensa/audit";
 
 import { Notice, Loading } from "../components/bits";
+import { Person } from "../components/people";
 import { Arrow, Check, Reveal, ScrambleHex } from "../components/ui";
 import { config, deskConfigured } from "../config";
 import { short, units, when } from "../lib/format";
@@ -70,16 +71,19 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
           <div className="app-head">
             <div>
               <div className="eyebrow" style={{ marginBottom: 12 }}>
-                Audit
+                Proof of payment
               </div>
-              <h1>Find the payment for an invoice.</h1>
+              <h1>Was this invoice paid?</h1>
+              <p className="subtle" style={{ marginTop: 12, maxWidth: 560 }}>
+                Drop the invoice file. Mensa looks for the payment that was made for exactly that file and shows who was paid, how much, and when. No account needed, and the file never leaves your computer.
+              </p>
             </div>
           </div>
         </Reveal>
 
         {!providerReady && (
           <div style={{ marginBottom: 24 }}>
-            <Notice kind="warn" title="No chain provider is configured">
+            <Notice kind="warn" title="The app cannot look up payments yet">
               <span className="mono">VITE_PROVIDER=blockfrost</span> needs <span className="mono">VITE_PROVIDER_KEY</span> (your Blockfrost project id) in{" "}
               <span className="mono">frontend/.env.local</span>. Or use <span className="mono">VITE_PROVIDER=koios</span>, which needs no key.
             </Notice>
@@ -102,27 +106,32 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
             }}
           >
             <input ref={input} type="file" hidden onChange={(e) => void take(e.target.files?.[0])} />
-            <strong style={{ fontWeight: 600 }}>{fileName ?? "Drop the invoice file"}</strong>
-            <span className="slate">Hashed in your browser. The file is never uploaded.</span>
+            <strong style={{ fontWeight: 600 }}>{fileName ? `✓ ${fileName}` : "Drop the invoice here, or click to choose it"}</strong>
+            <span className="slate">It stays on your computer: only a fingerprint is used to search.</span>
           </div>
 
+          <details className="more" open={!deskConfigured || undefined}>
+            <summary>Advanced: search by fingerprint or another wallet</summary>
+            <div style={{ display: "grid", gap: 14 }}>
           <div className="field">
-            <label htmlFor="hash">Invoice SHA-256</label>
+            <label htmlFor="hash">Invoice fingerprint (SHA-256)</label>
             <input id="hash" className="input mono" value={hash} onChange={(e) => (setHash(e.target.value.trim().toLowerCase()), setFound(null))} placeholder="64 hex characters, or drop the file above" spellCheck={false} />
           </div>
           <div className="field">
             <label htmlFor="wallet">Desk wallet address</label>
             <input id="wallet" className="input mono" value={wallet} onChange={(e) => setWallet(e.target.value)} placeholder={deskConfigured ? "" : "addr_test1…"} spellCheck={false} />
           </div>
+            </div>
+          </details>
           <div>
             <button className="btn btn-aqua" onClick={() => void look()} disabled={!ready || busy}>
-              {busy ? "Searching the wallet's history…" : "Look up the payment"} <Arrow />
+              {busy ? "Searching…" : "Look for the payment"} <Arrow />
             </button>
           </div>
         </div>
 
         <div style={{ marginTop: 24 }} aria-live="polite">
-          {busy && <Loading label="Reading the wallet's transactions" />}
+          {busy && <Loading label="Searching the desk's payments" />}
           {error && <Notice kind="bad">{error}</Notice>}
           {found && <Result f={found} />}
         </div>
@@ -141,10 +150,10 @@ function Result({ f }: { f: Found }) {
   if (!r) {
     return (
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} style={{ display: "grid", gap: 12 }}>
-        <Notice kind="warn" title="No payment found for this file">
+        <Notice kind="warn" title="No payment found for this invoice">
           {f.result.truncated
             ? "The search stopped before reaching the oldest transactions, so an older payment may exist. Narrow it by using a wallet with fewer transactions or a provider you can page further."
-            : "The desk wallet has no payment carrying this file's hash. The invoice may be unpaid, or this may be a different file or wallet."}
+            : "The desk has not paid this exact file. It may be unpaid, or this may be a different version of the invoice."}
         </Notice>
         {f.result.lookalikes.length > 0 && (
           <Notice kind="bad" title="Look-alike transactions found">
@@ -163,13 +172,13 @@ function Result({ f }: { f: Found }) {
         </motion.span>
         <div>
           <div className="feature-heading" style={{ fontSize: 28 }}>
-            Paid by the desk wallet
+            Yes, this invoice was paid
           </div>
           <div className="slate">{when(r.blockTime * 1000)}</div>
         </div>
       </div>
       <div className="hashbox">
-        <span className="dim">transaction</span>
+        <span className="dim">payment reference</span>
         <br />
         <ScrambleHex value={r.txHash} run />
       </div>
@@ -177,21 +186,21 @@ function Result({ f }: { f: Found }) {
         <div>
           <div className="out-row">
             <div>
-              <small>Supplier</small>
-              <span className="mono">{short(supplier.address, 16, 8)}</span>
+              <small>Paid to</small>
+              <Person id={supplier.address} size={32} />
             </div>
             <b>{units(supplier.amount)} USDCx</b>
           </div>
           <div className="out-row">
             <div>
               <small>Mensa fee</small>
-              <span className="mono">{short(config.treasuryAddress, 16, 8)}</span>
+              <span>Mensa treasury</span>
             </div>
             <b>{units(f.payment.fee)} USDCx</b>
           </div>
           <div className="out-row">
             <div>
-              <small>Total from the wallet</small>
+              <small>Total paid by the desk</small>
             </div>
             <b>{units(f.payment.total)} USDCx</b>
           </div>

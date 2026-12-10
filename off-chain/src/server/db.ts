@@ -94,6 +94,11 @@ CREATE TABLE IF NOT EXISTS supplier_versions (
   created_at TEXT NOT NULL,
   UNIQUE (recipients_hash, ref_tx_hash, ref_output_index)
 );
+CREATE TABLE IF NOT EXISTS labels (
+  key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -128,6 +133,25 @@ export class Store {
     return this.db
       .prepare("SELECT at, event, detail FROM audit_log WHERE invoice_id = ? ORDER BY id")
       .all(invoiceId) as { at: string; event: string; detail: string }[];
+  }
+
+  // ------------------------------------------------------------ labels
+  // Display names for addresses and key hashes ("Acme Ltd", "Priya"). They only
+  // make screens readable; nothing that moves money ever reads them.
+
+  setLabel(key: string, name: string, at: string): void {
+    this.db
+      .prepare("INSERT INTO labels (key, name, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at")
+      .run(key, name, at);
+  }
+
+  deleteLabel(key: string): void {
+    this.db.prepare("DELETE FROM labels WHERE key = ?").run(key);
+  }
+
+  labels(): Record<string, string> {
+    const rows = this.db.prepare("SELECT key, name FROM labels").all() as { key: string; name: string }[];
+    return Object.fromEntries(rows.map((r) => [r.key, r.name]));
   }
 
   // ------------------------------------------------- supplier versions

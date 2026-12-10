@@ -15,13 +15,54 @@ export async function loadLiveDesk() {
     api.supplierVersions().catch(() => []),
   ]);
   const walletUtxo = await chain.currentWalletUtxo(provider, deployment);
-  const { datumScriptHashes } = await import("@mensa/deploy/build");
+  const { datumScriptHashes, readDeskState } = await import("@mensa/deploy/build");
+  const { loadDeployment } = await import("@mensa/deploy/record");
+  const resolved = suppliers.resolveLiveDesk(deployment, versions, walletUtxo);
   return {
-    ...suppliers.resolveLiveDesk(deployment, versions, walletUtxo),
+    ...resolved,
     versions,
     datumHashes: datumScriptHashes(walletUtxo),
     provider,
+    walletUtxo,
+    status: deskStatus(resolved.record, walletUtxo, loadDeployment, readDeskState),
   };
+}
+
+/** What a person wants on the dashboard: the balance and how much of today's limit is used. */
+function deskStatus(
+  record: NonNullable<Awaited<typeof import("./deployment")>["deployment"]>,
+  walletUtxo: Parameters<typeof import("@mensa/deploy/build").readDeskState>[1],
+  loadDeployment: typeof import("@mensa/deploy/record").loadDeployment,
+  readDeskState: typeof import("@mensa/deploy/build").readDeskState,
+) {
+  const unit = record.asset.unit;
+  const balance = BigInt(walletUtxo.output.amount.find((a) => a.unit === unit)?.quantity ?? "0");
+  const cap = record.desk.config.tokenCap;
+  let used = 0n;
+  let resetsAt = (Math.floor(Date.now() / cap.interval) + 1) * cap.interval;
+  try {
+    const t = readDeskState(loadDeployment(record).desk, walletUtxo).token;
+    // The stored period is the one the last payment fell in; once it has ended the slate is clean.
+    if (Date.now() < t.period) {
+      used = BigInt(t.accSpend);
+      resetsAt = t.period;
+    }
+  } catch {
+    // an unreadable datum leaves the figure at zero rather than hiding the dashboard
+  }
+  return { balance, limit: BigInt(cap.maxSpend), used, resetsAt };
+}
+
+// One shared read for a few seconds, so moving between pages does not re-query the chain each time.
+let cached: { at: number; value: Promise<Awaited<ReturnType<typeof loadLiveDesk>>> } | null = null;
+export function loadLiveDeskCached(force = false) {
+  if (!force && cached && Date.now() - cached.at < 15_000) return cached.value;
+  const value = loadLiveDesk();
+  cached = { at: Date.now(), value };
+  value.catch(() => {
+    if (cached?.value === value) cached = null;
+  });
+  return value;
 }
 
 export type LiveDesk = NonNullable<Awaited<ReturnType<typeof loadLiveDesk>>>;

@@ -196,3 +196,28 @@ describe("supplier versions", () => {
     }
   });
 });
+
+describe("labels", () => {
+  it("stores, renames and clears display names, and rejects bad keys", async () => {
+    const app = createApp({ store: new Store(), signatures: fake });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const put = (b: unknown) => fetch(`${base}/api/labels`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    const get = async () => (await (await fetch(`${base}/api/labels`)).json()) as Record<string, string>;
+    const addr = "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds";
+    try {
+      expect((await put({ key: addr, name: "  Acme Ltd " })).status).toBe(200);
+      expect((await put({ key: K1, name: "Priya" })).status).toBe(200);
+      expect(await get()).toEqual({ [addr]: "Acme Ltd", [K1]: "Priya" });
+      await put({ key: addr, name: "Acme Limited" });
+      expect((await get())[addr]).toBe("Acme Limited");
+      await put({ key: addr, name: "" }); // an empty name clears it
+      expect(await get()).toEqual({ [K1]: "Priya" });
+      expect((await put({ key: "not a key", name: "x" })).status).toBe(400);
+      expect((await put({ key: K1, name: "x".repeat(61) })).status).toBe(400);
+    } finally {
+      server.close();
+    }
+  });
+});

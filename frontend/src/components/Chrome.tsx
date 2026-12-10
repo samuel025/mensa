@@ -4,6 +4,8 @@ import { config } from "../config";
 import { go, Link } from "../lib/router";
 import { installedWallets, type Wallet } from "../lib/wallet";
 import { short } from "../lib/format";
+import { useDirectory } from "../lib/directory";
+import { Avatar } from "./people";
 import { Arrow, LogoMark } from "./ui";
 
 export function scrollToSection(id: string) {
@@ -21,9 +23,9 @@ export function goSection(id: string, onLanding: boolean) {
 export function Announcement() {
   return (
     <div className="announce">
-      Preview build: payments run against a local devnet today, Cardano preprod is next.{" "}
+      You are on the Cardano test network: every payment here uses test money, nothing is real.{" "}
       <a href={`${config.repoUrl}/tree/main/spec`} target="_blank" rel="noreferrer">
-        Read the spec
+        How it works
       </a>
     </div>
   );
@@ -39,12 +41,38 @@ type WalletState = {
 
 function WalletButton({ w }: { w: WalletState }) {
   const [open, setOpen] = useState(false);
+  const { nameOf, roleOf } = useDirectory();
   if (w.wallet) {
+    const name = nameOf(w.wallet.keyHash);
+    const role = roleOf(w.wallet.keyHash);
     return (
-      <button className="btn btn-cloud btn-sm" onClick={w.disconnect} title="Disconnect" style={{ padding: "8px 14px" }}>
-        {w.wallet.icon && <img src={w.wallet.icon} alt="" width={16} height={16} />}
-        <span className="mono">{short(w.wallet.address, 9, 5)}</span>
-      </button>
+      <div style={{ position: "relative" }}>
+        <button className="chip" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+          <Avatar name={name} size={28} />
+          <span className="chip-text">
+            <b>{name}</b>
+            <small>{role?.kind === "admin" ? "Administrator" : role?.kind === "approver" ? "Approver" : "Not on this desk"}</small>
+          </span>
+        </button>
+        {open && (
+          <div className="card menu" role="menu">
+            <div className="menu-head">
+              <small>Connected wallet</small>
+              <span className="mono">{short(w.wallet.address, 12, 8)}</span>
+            </div>
+            <button
+              className="menu-item"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                w.disconnect();
+              }}
+            >
+              Disconnect
+            </button>
+          </div>
+        )}
+      </div>
     );
   }
   const list = installedWallets();
@@ -54,30 +82,44 @@ function WalletButton({ w }: { w: WalletState }) {
         {w.busy ? "Connecting…" : "Connect wallet"}
       </button>
       {open && (
-        <div
-          className="card"
-          style={{ position: "absolute", right: 0, top: 48, width: 240, padding: 8, zIndex: 60 }}
-          role="menu"
-        >
-          {list.length === 0 && (
-            <div style={{ padding: 12, color: "var(--slate)" }}>No CIP-30 wallet found in this browser. Install one such as Eternl, Lace or Nami.</div>
+        <div className="card menu" style={{ width: 280 }} role="menu">
+          {list.length === 0 ? (
+            <div className="menu-head" style={{ gap: 8 }}>
+              <b style={{ fontSize: 14 }}>You need a Cardano wallet</b>
+              <span className="slate" style={{ fontSize: 13, lineHeight: 1.45 }}>
+                A wallet is a browser extension that holds your key and asks you to confirm each approval. Install one, then come back and reload this page.
+              </span>
+              <span style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                <a className="btn btn-cloud btn-sm" href="https://www.lace.io" target="_blank" rel="noreferrer">
+                  Get Lace
+                </a>
+                <a className="btn btn-cloud btn-sm" href="https://eternl.io" target="_blank" rel="noreferrer">
+                  Get Eternl
+                </a>
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="menu-head">
+                <small>Choose your wallet</small>
+              </div>
+              {list.map((x) => (
+                <button
+                  key={x.id}
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    void w.connectTo(x.id);
+                  }}
+                >
+                  {x.icon && <img src={x.icon} alt="" width={20} height={20} />}
+                  {x.name}
+                </button>
+              ))}
+            </>
           )}
-          {list.map((x) => (
-            <button
-              key={x.id}
-              className="btn"
-              role="menuitem"
-              style={{ width: "100%", padding: 12, background: "transparent", borderRadius: 10 }}
-              onClick={() => {
-                setOpen(false);
-                void w.connectTo(x.id);
-              }}
-            >
-              {x.icon && <img src={x.icon} alt="" width={20} height={20} />}
-              {x.name}
-            </button>
-          ))}
-          {w.error && <div style={{ padding: 12, color: "#b3262b" }}>{w.error}</div>}
+          {w.error && <div style={{ padding: "8px 12px 12px", color: "#b3262b", fontSize: 13 }}>{w.error}</div>}
         </div>
       )}
     </div>
@@ -86,7 +128,7 @@ function WalletButton({ w }: { w: WalletState }) {
 
 export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
   const onLanding = path === "/";
-  const inApp = path.startsWith("/desk");
+  const inApp = path.startsWith("/desk") || path === "/audit";
   return (
     <header className="nav">
       <div className="wrap nav-inner">
@@ -94,6 +136,22 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
           <LogoMark />
           Mensa
         </Link>
+        {inApp ? (
+          <nav className="apptabs" aria-label="Desk">
+            <Link to="/desk" aria-current={path === "/desk" || path.startsWith("/desk/invoice") || path === "/desk/new" ? "page" : undefined}>
+              Payments
+            </Link>
+            <Link to="/desk/suppliers" aria-current={path === "/desk/suppliers" ? "page" : undefined}>
+              Suppliers
+            </Link>
+            <Link to="/desk/team" aria-current={path === "/desk/team" ? "page" : undefined}>
+              Team
+            </Link>
+            <Link to="/audit" aria-current={path === "/audit" ? "page" : undefined}>
+              Proof of payment
+            </Link>
+          </nav>
+        ) : (
         <nav className="nav-links" aria-label="Primary">
           <a href="#/" onClick={(e) => (e.preventDefault(), goSection("rules", onLanding))}>
             Rules
@@ -108,6 +166,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
             Audit
           </Link>
         </nav>
+        )}
         <div className="nav-spacer" />
         <div className="nav-right">
           {!inApp && (
@@ -115,6 +174,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
               GitHub
             </a>
           )}
+          {inApp && <span className="pill pill-test" title="Payments here use test money on the Cardano test network">Test network</span>}
           {inApp ? (
             <WalletButton w={wallet} />
           ) : (
@@ -152,6 +212,21 @@ export function Marquee() {
         ))}
       </div>
     </div>
+  );
+}
+
+export function AppFooter() {
+  return (
+    <footer className="app-footer">
+      <div className="wrap" style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+        <span>Mensa · stablecoin payments with rules, on Cardano</span>
+        <span style={{ display: "flex", gap: 20 }}>
+          <a href={`${config.repoUrl}/tree/main/spec`} target="_blank" rel="noreferrer">How it works</a>
+          <a href={config.repoUrl} target="_blank" rel="noreferrer">Source</a>
+          <Link to="/">Home</Link>
+        </span>
+      </div>
+    </footer>
   );
 }
 

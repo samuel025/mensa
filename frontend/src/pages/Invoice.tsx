@@ -3,15 +3,18 @@ import { useEffect, useMemo, useState } from "react";
 
 import { checkAgainstInvoice, type CheckResult, type DecodedTx } from "@mensa/rules";
 
-import { Dots, ErrorNotice, Loading, Notice, StatusBadge } from "../components/bits";
-import { Arrow, Check, Reveal } from "../components/ui";
+import { ErrorNotice, Loading, Notice } from "../components/bits";
+import { Person } from "../components/people";
+import { Arrow, Reveal } from "../components/ui";
 import { config, deskConfigured } from "../config";
-import { api, type DeskRecord, type InvoiceView } from "../lib/api";
+import { api, type DeskRecord, type InvoiceStatus, type InvoiceView } from "../lib/api";
+import { deployment } from "../lib/deployment";
+import { useDirectory } from "../lib/directory";
 import { short, units, when } from "../lib/format";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
-import { deployment } from "../lib/deployment";
+import { eventWord, REFUSAL, STAGES, stageOf, STATUS_HINT, STATUS_WORD } from "../lib/words";
 
 export function InvoicePage({ id, wallet }: { id: string; wallet: Wallet | null }) {
   const inv = useAsync(() => api.invoice(id), [id], (v) => (v && (v.status === "awaiting_approval" || v.status === "ready") ? 4000 : null));
@@ -20,7 +23,7 @@ export function InvoicePage({ id, wallet }: { id: string; wallet: Wallet | null 
 
   if (inv.loading || desks.loading) return <Shell><Loading /></Shell>;
   if (inv.error) return <Shell><ErrorNotice error={inv.error} /></Shell>;
-  if (!inv.value || !desk) return <Shell><Notice kind="bad">That invoice or its desk was not found.</Notice></Shell>;
+  if (!inv.value || !desk) return <Shell><Notice kind="bad">That payment or its desk was not found.</Notice></Shell>;
   return <Detail inv={inv.value} desk={desk} wallet={wallet} reload={inv.reload} />;
 }
 
@@ -32,11 +35,29 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
+function Badge({ status }: { status: InvoiceStatus }) {
+  return <span className={`badge ${status}`}>{STATUS_WORD[status]}</span>;
+}
+
+function Stepper({ status }: { status: InvoiceStatus }) {
+  const at = stageOf(status);
+  return (
+    <ol className="stepper" style={{ margin: 0, padding: 0 }} aria-label="Progress">
+      {STAGES.map((s, i) => (
+        <li key={s} className={i < at || status === "paid" ? "on" : i === at ? "now" : ""}>
+          <span className="dot">{i < at || status === "paid" ? "✓" : i + 1}</span>
+          {s}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 type Decoded = { tx: DecodedTx } | { error: string } | null;
 
 function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRecord; wallet: Wallet | null; reload: () => Promise<void> }) {
+  const { nameOf } = useDirectory();
   const [decoded, setDecoded] = useState<Decoded>(null);
-  const [change, setChange] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -46,23 +67,26 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
     if (!inv.unsignedTx) return;
     import("@mensa/decodeTx")
       .then((m) => live && setDecoded({ tx: m.decodeTx(inv.unsignedTx as string) }))
-      .catch((e: unknown) => live && setDecoded({ error: `This transaction could not be decoded: ${e instanceof Error ? e.message : String(e)}` }));
+      .catch((e: unknown) => live && setDecoded({ error: `This payment could not be read: ${e instanceof Error ? e.message : String(e)}` }));
     return () => {
       live = false;
     };
   }, [inv.unsignedTx]);
 
-  const [check, setCheck] = useState<CheckResult | null>(null);
+  // Whoever pays the network fee gets the change back. The wallet's own rules only
+  // let that be one of the desk's approvers, so those addresses are not strangers.
+  const approverAddresses = useMemo(() => deployment?.roles.approvers.map((a) => a.address) ?? [], []);
   const ctx = useMemo(
     () => ({
       walletAddress: config.walletAddress,
       treasuryAddress: config.treasuryAddress,
       assetUnit: config.assetUnit,
-      payerAddresses: [...change],
+      payerAddresses: approverAddresses,
       format: (n: bigint) => `${units(n)} USDCx`,
     }),
-    [change],
+    [approverAddresses],
   );
+  const [check, setCheck] = useState<CheckResult | null>(null);
   useEffect(() => {
     if (!decoded || !("tx" in decoded) || !deskConfigured) return setCheck(null);
     setCheck(
@@ -80,6 +104,8 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
   const iAmRequired = Boolean(mine && inv.requiredSigners.includes(mine));
   const iSigned = Boolean(mine && inv.progress.signed.includes(mine));
   const expired = inv.validUntil !== null && inv.validUntil <= Date.now();
+  const supplier = nameOf(inv.supplierAddress);
+  const fee = (BigInt(inv.amount) * BigInt(config.feeBps)) / 10_000n;
 
   async function act(name: string, fn: () => Promise<unknown>) {
     setBusy(name);
@@ -88,7 +114,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
       await fn();
       await reload();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "That did not work.");
+      setErr(friendly(e));
     } finally {
       setBusy(null);
     }
@@ -101,8 +127,8 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
       await api.approve(inv.id, witness);
     });
 
-  const submit = () =>
-    act("submit", async () => {
+  const send = () =>
+    act("send", async () => {
       if (!wallet) return;
       const signed = await api.signed(inv.id);
       const hash = await wallet.api.submitTx(signed.tx);
@@ -111,23 +137,20 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
 
   const canSign = Boolean(check?.ok) && iAmRequired && !iSigned && !expired && inv.status === "awaiting_approval";
   const whyNot = !wallet
-    ? "Connect your wallet to sign."
+    ? "Connect your wallet to approve."
     : !deskConfigured
-      ? "The desk's addresses are not configured, so the transaction cannot be verified."
+      ? "This desk is not set up in the app, so the payment cannot be checked."
       : !check
-        ? "Decoding the transaction…"
+        ? "Checking the payment…"
         : !check.ok
-          ? "The transaction does not match the invoice."
+          ? "This payment does not match the invoice, so it cannot be approved."
           : !iAmRequired
-            ? "Your key is not one of the required signers."
+            ? "Your wallet is not one of the approvers for this payment."
             : iSigned
-              ? "You have already signed."
+              ? "You have already approved this payment."
               : expired
-                ? "The approval window has closed."
+                ? "The time to approve this payment has run out."
                 : null;
-
-  const label = (addr: string) =>
-    addr === config.walletAddress ? "Desk wallet" : addr === config.treasuryAddress ? "Treasury (fee)" : addr === inv.supplierAddress ? "Supplier" : "Other address";
 
   return (
     <Shell>
@@ -135,189 +158,139 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
         <div className="app-head">
           <div>
             <div className="eyebrow" style={{ marginBottom: 12 }}>
-              <Link to="/desk">{desk.name}</Link> / Invoice
+              <Link to="/desk">Payments</Link> / {inv.invoiceNumber}
             </div>
-            <h1>{inv.invoiceNumber}</h1>
+            <h1>
+              Pay {supplier}
+            </h1>
           </div>
-          <StatusBadge status={inv.status} />
+          <Badge status={inv.status} />
+        </div>
+      </Reveal>
+
+      <Reveal delay={0.03}>
+        <div className="card" style={{ marginBottom: 24, padding: "24px 32px 22px" }}>
+          <Stepper status={inv.status} />
+          <p className="subtle" style={{ textAlign: "center", marginTop: 16 }}>
+            {STATUS_HINT[inv.status]}
+          </p>
         </div>
       </Reveal>
 
       <div className="split">
         <div style={{ display: "grid", gap: 24 }}>
           <Reveal>
-            <div className="card">
-              <dl style={{ margin: 0 }}>
-                {[
-                  ["Supplier", <span className="mono" key="s">{short(inv.supplierAddress, 18, 8)}</span>],
-                  ["Amount", `${units(inv.amount)} USDCx`],
-                  ["Mensa fee", `${units((BigInt(inv.amount) * BigInt(config.feeBps)) / 10_000n)} USDCx (${config.feeBps / 100}%)`],
-                  ["Due", inv.dueDate],
-                  ["File sha256", <span className="mono" key="h">{short(inv.fileHash, 14, 8)}</span>],
-                ].map(([k, v]) => (
-                  <div className="out-row" key={String(k)}>
-                    <small style={{ margin: 0 }}>{k}</small>
-                    <span>{v}</span>
-                  </div>
-                ))}
-              </dl>
+            <div className="card" style={{ display: "grid", gap: 22 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
+                <div className="hero-amount">
+                  {units(inv.amount)}
+                  <small>USDCx</small>
+                </div>
+                <Person id={inv.supplierAddress} sub="Supplier" size={44} />
+              </div>
+              <div className="sumrows">
+                <div>
+                  <span>Invoice</span>
+                  <span>{inv.invoiceNumber}</span>
+                </div>
+                <div>
+                  <span>Due</span>
+                  <span>{inv.dueDate}</span>
+                </div>
+                <div>
+                  <span>Supplier receives</span>
+                  <span>{units(inv.amount)} USDCx</span>
+                </div>
+                <div>
+                  <span>Mensa fee ({config.feeBps / 100}%)</span>
+                  <span>{units(fee)} USDCx</span>
+                </div>
+                <div className="total">
+                  <span>Leaves the desk wallet</span>
+                  <span>{units(BigInt(inv.amount) + fee)} USDCx</span>
+                </div>
+              </div>
             </div>
           </Reveal>
 
           {inv.status === "registered" && <Build inv={inv} desk={desk} wallet={wallet} reload={reload} />}
-          {inv.status === "registered" && <Attach inv={inv} desk={desk} reload={reload} />}
 
           {inv.unsignedTx && (
             <Reveal>
-              <div className="card" style={{ display: "grid", gap: 16 }}>
-                <div>
-                  <div className="feature-heading" style={{ fontSize: 24 }}>
-                    What this transaction does
-                  </div>
-                  <div className="slate" style={{ marginTop: 4 }}>
-                    Decoded from the transaction itself in this browser, not taken from the backend.
-                  </div>
-                </div>
-                {!decoded && <Loading label="Decoding" />}
-                {decoded && "error" in decoded && <Notice kind="bad">{decoded.error}</Notice>}
-                {decoded && "tx" in decoded && (
-                  <div>
-                    {decoded.tx.outputs.map((o, n) => {
-                      const q = o.assets.filter((a) => a.unit === config.assetUnit).reduce((s, a) => s + a.quantity, 0n);
-                      const who = label(o.address);
-                      const stranger = who === "Other address" && q === 0n;
-                      return (
-                        <div className="out-row" key={n}>
-                          <div>
-                            <small>{who}</small>
-                            <span className="mono">{short(o.address, 18, 8)}</span>
-                            {stranger && (
-                              <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, fontSize: 12, color: "var(--charcoal)" }}>
-                                <input
-                                  type="checkbox"
-                                  checked={change.has(o.address)}
-                                  onChange={(e) =>
-                                    setChange((s) => {
-                                      const x = new Set(s);
-                                      if (e.target.checked) x.add(o.address);
-                                      else x.delete(o.address);
-                                      return x;
-                                    })
-                                  }
-                                />
-                                I recognise this as the fee payer's change address
-                              </label>
-                            )}
-                          </div>
-                          <b>{q > 0n ? `${units(q)} USDCx` : `${units(o.lovelace)} ₳`}</b>
-                        </div>
-                      );
-                    })}
-                    <div className="out-row">
-                      <div>
-                        <small>Receipt in metadata</small>
-                        <span className="mono">{decoded.tx.receipt ? `${short(decoded.tx.receipt.hash, 12, 6)} · ${decoded.tx.receipt.id}` : "none"}</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {!deskConfigured && (
-                  <Notice kind="warn" title="Cannot verify yet">
-                    Set <span className="mono">VITE_WALLET_ADDRESS</span>, <span className="mono">VITE_TREASURY_ADDRESS</span> and <span className="mono">VITE_ASSET_UNIT</span> in{" "}
-                    <span className="mono">frontend/.env.local</span>. Without them the app will not let anyone sign.
-                  </Notice>
-                )}
-                {check && (
-                  <motion.div key={String(check.ok)} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-                    {check.ok ? (
-                      <Notice kind="good" title="Matches the invoice">
-                        One supplier payment, the right fee, the invoice's hash in the receipt, and no outputs to addresses you have not recognised.
-                      </Notice>
-                    ) : (
-                      <Notice kind="bad" title="Does not match the invoice. Do not sign.">
-                        <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                          {check.problems.map((p) => (
-                            <li key={p}>{p}</li>
-                          ))}
-                        </ul>
-                      </Notice>
-                    )}
-                  </motion.div>
-                )}
-              </div>
+              <Review inv={inv} decoded={decoded} check={check} fee={fee} />
             </Reveal>
           )}
 
+          {inv.status === "registered" && (
+            <Reveal>
+              <details className="more">
+                <summary>Advanced: use a payment built elsewhere</summary>
+                <div>
+                  <Attach inv={inv} desk={desk} reload={reload} />
+                </div>
+              </details>
+            </Reveal>
+          )}
           {err && <Notice kind="bad">{err}</Notice>}
         </div>
 
-        <div style={{ display: "grid", gap: 24 }}>
+        <div style={{ display: "grid", gap: 24, alignContent: "start" }}>
           {inv.unsignedTx && (
             <Reveal delay={0.05}>
-              <div className="card card-cloud" style={{ display: "grid", gap: 16 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div className="feature-heading" style={{ fontSize: 24 }}>
-                    Approvals
-                  </div>
-                  <Dots signed={inv.progress.signed.length} needed={inv.progress.required.length} />
+              <div className="card card-cloud" style={{ display: "grid", gap: 18 }}>
+                <div>
+                  <h2 className="section-title">Approvals</h2>
+                  <p className="subtle">
+                    {inv.progress.signed.length} of {inv.progress.required.length} approvals received
+                    {inv.validUntil && inv.status !== "paid" && (
+                      <>
+                        {" · "}
+                        {expired ? "time to approve has run out" : `approve before ${when(inv.validUntil)}`}
+                      </>
+                    )}
+                  </p>
                 </div>
-                <div className="slate">
-                  {inv.progress.signed.length} of {inv.progress.required.length} required signatures
-                  {inv.validUntil && (
-                    <>
-                      {" · "}
-                      {expired ? "window closed" : `open until ${when(inv.validUntil)}`}
-                    </>
-                  )}
-                </div>
-                <ul className="timeline plain">
+                <div className="rowlist">
                   {inv.progress.required.map((k) => {
-                    const signed = inv.progress.signed.includes(k);
+                    const done = inv.progress.signed.includes(k);
                     return (
-                      <li key={k} style={{ gridTemplateColumns: "20px 1fr" }}>
-                        <span className={`avatar ${signed ? "on" : ""}`} style={{ width: 18, height: 18, fontSize: 0 }}>
-                          {signed && <Check size={10} />}
-                        </span>
-                        <span className="mono" style={{ fontSize: 12 }}>
-                          {short(k, 10, 6)}
-                          {k === mine && <b style={{ fontFamily: "var(--font-body)", marginLeft: 8 }}>you</b>}
-                        </span>
-                      </li>
+                      <div className="rowitem" key={k} style={{ padding: "10px 0" }}>
+                        <Person id={k} done={done} you={k === mine} sub={done ? "Approved" : "Waiting"} />
+                      </div>
                     );
                   })}
-                </ul>
+                </div>
 
                 {inv.status === "awaiting_approval" && (
                   <div style={{ display: "grid", gap: 8 }}>
-                    <button className="btn btn-aqua" style={{ justifyContent: "center" }} disabled={!canSign || busy !== null} onClick={() => void sign()}>
-                      {busy === "sign" ? "Waiting for your wallet…" : "Sign this payment"} <Arrow />
+                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!canSign || busy !== null} onClick={() => void sign()}>
+                      {busy === "sign" ? "Check your wallet…" : "Approve this payment"} <Arrow />
                     </button>
-                    {whyNot && <span className="slate" style={{ fontSize: 12 }}>{whyNot}</span>}
+                    {whyNot && <span className="help">{whyNot}</span>}
+                    {canSign && <span className="help">Your wallet will ask you to confirm. Approving does not send any money yet.</span>}
                   </div>
                 )}
                 {inv.status === "ready" && (
                   <div style={{ display: "grid", gap: 8 }}>
-                    <button className="btn btn-aqua" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired} onClick={() => void submit()}>
-                      {busy === "submit" ? "Submitting…" : "Submit to the chain"} <Arrow />
+                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired} onClick={() => void send()}>
+                      {busy === "send" ? "Sending…" : `Send ${units(inv.amount)} USDCx to ${supplier}`} <Arrow />
                     </button>
-                    <span className="slate" style={{ fontSize: 12 }}>
-                      Everyone has signed. Any connected wallet can submit; the wallet's rules are checked by the chain.
-                    </span>
+                    <span className="help">Everyone has approved. Anyone with a connected wallet can send it, and the desk's rules are checked once more as it goes.</span>
                   </div>
                 )}
                 {inv.status === "paid" && inv.txHash && (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    <Notice kind="good" title="Paid">
-                      <span className="mono" style={{ wordBreak: "break-all" }}>{inv.txHash}</span>
+                  <div style={{ display: "grid", gap: 10 }}>
+                    <Notice kind="good" title="Payment sent">
+                      {units(inv.amount)} USDCx went to {supplier}.
                     </Notice>
                     <Link to={`/audit?hash=${inv.fileHash}`} className="btn btn-cloud" style={{ justifyContent: "center" }}>
-                      Verify on the audit page
+                      See the proof of payment
                     </Link>
                   </div>
                 )}
                 {inv.status !== "paid" && (expired || inv.status === "ready") && (
                   <button className="btn btn-cloud btn-sm" onClick={() => void act("reset", () => api.reset(inv.id))} disabled={busy !== null}>
-                    Discard this transaction and start again
+                    Withdraw this request and start again
                   </button>
                 )}
               </div>
@@ -326,16 +299,15 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
 
           <Reveal delay={0.1}>
             <div className="card">
-              <div className="feature-heading" style={{ fontSize: 24, marginBottom: 12 }}>
-                History
-              </div>
+              <h2 className="section-title" style={{ marginBottom: 14 }}>
+                Activity
+              </h2>
               <ul className="timeline">
                 {inv.log.map((l, n) => (
                   <li key={n}>
                     <span>
                       <time>{when(l.at)}</time>
-                      {l.event.replace(/_/g, " ")}
-                      {l.detail && l.event !== "tx_attached" ? <span className="slate mono"> {short(l.detail, 10, 6)}</span> : null}
+                      {eventWord(l.event, l.event === "approved" ? nameOf(l.detail) : undefined)}
                     </span>
                   </li>
                 ))}
@@ -348,21 +320,115 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
   );
 }
 
+/** Turn a wallet or network failure into something a person can act on. */
+function friendly(e: unknown): string {
+  const m = e instanceof Error ? e.message : typeof e === "object" && e && "info" in e ? String((e as { info: unknown }).info) : "";
+  if (/declin|cancel|reject|denied|user/i.test(m)) return "You cancelled in your wallet, so nothing was done.";
+  return m || "That did not work. Please try again.";
+}
+
+function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decoded; check: CheckResult | null; fee: bigint }) {
+  const { nameOf } = useDirectory();
+  const supplier = nameOf(inv.supplierAddress);
+  const tx = decoded && "tx" in decoded ? decoded.tx : null;
+  const r = check?.reading;
+  const items: { state: "ok" | "bad" | "wait"; text: string }[] = !tx || !r
+    ? [{ state: "wait", text: "Reading the payment…" }]
+    : [
+        r.supplierPaid.length === 1 && r.supplierPaid[0].address === inv.supplierAddress && r.supplierPaid[0].amount === BigInt(inv.amount)
+          ? { state: "ok", text: `${supplier} is paid exactly ${units(inv.amount)} USDCx` }
+          : { state: "bad", text: `The amount or the supplier is not what the invoice says` },
+        r.feePaid === fee
+          ? { state: "ok", text: `The Mensa fee is ${units(fee)} USDCx, as agreed` }
+          : { state: "bad", text: `The Mensa fee is ${units(r.feePaid)} USDCx, expected ${units(fee)}` },
+        tx.receipt && tx.receipt.hash.toLowerCase() === inv.fileHash.toLowerCase() && tx.receipt.id === inv.invoiceNumber
+          ? { state: "ok", text: "The invoice is recorded with the payment, so anyone can prove it later" }
+          : { state: "bad", text: "The invoice is not recorded correctly with the payment" },
+        r.strangers.length === 0
+          ? { state: "ok", text: "No money goes to anyone else" }
+          : { state: "bad", text: `Money would also go to ${r.strangers.length} address${r.strangers.length > 1 ? "es" : ""} you do not know` },
+      ];
+  return (
+    <div className="card" style={{ display: "grid", gap: 18 }}>
+      <div>
+        <h2 className="section-title">Review before you approve</h2>
+        <p className="subtle">Mensa read the payment itself, in this browser, and compared it with the invoice.</p>
+      </div>
+      {decoded && "error" in decoded && <Notice kind="bad">{decoded.error}</Notice>}
+      <ul className="checks">
+        {items.map((it, i) => (
+          <motion.li key={i} className={it.state === "bad" ? "bad" : it.state === "wait" ? "wait" : ""} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.06 }}>
+            <span className="mark">{it.state === "ok" ? "✓" : it.state === "bad" ? "!" : "…"}</span>
+            <span>{it.text}</span>
+          </motion.li>
+        ))}
+      </ul>
+      {check && !check.ok && (
+        <Notice kind="bad" title="Do not approve this payment">
+          It does not match the invoice. Ask whoever prepared it to withdraw it and start again.
+        </Notice>
+      )}
+      {check?.ok && (
+        <Notice kind="good" title="This matches the invoice">
+          The desk's own rules are checked again by the network when the payment is sent.
+        </Notice>
+      )}
+      {!deskConfigured && (
+        <Notice kind="warn" title="This desk is not set up in the app">
+          The app does not know the desk's addresses yet, so it will not let anyone approve.
+        </Notice>
+      )}
+      {tx && (
+        <details className="more">
+          <summary>Technical details</summary>
+          <div style={{ display: "grid", gap: 10 }}>
+            {tx.outputs.map((o, n) => {
+              const q = o.assets.filter((a) => a.unit === config.assetUnit).reduce((s, a) => s + a.quantity, 0n);
+              return (
+                <div className="out-row" key={n}>
+                  <div>
+                    <small>{nameOf(o.address)}</small>
+                    <span className="mono">{short(o.address, 18, 8)}</span>
+                  </div>
+                  <b>{q > 0n ? `${units(q)} USDCx` : `${units(o.lovelace)} ₳`}</b>
+                </div>
+              );
+            })}
+            <div className="out-row">
+              <div>
+                <small>Invoice fingerprint</small>
+                <span className="mono">{tx.receipt ? short(tx.receipt.hash, 16, 8) : "none"}</span>
+              </div>
+            </div>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const WINDOWS = [
+  { h: 1, label: "1 hour" },
+  { h: 2, label: "2 hours" },
+  { h: 4, label: "4 hours" },
+  { h: 24, label: "1 day" },
+];
+
 function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRecord; wallet: Wallet | null; reload: () => Promise<void> }) {
+  const { roleOf } = useDirectory();
   const [hours, setHours] = useState(2);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (!deployment) return null;
 
-  const isApprover = Boolean(wallet && deployment.roles.approvers.some((a) => a.address === wallet.address));
+  const isApprover = roleOf(wallet?.keyHash)?.kind === "approver";
   const wrongNetwork = wallet !== null && wallet.networkId !== deployment.networkId;
-  const fee = (BigInt(inv.amount) * BigInt(deployment.desk.config.feeBps)) / 10_000n;
   const why = !wallet
-    ? "Connect a wallet that holds one of the approver keys. It pays the network fee."
+    ? "Connect your wallet first. Use the wallet of one of the approvers."
     : wrongNetwork
-      ? "Your wallet is on a different network. Switch it to the Cardano preprod test network."
+      ? "Your wallet is on the wrong network. Switch it to the Cardano preprod test network."
       : !isApprover
-        ? "The connected address is not one of the desk's approvers. The desk lists approver addresses as the only allowed fee payers, so build from an approver's wallet."
+        ? "Only an approver can send a payment for approval. Connect an approver's wallet."
         : null;
 
   async function build() {
@@ -387,13 +453,15 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
       });
       await reload();
     } catch (e) {
-      const m = e instanceof Error ? e.message : "Could not build the payment.";
+      const m = e instanceof Error ? e.message : "Could not prepare the payment.";
       if (m.includes("script evaluation failed") && deployment) {
         const { refusingRule } = await import("@mensa/deploy/build");
         const rule = refusingRule(m, deployment);
-        setErr(`The desk's ${rule ? `${rule} rule` : "rules"} refuse this payment, so it cannot be built.`);
+        setErr(rule && REFUSAL[rule] ? `The desk's rules refuse this payment. ${REFUSAL[rule]}` : "The desk's rules refuse this payment.");
+      } else if (/out of date/i.test(m)) {
+        setErr("The supplier list was changed and this page has not caught up. Reload the page and try again.");
       } else {
-        setErr(m);
+        setErr(friendly(e));
       }
     } finally {
       setBusy(false);
@@ -402,27 +470,32 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
 
   return (
     <Reveal>
-      <div className="card form">
+      <div className="card" style={{ display: "grid", gap: 18 }}>
         <div>
-          <div className="feature-heading" style={{ fontSize: 24 }}>
-            Build the payment
-          </div>
-          <div className="slate" style={{ marginTop: 4, lineHeight: 1.5 }}>
-            Builds one transaction from the deployed desk: {units(inv.amount)} USDCx to the supplier, {units(fee)} USDCx fee to the treasury, and the invoice hash as a receipt. The desk's six rules are run before it is offered for signing, so a payment they refuse never reaches the approvers. The spending caps reset at 00:00 UTC and a payment must be signed inside one period, so a window that would cross the reset is shortened to end before it.
-          </div>
+          <h2 className="section-title">Send for approval</h2>
+          <p className="subtle">
+            Mensa checks this payment against the desk's rules first, so one the rules would refuse never reaches the approvers. {desk.threshold} of {desk.approvers.length} approvers then need to approve it.
+          </p>
         </div>
         <div className="field">
-          <label htmlFor="bhrs">Approval window (hours)</label>
-          <input id="bhrs" className="input" type="number" min={1} max={72} value={hours} onChange={(e) => setHours(Number(e.target.value))} style={{ maxWidth: 120 }} />
+          <label htmlFor="bhrs">How long can approvers take?</label>
+          <select id="bhrs" className="input" value={hours} onChange={(e) => setHours(Number(e.target.value))} style={{ maxWidth: 220 }}>
+            {WINDOWS.map((w) => (
+              <option key={w.h} value={w.h}>
+                {w.label}
+              </option>
+            ))}
+          </select>
+          <span className="help">The desk's daily limit resets at midnight UTC, so a request is shortened if it would run past that.</span>
         </div>
         {err && <Notice kind="bad">{err}</Notice>}
         <div style={{ display: "grid", gap: 8 }}>
           <div>
-            <button className="btn btn-aqua" disabled={busy || why !== null} onClick={() => void build()}>
-              {busy ? "Building and checking the rules…" : "Build and open for approval"} <Arrow />
+            <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void build()}>
+              {busy ? "Checking the rules…" : "Send for approval"} <Arrow />
             </button>
           </div>
-          {why && <span className="slate" style={{ fontSize: 12 }}>{why}</span>}
+          {why && <span className="help">{why}</span>}
         </div>
       </div>
     </Reveal>
@@ -430,6 +503,7 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
 }
 
 function Attach({ inv, desk, reload }: { inv: InvoiceView; desk: DeskRecord; reload: () => Promise<void> }) {
+  const { nameOf } = useDirectory();
   const [tx, setTx] = useState("");
   const [signers, setSigners] = useState<Set<string>>(new Set(desk.approvers.slice(0, desk.threshold)));
   const [hours, setHours] = useState(2);
@@ -444,61 +518,52 @@ function Attach({ inv, desk, reload }: { inv: InvoiceView; desk: DeskRecord; rel
       await api.attachTx(inv.id, { unsignedTx: tx.trim(), requiredSigners: [...signers], validUntil: Date.now() + hours * 3_600_000 });
       await reload();
     } catch (e2) {
-      setErr(e2 instanceof Error ? e2.message : "Could not attach the transaction.");
+      setErr(e2 instanceof Error ? e2.message : "Could not attach the payment.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Reveal>
-      <form className="card form" onSubmit={submit}>
-        <div>
-          <div className="feature-heading" style={{ fontSize: 24 }}>
-            Attach a transaction you built yourself
-          </div>
-          <div className="slate" style={{ marginTop: 4, lineHeight: 1.5 }}>
-            Or paste an unsigned payment built elsewhere. The same checks run on it before anyone can sign.
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="tx">Unsigned transaction (hex)</label>
-          <textarea id="tx" className="textarea" value={tx} onChange={(e) => setTx(e.target.value)} required spellCheck={false} />
-        </div>
-        <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 8 }}>
-          <legend className="slate" style={{ fontSize: 13, marginBottom: 8, padding: 0 }}>
-            Signatures required ({desk.threshold} at least)
-          </legend>
-          {desk.approvers.map((k) => (
-            <label key={k} style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <input
-                type="checkbox"
-                checked={signers.has(k)}
-                onChange={(e) =>
-                  setSigners((s) => {
-                    const x = new Set(s);
-                    if (e.target.checked) x.add(k);
-                    else x.delete(k);
-                    return x;
-                  })
-                }
-              />
-              <span className="mono" style={{ fontSize: 12 }}>{short(k, 14, 8)}</span>
-            </label>
-          ))}
-        </fieldset>
-        <div className="field">
-          <label htmlFor="hrs">Approval window (hours)</label>
-          <input id="hrs" className="input" type="number" min={1} max={72} value={hours} onChange={(e) => setHours(Number(e.target.value))} style={{ maxWidth: 120 }} />
-        </div>
-        {err && <Notice kind="bad">{err}</Notice>}
-        <div>
-          <button className="btn btn-aqua" disabled={busy || !tx.trim() || signers.size < desk.threshold}>
-            {busy ? "Attaching…" : "Attach and open for approval"} <Arrow />
-          </button>
-        </div>
-      </form>
-    </Reveal>
+    <form className="form" onSubmit={submit}>
+      <p className="subtle">For developers: paste an unsigned transaction built by other software. The same checks run on it before anyone can approve.</p>
+      <div className="field">
+        <label htmlFor="tx">Unsigned transaction (hex)</label>
+        <textarea id="tx" className="textarea" value={tx} onChange={(e) => setTx(e.target.value)} required spellCheck={false} />
+      </div>
+      <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 8 }}>
+        <legend className="help" style={{ marginBottom: 8, padding: 0 }}>
+          Who must approve (at least {desk.threshold})
+        </legend>
+        {desk.approvers.map((k) => (
+          <label key={k} style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <input
+              type="checkbox"
+              checked={signers.has(k)}
+              onChange={(e) =>
+                setSigners((s) => {
+                  const x = new Set(s);
+                  if (e.target.checked) x.add(k);
+                  else x.delete(k);
+                  return x;
+                })
+              }
+            />
+            {nameOf(k)}
+          </label>
+        ))}
+      </fieldset>
+      <div className="field">
+        <label htmlFor="hrs">Hours to approve</label>
+        <input id="hrs" className="input" type="number" min={1} max={72} value={hours} onChange={(e) => setHours(Number(e.target.value))} style={{ maxWidth: 120 }} />
+      </div>
+      {err && <Notice kind="bad">{err}</Notice>}
+      <div>
+        <button className="btn btn-cloud" disabled={busy || !tx.trim() || signers.size < desk.threshold}>
+          {busy ? "Attaching…" : "Attach and send for approval"}
+        </button>
+      </div>
+    </form>
   );
 }
 

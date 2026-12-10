@@ -119,6 +119,20 @@ export function createApp(deps: AppDeps) {
       if (method === "GET" && seg.length === 3) return ok(deskOrFail(seg[2]));
     }
 
+    // ------------------------------------------------------- labels
+    if (seg[1] === "labels" && seg.length === 2) {
+      if (method === "GET") return ok(store.labels());
+      if (method === "PUT") {
+        const key = str(body, "key", 130);
+        if (!/^(addr(_test)?1[0-9a-z]{20,}|[0-9a-f]{56})$/.test(key)) throw new HttpError(400, "key must be an address or a 56-character key hash");
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+        if (name.length > 60) throw new HttpError(400, "name must be at most 60 characters");
+        if (name === "") store.deleteLabel(key);
+        else store.setLabel(key, name, new Date(now()).toISOString());
+        return ok({ key, name });
+      }
+    }
+
     // ----------------------------------------------- supplier versions
     if (seg[1] === "suppliers" && seg.length === 2) {
       if (method === "GET") return ok(store.listSupplierVersions());

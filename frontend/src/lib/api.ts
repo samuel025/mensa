@@ -53,6 +53,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
+  labels: () => call<Record<string, string>>("GET", "/api/labels"),
+  setLabel: (key: string, name: string) => call<{ key: string; name: string }>("PUT", "/api/labels", { key, name }),
   supplierVersions: () => call<SupplierVersionView[]>("GET", "/api/suppliers"),
   addSupplierVersion: (b: { suppliers: string[]; recipientsHash: string; ref: { txHash: string; outputIndex: number } }) =>
     call<SupplierVersionView>("POST", "/api/suppliers", b),

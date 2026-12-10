@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Loading, Notice } from "../components/bits";
+import { Person } from "../components/people";
+import { useDirectory } from "../lib/directory";
 import { Arrow, Reveal } from "../components/ui";
 import { api } from "../lib/api";
 import { builderProvider } from "../lib/provider";
@@ -19,20 +21,15 @@ import type { BuildTx } from "@mensa/deploy/suppliers";
 type Step = { label: string; state: "todo" | "doing" | "done" | "failed"; detail?: string };
 
 const STEPS = [
-  "Build the change",
-  "Sign and submit the swap",
-  "Wait for the chain",
-  "Publish the new rule's script",
-  "Wait for the chain",
-  "Record the new list",
+  "Prepare the change",
+  "Approve in your wallet (1 of 2)",
+  "Wait for the network",
+  "Approve in your wallet (2 of 2)",
+  "Wait for the network",
+  "Save the new list",
 ];
 
-function parseList(text: string): { addresses: string[]; problems: string[] } {
-  const raw = text.split(/[\s,]+/).filter(Boolean);
-  const problems: string[] = [];
-  for (const a of raw) if (!/^addr_test1[0-9a-z]{50,}$/.test(a)) problems.push(`${short(a, 12, 6)} is not a preprod address`);
-  return { addresses: [...new Set(raw)], problems };
-}
+const ADDRESS = /^addr_test1[0-9a-z]{50,}$/;
 
 export function SuppliersPage({ wallet }: { wallet: Wallet | null }) {
   const live = useAsync(() => loadLiveDesk(), []);
@@ -53,13 +50,18 @@ function Shell({ children }: { children: React.ReactNode }) {
 function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | null; reload: () => Promise<void> }) {
   const record = live.record;
   const current = record.desk.config.suppliers;
-  const [text, setText] = useState(current.join("\n"));
+  const { nameOf, rename } = useDirectory();
+  const [draft, setDraft] = useState<string[]>(current);
+  const [newName, setNewName] = useState("");
+  const [newAddress, setNewAddress] = useState("");
+  const [addErr, setAddErr] = useState<string | null>(null);
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [diffInfo, setDiffInfo] = useState<{ added: string[]; removed: string[]; kept: string[]; oldHash: string; newHash: string } | null>(null);
 
-  const { addresses, problems } = useMemo(() => parseList(text), [text]);
+  const addresses = draft;
+  const problems: string[] = [];
   // Hash of the rule the typed list would produce. Approvers' and the treasury's
   // addresses are always payable, so adding only those leaves the hash unchanged.
   const [newHash, setNewHash] = useState<string | null>(null);
@@ -77,7 +79,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
     return () => {
       alive = false;
     };
-  }, [text, problems.length, addresses.length, record]);
+  }, [draft, record]);
   const noop = newHash !== null && newHash === record.desk.hashes.recipients;
   // The swap already happened on chain but the new script was never published.
   const resumable = newHash !== null && live.datumHashes.includes(newHash) && newHash !== record.desk.hashes.recipients;
@@ -87,19 +89,19 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   const changed = added.length > 0 || removed.length > 0;
 
   const why = !wallet
-    ? "Connect the admin wallet to apply a change."
+    ? "Connect the administrator's wallet to save changes."
     : !isAdmin
-      ? "The connected wallet is not the desk's admin. Only the admin key can change the supplier list."
+      ? "Only the desk's administrator can change this list. Connect the administrator's wallet."
       : !live.verified && !resumable
-        ? "The supplier rule on chain does not match any list this app knows, so it cannot build a change safely."
+        ? "The list on the network does not match what this app has on record, so it will not change it. Reload the page."
         : problems.length > 0
           ? problems[0]
           : addresses.length === 0
-            ? "A desk needs at least one supplier."
+            ? "The desk needs at least one supplier."
             : !changed
-              ? "Nothing has changed."
+              ? "No changes to save."
               : noop
-                ? "Those addresses are already payable, so this changes nothing on chain."
+                ? "These suppliers are already payable, so there is nothing to save."
                 : newHash === null
                   ? "Checking the list…"
                   : null;
@@ -124,7 +126,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
       };
       const admin = async () => {
         const utxos = await provider.fetchAddressUTxOs(wallet.address);
-        if (utxos.length === 0) throw new Error("The admin wallet has no funds on preprod, or the chain provider could not be reached.");
+        if (utxos.length === 0) throw new Error("The administrator's wallet has no test funds, or the network could not be reached.");
         return { address: wallet.address, utxos };
       };
       const waitFor = async (hash: string) => {
@@ -137,7 +139,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
           }
           await new Promise((r) => setTimeout(r, 3000));
         }
-        throw new Error(`The transaction ${short(hash, 10, 6)} has not appeared on chain yet. Reload this page in a minute and apply again: finished steps are not repeated.`);
+        throw new Error("The network is taking longer than usual. Reload this page in a minute and save again: steps already done are not repeated.");
       };
       const { buildSupplierChange, buildRecipientsReference, findReferenceOutput } = lib;
       const input = { record, build, admin: await admin(), suppliers: addresses };
@@ -151,11 +153,11 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
       let planned: Awaited<ReturnType<typeof buildSupplierChange>> | null = null;
       if (!swapped) planned = await buildSupplierChange({ ...input, provider });
       setDiffInfo(planned ? { ...planned.diff, oldHash: planned.oldRecipientsHash, newHash: planned.newRecipientsHash } : null);
-      mark(0, "done", swapped ? "already swapped on chain, resuming" : undefined);
+      mark(0, "done", swapped ? "already done, continuing" : undefined);
 
       at = 1;
       if (planned) {
-        mark(1, "doing", "Approve in your wallet");
+        mark(1, "doing", "check your wallet");
         const witness = await wallet.api.signTx(planned.tx, true);
         const hash = await wallet.api.submitTx(await mesh.addWitnesses(planned.tx, witness));
         mark(1, "done", short(hash, 10, 6));
@@ -170,7 +172,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
       mark(2, "done");
 
       at = 3;
-      mark(3, "doing", "Approve in your wallet");
+      mark(3, "doing", "check your wallet");
       const ref = await buildRecipientsReference({ ...input, admin: await admin() });
       const refWitness = await wallet.api.signTx(ref.tx, true);
       const refHash = await wallet.api.submitTx(await mesh.addWitnesses(ref.tx, refWitness));
@@ -188,11 +190,31 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
       await reload();
     } catch (e) {
       mark(at, "failed", e instanceof Error ? e.message.slice(0, 200) : "failed");
-      setErr(e instanceof Error ? e.message : "The change did not complete.");
+      setErr(/declin|cancel|reject|denied/i.test(String((e as { info?: string })?.info ?? (e as Error)?.message ?? "")) ? "You cancelled in your wallet. Nothing was changed; you can save again when ready." : e instanceof Error ? e.message : "The change did not complete.");
     } finally {
       setBusy(false);
     }
   }
+
+  async function addSupplier(e: React.FormEvent) {
+    e.preventDefault();
+    const address = newAddress.trim();
+    const name = newName.trim();
+    if (!name) return setAddErr("Give the supplier a name so you can recognise it later.");
+    if (!ADDRESS.test(address)) return setAddErr("That does not look like a Cardano test-network address. It starts with addr_test1.");
+    if (draft.includes(address)) return setAddErr("That supplier is already on the list.");
+    setAddErr(null);
+    try {
+      await rename(address, name);
+    } catch {
+      // the name is only a label; the list change does not depend on it
+    }
+    setDraft((d) => [...d, address]);
+    setNewName("");
+    setNewAddress("");
+  }
+
+  const done = steps?.every((s) => s.state === "done");
 
   return (
     <Shell>
@@ -200,134 +222,163 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
         <div className="app-head">
           <div>
             <div className="eyebrow" style={{ marginBottom: 12 }}>
-              <Link to="/desk">The desk</Link> / Suppliers
+              Suppliers
             </div>
-            <h1>Who the desk can pay.</h1>
+            <h1>Who you can pay.</h1>
+            <p className="subtle" style={{ marginTop: 12, maxWidth: 560 }}>
+              The desk will only send money to the suppliers on this list. Anyone not listed is refused by the desk itself, whoever asks.
+            </p>
           </div>
         </div>
       </Reveal>
 
       <div style={{ display: "grid", gap: 24 }}>
         <Reveal>
-          <div className="card" style={{ display: "grid", gap: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div className="feature-heading" style={{ fontSize: 24 }}>In force now</div>
+          <div className="card" style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <h2 className="section-title">Approved suppliers</h2>
               {live.verified ? (
-                <span className="slate" style={{ fontSize: 12 }}>Matches the rule the wallet lists on chain</span>
+                <span className="pill" style={{ background: "#e3f6e3", color: "#1a6b2a" }}>✓ Confirmed on the network</span>
               ) : (
-                <span style={{ fontSize: 12, color: "var(--danger)" }}>Could not be verified against the chain</span>
+                <span className="pill" style={{ background: "#fde4e4", color: "#b3262b" }}>Could not be confirmed</span>
               )}
             </div>
-            {current.map((a) => (
-              <div className="out-row" key={a}>
-                <span className="mono" style={{ wordBreak: "break-all" }}>{a}</span>
-              </div>
-            ))}
-            <div className="slate" style={{ fontSize: 12 }}>
-              Rule script <span className="mono">{short(record.desk.hashes.recipients, 10, 6)}</span>
-              {live.version ? ` · changed ${when(Date.parse(live.version.createdAt ?? "") || Date.now())}` : " · as deployed"}
+            <div className="rowlist">
+              {draft.map((a) => {
+                const isNew = !current.includes(a);
+                return (
+                  <div className="rowitem" key={a}>
+                    <Person id={a} sub={short(a, 14, 6)} size={40} />
+                    <div className="actions">
+                      {isNew && <span className="pill" style={{ background: "#d8f5f1", color: "#0b6b63" }}>New</span>}
+                      <button className="btn btn-cloud btn-sm" onClick={() => setDraft((d) => d.filter((x) => x !== a))} disabled={busy}>
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {removed.map((a) => (
+                <div className="rowitem" key={a} style={{ opacity: 0.6 }}>
+                  <Person id={a} sub={short(a, 14, 6)} size={40} />
+                  <div className="actions">
+                    <span className="pill" style={{ background: "#fde4e4", color: "#b3262b" }}>Will be removed</span>
+                    <button className="btn btn-cloud btn-sm" onClick={() => setDraft((d) => [...d, a])} disabled={busy}>
+                      Undo
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {draft.length === 0 && removed.length === 0 && <p className="subtle">No suppliers yet.</p>}
             </div>
           </div>
         </Reveal>
 
-        <Reveal delay={0.05}>
-          <div className="card form">
+        <Reveal delay={0.04}>
+          <form className="card" onSubmit={addSupplier} style={{ display: "grid", gap: 16 }}>
             <div>
-              <div className="feature-heading" style={{ fontSize: 24 }}>Change the list</div>
-              <div className="slate" style={{ marginTop: 4, lineHeight: 1.5 }}>
-                One address per line. The list is built into a rule script, so a change replaces that one script. The other five rules, and the spending total so far in the period, stay exactly as they are.
+              <h2 className="section-title">Add a supplier</h2>
+              <p className="subtle">Ask the supplier for the Cardano address they want to be paid at.</p>
+            </div>
+            <div className="row2">
+              <div className="field">
+                <label htmlFor="sname">Name</label>
+                <input id="sname" className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Acme Ltd" maxLength={60} />
+              </div>
+              <div className="field">
+                <label htmlFor="saddr">Cardano address</label>
+                <input id="saddr" className="input" value={newAddress} onChange={(e) => setNewAddress(e.target.value)} placeholder="addr_test1…" spellCheck={false} />
               </div>
             </div>
-            <div className="field">
-              <label htmlFor="list">Approved suppliers</label>
-              <textarea id="list" className="textarea" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} style={{ minHeight: 140 }} />
+            {addErr && <Notice kind="bad">{addErr}</Notice>}
+            <div>
+              <button className="btn btn-cloud" type="submit" disabled={busy}>
+                Add to the list
+              </button>
             </div>
+          </form>
+        </Reveal>
 
-            {changed && problems.length === 0 && addresses.length > 0 && (
-              <div className="card card-cloud" style={{ display: "grid", gap: 8 }}>
-                <b>What this changes</b>
-                {added.map((a) => (
-                  <div key={a} style={{ color: "#1a7f37" }}>
-                    + <span className="mono">{short(a, 18, 8)}</span> can be paid
-                  </div>
-                ))}
-                {removed.map((a) => (
-                  <div key={a} style={{ color: "var(--danger)" }}>
-                    − <span className="mono">{short(a, 18, 8)}</span> can no longer be paid
-                  </div>
-                ))}
-                <span className="slate" style={{ fontSize: 12 }}>
-                  Payments already made are unaffected. Invoices waiting for approval to a removed supplier will fail to build.
-                </span>
-              </div>
-            )}
-            {problems.length > 0 && <Notice kind="bad">{problems.join(" · ")}</Notice>}
-            {changed && noop && problems.length === 0 && (
-              <Notice kind="info" title="No change on chain">
-                The approvers' and the treasury's addresses are always payable, because the fee payer's change output has to pass the allow-list. Adding only those does not change the rule, so there is nothing to apply.
-              </Notice>
-            )}
-            {resumable && (
-              <Notice kind="info" title="A change is half done">
-                The wallet already lists the rule for this exact list, but its script was never published. Apply will skip the swap and finish the rest.
-              </Notice>
-            )}
-
-            <Notice kind="warn" title="Only the admin key can do this">
-              Approvers do not sign a supplier change: the admin key alone authorises it, and it takes two transactions, each approved in the admin's wallet. Use a multi-signature admin in production.
-            </Notice>
-
-            {steps && (
-              <ul className="timeline plain">
-                {steps.map((s, i) => (
-                  <li key={i} style={{ gridTemplateColumns: "20px 1fr" }}>
-                    <span className={`avatar ${s.state === "done" ? "on" : ""}`} style={{ width: 18, height: 18, fontSize: 0 }} />
-                    <span style={{ fontSize: 13, color: s.state === "failed" ? "var(--danger)" : undefined }}>
-                      {s.label}
-                      {s.detail && <span className="slate mono"> {s.detail}</span>}
-                      {s.state === "doing" && <span className="slate"> …</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {err && <Notice kind="bad">{err}</Notice>}
-            {diffInfo && steps?.every((s) => s.state === "done") && (
-              <Notice kind="good" title="Supplier list updated">
-                Rule script {short(diffInfo.oldHash, 8, 4)} → {short(diffInfo.newHash, 8, 4)}. New payments use the new list.
-              </Notice>
-            )}
-
-            <div style={{ display: "grid", gap: 8 }}>
+        {changed && (
+          <Reveal>
+            <div className="card card-cloud" style={{ display: "grid", gap: 16 }}>
               <div>
-                <button className="btn btn-aqua" disabled={busy || why !== null} onClick={() => void apply()}>
-                  {busy ? "Working…" : "Apply the change"} <Arrow />
+                <h2 className="section-title">Save your changes</h2>
+                <p className="subtle">
+                  {added.length > 0 && `${added.length} to add`}
+                  {added.length > 0 && removed.length > 0 && ", "}
+                  {removed.length > 0 && `${removed.length} to remove`}. Payments already made are not affected. Waiting payments to a removed supplier will no longer go through.
+                </p>
+              </div>
+              {noop && (
+                <Notice kind="info" title="Nothing to save">
+                  The approvers and the Mensa treasury can always be paid, so adding only them changes nothing.
+                </Notice>
+              )}
+              {resumable && (
+                <Notice kind="info" title="A change was left half done">
+                  The first part already went through. Saving will pick up where it stopped.
+                </Notice>
+              )}
+              <Notice kind="warn" title="Only the administrator can do this">
+                Approvers do not approve a change to this list. The administrator's wallet will be asked to confirm twice. Real organisations should use an administrator that needs several people.
+              </Notice>
+              {steps && (
+                <ol className="checks" style={{ margin: 0 }}>
+                  {steps.map((st, i) => (
+                    <li key={i} className={st.state === "failed" ? "bad" : st.state === "done" ? "" : "wait"}>
+                      <span className="mark">{st.state === "done" ? "✓" : st.state === "failed" ? "!" : st.state === "doing" ? "…" : i + 1}</span>
+                      <span>
+                        {st.label}
+                        {st.detail && <span className="help"> · {st.detail}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {err && <Notice kind="bad">{err}</Notice>}
+              {done && (
+                <Notice kind="good" title="Supplier list updated">
+                  New payments now use the new list.
+                </Notice>
+              )}
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void apply()}>
+                  {busy ? "Working…" : "Save changes"} <Arrow />
+                </button>
+                <button className="btn btn-cloud" onClick={() => setDraft(current)} disabled={busy}>
+                  Discard
                 </button>
               </div>
-              {why && <span className="slate" style={{ fontSize: 12 }}>{why}</span>}
-            </div>
-          </div>
-        </Reveal>
-
-        {live.versions.length > 0 && (
-          <Reveal delay={0.1}>
-            <div className="card">
-              <div className="feature-heading" style={{ fontSize: 24, marginBottom: 12 }}>History</div>
-              <ul className="timeline">
-                {live.versions.map((v) => (
-                  <li key={v.recipientsHash + v.ref.txHash}>
-                    <span>
-                      <time>{when(Date.parse(v.createdAt))}</time>
-                      {v.suppliers.length} supplier{v.suppliers.length === 1 ? "" : "s"}
-                      <span className="slate mono"> {short(v.recipientsHash, 8, 4)}</span>
-                      {live.version?.recipientsHash === v.recipientsHash && <b style={{ marginLeft: 8 }}>in force</b>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              {why && <span className="help">{why}</span>}
             </div>
           </Reveal>
         )}
+
+        <Reveal delay={0.08}>
+          <details className="more">
+            <summary>Technical details</summary>
+            <div style={{ display: "grid", gap: 6 }}>
+              <span className="help">
+                Rule script <span className="mono">{short(record.desk.hashes.recipients, 12, 8)}</span>
+                {live.version ? ` · changed ${when(Date.parse(live.version.createdAt ?? "") || Date.now())}` : " · as first set up"}
+              </span>
+              {live.versions.length > 0 && (
+                <ul className="timeline" style={{ marginTop: 10 }}>
+                  {live.versions.map((v) => (
+                    <li key={v.recipientsHash + v.ref.txHash}>
+                      <span>
+                        <time>{when(Date.parse(v.createdAt))}</time>
+                        {v.suppliers.length} supplier{v.suppliers.length === 1 ? "" : "s"} · {short(v.recipientsHash, 8, 4)}
+                        {live.version?.recipientsHash === v.recipientsHash && <b style={{ marginLeft: 8 }}>in force</b>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </details>
+        </Reveal>
       </div>
     </Shell>
   );

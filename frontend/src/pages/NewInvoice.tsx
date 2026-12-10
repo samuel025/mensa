@@ -1,35 +1,56 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { hashFile } from "@mensa/audit";
 
 import { Notice } from "../components/bits";
-import { Arrow, Reveal, ScrambleHex } from "../components/ui";
+import { Arrow, Reveal } from "../components/ui";
 import { api } from "../lib/api";
-import { parseUnits } from "../lib/format";
-import { go } from "../lib/router";
+import { deployment } from "../lib/deployment";
+import { useDirectory } from "../lib/directory";
+import { parseUnits, units } from "../lib/format";
+import { loadLiveDeskCached } from "../lib/liveDesk";
+import { go, Link } from "../lib/router";
 
 export function NewInvoicePage({ query }: { query: URLSearchParams }) {
-  const deskId = query.get("desk") ?? localStorage.getItem("mensa.desk") ?? "";
+  const { nameOf } = useDirectory();
+  const [firstDesk, setFirstDesk] = useState("");
+  const deskId = query.get("desk") ?? localStorage.getItem("mensa.desk") ?? firstDesk;
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{ name: string; hash: string } | null>(null);
   const [number, setNumber] = useState("");
   const [supplier, setSupplier] = useState("");
+  const [suppliers, setSuppliers] = useState<string[]>(deployment?.desk.config.suppliers ?? []);
   const [amount, setAmount] = useState("");
   const [due, setDue] = useState(() => new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10));
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
 
+  useEffect(() => {
+    api.desks().then((d) => d[0] && setFirstDesk(d[0].id)).catch(() => undefined);
+  }, []);
+  // The list in force may differ from the one first deployed.
+  useEffect(() => {
+    loadLiveDeskCached()
+      .then((l) => l && setSuppliers(l.record.desk.config.suppliers))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!supplier && suppliers.length > 0) setSupplier(suppliers[0]);
+  }, [suppliers, supplier]);
+
   async function take(f: File | undefined) {
     if (!f) return;
     setFile({ name: f.name, hash: await hashFile(await f.arrayBuffer()) });
+    if (!number) setNumber(f.name.replace(/\.[^.]+$/, "").slice(0, 40));
   }
 
-  const units = parseUnits(amount);
+  const value = parseUnits(amount);
+  const fee = value && deployment ? (value * BigInt(deployment.desk.config.feeBps)) / 10_000n : 0n;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!file || !units) return;
+    if (!file || !value) return;
     setBusy(true);
     setErr(null);
     try {
@@ -37,13 +58,13 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
         deskId,
         invoiceNumber: number.trim(),
         fileHash: file.hash,
-        supplierAddress: supplier.trim(),
-        amount: units.toString(),
+        supplierAddress: supplier,
+        amount: value.toString(),
         dueDate: due,
       });
       go(`/desk/invoice/${inv.id}`);
     } catch (e2) {
-      setErr(e2 instanceof Error ? e2.message : "Could not register the invoice.");
+      setErr(e2 instanceof Error ? e2.message : "Could not save the payment.");
     } finally {
       setBusy(false);
     }
@@ -51,44 +72,43 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="app">
-      <div className="wrap" style={{ maxWidth: 760 }}>
+      <div className="wrap" style={{ maxWidth: 720 }}>
         <Reveal>
           <div className="app-head">
             <div>
               <div className="eyebrow" style={{ marginBottom: 12 }}>
-                New invoice
+                <Link to="/desk">Payments</Link> / New
               </div>
-              <h1>Register an invoice.</h1>
+              <h1>New payment</h1>
+              <p className="subtle" style={{ marginTop: 12 }}>
+                Add the invoice you want to pay. Nothing is sent yet: your approvers review it first.
+              </p>
             </div>
           </div>
         </Reveal>
-        {!deskId && (
+        {!deskId && !firstDesk && (
           <div style={{ marginBottom: 16 }}>
-            <Notice kind="warn">Open a desk first, then choose New invoice.</Notice>
+            <Notice kind="warn">Set up your desk first, then add a payment.</Notice>
           </div>
         )}
-        <form className="card form" onSubmit={submit}>
-          <div
-            className={`drop ${over ? "over" : ""}`}
-            role="button"
-            tabIndex={0}
-            onClick={() => input.current?.click()}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
-            onDragOver={(e) => (e.preventDefault(), setOver(true))}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => (e.preventDefault(), setOver(false), void take(e.dataTransfer.files[0]))}
-          >
-            <input ref={input} type="file" hidden onChange={(e) => void take(e.target.files?.[0])} />
-            <strong style={{ fontWeight: 600 }}>{file ? file.name : "Drop the invoice file"}</strong>
-            <span className="slate">It is hashed here in the browser. Only the fingerprint is stored.</span>
-          </div>
-          {file && (
-            <div className="hashbox" aria-live="polite">
-              <span className="dim">sha256</span>
-              <br />
-              <ScrambleHex key={file.hash} value={file.hash} run />
+        <form className="card form" onSubmit={submit} style={{ gap: 22 }}>
+          <div className="field">
+            <label>The invoice</label>
+            <div
+              className={`drop ${over ? "over" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => input.current?.click()}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
+              onDragOver={(e) => (e.preventDefault(), setOver(true))}
+              onDragLeave={() => setOver(false)}
+              onDrop={(e) => (e.preventDefault(), setOver(false), void take(e.dataTransfer.files[0]))}
+            >
+              <input ref={input} type="file" hidden onChange={(e) => void take(e.target.files?.[0])} />
+              <strong style={{ fontWeight: 600 }}>{file ? `✓ ${file.name}` : "Drop the invoice here, or click to choose it"}</strong>
+              <span className="slate">PDF, image or any file. It stays on your computer: only a fingerprint of it is kept, so you can prove later which invoice was paid.</span>
             </div>
-          )}
+          </div>
           <div className="row2">
             <div className="field">
               <label htmlFor="num">Invoice number</label>
@@ -100,18 +120,35 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
             </div>
           </div>
           <div className="field">
-            <label htmlFor="sup">Supplier address</label>
-            <input id="sup" className="input mono" value={supplier} onChange={(e) => setSupplier(e.target.value)} required placeholder="addr_test1…" spellCheck={false} />
+            <label htmlFor="sup">Who are you paying?</label>
+            <select id="sup" className="input" value={supplier} onChange={(e) => setSupplier(e.target.value)} required>
+              {suppliers.map((a) => (
+                <option key={a} value={a}>
+                  {nameOf(a)}
+                </option>
+              ))}
+            </select>
+            <span className="help">
+              Only suppliers on your approved list can be paid. <Link to="/desk/suppliers">Manage suppliers</Link>
+            </span>
           </div>
           <div className="field">
-            <label htmlFor="amt">Amount (USDCx)</label>
-            <input id="amt" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required placeholder="50.00" style={{ maxWidth: 200 }} />
-            {amount && !units && <span style={{ color: "#b3262b", fontSize: 12 }}>Enter a positive amount with up to six decimals.</span>}
+            <label htmlFor="amt">Amount</label>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <input id="amt" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required placeholder="50.00" style={{ maxWidth: 200 }} />
+              <span className="subtle">USDCx</span>
+            </div>
+            {amount && !value && <span style={{ color: "#b3262b", fontSize: 12 }}>Enter an amount such as 50 or 50.25.</span>}
+            {value && (
+              <span className="help">
+                The supplier receives {units(value)} USDCx. Mensa adds a fee of {units(fee)} USDCx, so {units(value + fee)} USDCx leaves the desk.
+              </span>
+            )}
           </div>
           {err && <Notice kind="bad">{err}</Notice>}
           <div>
-            <button className="btn btn-aqua" disabled={busy || !file || !units || !deskId}>
-              {busy ? "Registering…" : "Register invoice"} <Arrow />
+            <button className="btn btn-aqua btn-lg" disabled={busy || !file || !value || !deskId || !supplier}>
+              {busy ? "Saving…" : "Continue"} <Arrow />
             </button>
           </div>
         </form>

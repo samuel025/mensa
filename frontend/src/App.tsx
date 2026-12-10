@@ -1,12 +1,14 @@
 import { AnimatePresence, motion } from "motion/react";
 
-import { Announcement, Footer, Nav } from "./components/Chrome";
+import { Announcement, AppFooter, Footer, Nav } from "./components/Chrome";
+import { DirectoryProvider } from "./lib/directory";
 import { useRoute } from "./lib/router";
 import { useWallet } from "./lib/wallet";
 import { AuditPage } from "./pages/Audit";
 import { DeskPage } from "./pages/Desk";
 import { InvoicePage } from "./pages/Invoice";
 import { SuppliersPage } from "./pages/Suppliers";
+import { TeamPage } from "./pages/Team";
 import { Landing } from "./pages/Landing";
 import { NewInvoicePage } from "./pages/NewInvoice";
 
@@ -20,13 +22,14 @@ export function App() {
   if (path === "/") page = <Landing />;
   else if (path === "/desk") page = <DeskPage wallet={wallet.wallet} />;
   else if (path === "/desk/suppliers") page = <SuppliersPage wallet={wallet.wallet} />;
+  else if (path === "/desk/team") page = <TeamPage wallet={wallet.wallet} />;
   else if (path === "/desk/new") page = <NewInvoicePage query={query} />;
   else if (inv) page = <InvoicePage id={inv[1]} wallet={wallet.wallet} />;
   else if (path === "/audit") page = <AuditPage query={query} />;
   else page = <Landing />;
 
   return (
-    <>
+    <DirectoryProvider>
       {path === "/" && <Announcement />}
       <Nav path={path} wallet={wallet} />
       <main>
@@ -36,7 +39,7 @@ export function App() {
           </motion.div>
         </AnimatePresence>
       </main>
-      <Footer />
-    </>
+      {path === "/" ? <Footer /> : <AppFooter />}
+    </DirectoryProvider>
   );
 }
