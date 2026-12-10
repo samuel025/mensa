@@ -1,0 +1,131 @@
+import { type WalletDatum } from "@contracts-library/meshjs";
+import {
+  type Asset,
+  metadata,
+  type PartEntry,
+  type UTxO,
+} from "@meshsdk/core";
+
+import { nextAssetPeriodState } from "./assetPeriodLimit.js";
+import { type Desk, deskDatum, type DeskState } from "./desk.js";
+import { type DeskRefs, deskSpendParts } from "./deskParts.js";
+
+/** Metadata label that carries the invoice receipt on every payment. */
+export const RECEIPT_LABEL = 7770;
+
+/** ADA that travels with each token output so it meets the min-UTxO rule. */
+export const OUTPUT_ADA = 2_000_000n;
+
+export type PaymentRequest = {
+  desk: Desk;
+  refs: DeskRefs;
+  walletUtxo: UTxO;
+  settingsUtxo: UTxO;
+  /** The desk state held in the wallet UTxO's datum right now. */
+  currentState: DeskState;
+  supplierAddress: string;
+  /** Token units paid to the supplier (the fee is added on top). */
+  amount: number;
+  /** Fee in basis points, taken on top of `amount` (50 = 0.5%). */
+  feeBps: number;
+  /** SHA-256 of the invoice file, 64 hex characters. */
+  invoiceHash: string;
+  invoiceId: string;
+  /** Member key hashes that sign; at least the Settings threshold. */
+  signers: string[];
+  /** Validity start in POSIX ms; the end is `validFrom + windowMs`. */
+  validFrom: number;
+  windowMs: number;
+};
+
+/** fee = floor(amount * bps / 10000). */
+export function feeFor(amount: number, feeBps: number): number {
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    throw new Error("amount must be a non-negative integer of token units");
+  }
+  if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 10_000) {
+    throw new Error("feeBps must be an integer between 0 and 10000");
+  }
+  return Math.floor((amount * feeBps) / 10_000);
+}
+
+function minus(amount: Asset[], sub: Asset[]): Asset[] {
+  return amount
+    .map((a) => ({
+      unit: a.unit,
+      quantity: (
+        BigInt(a.quantity) -
+        BigInt(sub.find((s) => s.unit === a.unit)?.quantity ?? "0")
+      ).toString(),
+    }))
+    .filter((a) => BigInt(a.quantity) > 0n);
+}
+
+/**
+ * The parts of a payment: the supplier output, a second output with the fee to
+ * the treasury, the wallet continuation with the advanced period states, and a
+ * metadata entry carrying the invoice hash. The caller builds, signs and
+ * submits them.
+ */
+export function buildPaymentParts(req: PaymentRequest): {
+  parts: PartEntry[];
+  nextState: DeskState;
+  datum: WalletDatum;
+  fee: number;
+} {
+  const { desk } = req;
+  const fee = feeFor(req.amount, req.feeBps);
+  const unit = desk.config.asset.policy + desk.config.asset.name;
+  const total = req.amount + fee;
+
+  const supplierPayout: Asset[] = [
+    { unit, quantity: String(req.amount) },
+    { unit: "lovelace", quantity: OUTPUT_ADA.toString() },
+  ];
+  const feePayout: Asset[] = [
+    { unit, quantity: String(fee) },
+    { unit: "lovelace", quantity: OUTPUT_ADA.toString() },
+  ];
+  // Drop a zero-quantity token entry (a 0% fee) so the output stays valid.
+  const nonZero = (a: Asset[]) => a.filter((x) => BigInt(x.quantity) > 0n);
+
+  const nextState: DeskState = {
+    token: nextAssetPeriodState(
+      req.currentState.token,
+      req.validFrom,
+      desk.config.tokenCap.interval,
+      total,
+    ),
+    ada: nextAssetPeriodState(
+      req.currentState.ada,
+      req.validFrom,
+      desk.config.adaCap.interval,
+      Number(OUTPUT_ADA) * 2,
+    ),
+  };
+  const datum = deskDatum(desk, nextState);
+
+  const change = minus(minus(req.walletUtxo.output.amount, supplierPayout), feePayout);
+
+  const parts: PartEntry[] = [
+    deskSpendParts({
+      walletUtxo: req.walletUtxo,
+      settingsUtxo: req.settingsUtxo,
+      datum,
+      payouts: [
+        { address: req.supplierAddress, amount: nonZero(supplierPayout) },
+        { address: desk.config.treasuryAddress, amount: nonZero(feePayout) },
+      ],
+      changeAmount: change,
+      signers: req.signers,
+      refs: req.refs,
+      validFrom: req.validFrom,
+      validUntil: req.validFrom + req.windowMs,
+    }),
+    metadata({
+      metadataLabel: RECEIPT_LABEL,
+      value: { hash: req.invoiceHash, id: req.invoiceId },
+    }),
+  ];
+  return { parts, nextState, datum, fee };
+}

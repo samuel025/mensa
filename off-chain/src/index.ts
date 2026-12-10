@@ -8,3 +8,6 @@
 // subpath so they never reach a browser bundle.
 export * from "./contract.js";
 export * from "./assetPeriodLimit.js";
+export * from "./desk.js";
+export * from "./payment.js";
+export * from "./deskParts.js";
