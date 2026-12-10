@@ -1,0 +1,184 @@
+import { RECEIPT_LABEL } from "./payment.js";
+
+// Audit: given an invoice file, find the on-chain payment that carries its
+// SHA-256 as a receipt. Browser-safe (fetch and WebCrypto only).
+//
+// Anyone can attach metadata label 7770 to any transaction, so a hash match is
+// not proof of anything. A receipt only counts when the transaction also spent
+// from the desk's wallet address, which only the wallet's rules and approvers
+// can do. Matches that fail that test are reported separately as lookalikes.
+//
+// The scan walks the wallet address's own transactions rather than every
+// transaction carrying the label, so spam on the label cannot push a real
+// receipt out of reach.
+
+/** SHA-256 of a file, as 64 lowercase hex characters. */
+export async function hashFile(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // Copy into a plain ArrayBuffer: a view may sit inside a larger buffer.
+  const digest = await crypto.subtle.digest("SHA-256", data.slice().buffer as ArrayBuffer);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export type Asset = { unit: string; quantity: string };
+export type TxIo = { address: string; amount: Asset[] };
+
+/** What the audit needs from a chain provider. */
+export interface ReceiptSource {
+  /** One page of transactions that touch `address`, newest first; empty when exhausted. */
+  addressTxPage(address: string, page: number): Promise<{ txHash: string }[]>;
+  /** The metadata a transaction carries under `label`, or null. */
+  txMetadata(txHash: string, label: number): Promise<unknown | null>;
+  txIo(txHash: string): Promise<{ inputs: TxIo[]; outputs: TxIo[] }>;
+  txInfo(txHash: string): Promise<{ blockTime: number; feeLovelace: string }>;
+}
+
+/**
+ * A Blockfrost-compatible HTTP API: Blockfrost itself, Demeter's Blockfrost
+ * port, or Yaci Store (which lacks the list-by-label endpoint, hence the
+ * address scan). Koios has a different shape and is not covered here.
+ */
+export class BlockfrostSource implements ReceiptSource {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly opts: { projectId?: string; fetch?: typeof fetch; pageSize?: number } = {},
+  ) {}
+
+  private async get<T>(path: string): Promise<T | null> {
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const res = await (this.opts.fetch ?? fetch)(`${base}${path}`, {
+      headers: this.opts.projectId ? { project_id: this.opts.projectId } : {},
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`chain provider answered ${res.status} for ${path}`);
+    return (await res.json()) as T;
+  }
+
+  async addressTxPage(address: string, page: number) {
+    const count = this.opts.pageSize ?? 100;
+    const rows = await this.get<{ tx_hash: string }[]>(
+      `/addresses/${address}/transactions?page=${page}&count=${count}&order=desc`,
+    );
+    return (rows ?? []).map((r) => ({ txHash: r.tx_hash }));
+  }
+
+  async txMetadata(txHash: string, label: number) {
+    const rows = await this.get<{ label: string; json_metadata: unknown }[]>(`/txs/${txHash}/metadata`);
+    return (rows ?? []).find((r) => String(r.label) === String(label))?.json_metadata ?? null;
+  }
+
+  async txIo(txHash: string) {
+    const r = await this.get<{ inputs: TxIo[]; outputs: TxIo[] }>(`/txs/${txHash}/utxos`);
+    if (!r) throw new Error(`transaction ${txHash} not found`);
+    return {
+      inputs: r.inputs.map((i) => ({ address: i.address, amount: i.amount })),
+      outputs: r.outputs.map((o) => ({ address: o.address, amount: o.amount })),
+    };
+  }
+
+  async txInfo(txHash: string) {
+    const r = await this.get<{ block_time: number; fees: string }>(`/txs/${txHash}`);
+    if (!r) throw new Error(`transaction ${txHash} not found`);
+    return { blockTime: r.block_time, feeLovelace: r.fees };
+  }
+}
+
+export type Receipt = {
+  txHash: string;
+  invoiceId: string | null;
+  /** POSIX seconds of the block that holds the transaction. */
+  blockTime: number;
+  feeLovelace: string;
+  inputs: TxIo[];
+  outputs: TxIo[];
+};
+
+export type AuditResult = {
+  fileHash: string;
+  /** The payment from the desk's wallet that carries this hash, if any. */
+  receipt: Receipt | null;
+  /** Transactions that carry the hash but did not spend from the wallet. */
+  lookalikes: string[];
+  /** True when the scan stopped at `maxPages` before reaching the end. */
+  truncated: boolean;
+};
+
+/**
+ * Find the payment from `walletAddress` whose metadata carries `fileHash`.
+ * Scans the wallet's transactions newest first, up to `maxPages` pages.
+ */
+export async function lookupReceipt(opts: {
+  source: ReceiptSource;
+  fileHash: string;
+  walletAddress: string;
+  maxPages?: number;
+}): Promise<AuditResult> {
+  const fileHash = opts.fileHash.toLowerCase();
+  const maxPages = opts.maxPages ?? 20;
+  const lookalikes: string[] = [];
+  let truncated = false;
+
+  for (let page = 1; ; page++) {
+    if (page > maxPages) {
+      truncated = true;
+      break;
+    }
+    const rows = await opts.source.addressTxPage(opts.walletAddress, page);
+    if (rows.length === 0) break;
+
+    // Metadata lookups run in small batches to respect provider rate limits.
+    const carriers: { txHash: string; invoiceId: string | null }[] = [];
+    for (let i = 0; i < rows.length; i += 10) {
+      const batch = rows.slice(i, i + 10);
+      const metas = await Promise.all(batch.map((r) => opts.source.txMetadata(r.txHash, RECEIPT_LABEL)));
+      batch.forEach((r, j) => {
+        const m = metas[j] as { hash?: unknown; id?: unknown } | null;
+        if (m && typeof m.hash === "string" && m.hash.toLowerCase() === fileHash) {
+          carriers.push({ txHash: r.txHash, invoiceId: typeof m.id === "string" ? m.id : null });
+        }
+      });
+    }
+
+    for (const c of carriers) {
+      const io = await opts.source.txIo(c.txHash);
+      if (!io.inputs.some((i) => i.address === opts.walletAddress)) {
+        lookalikes.push(c.txHash);
+        continue;
+      }
+      const info = await opts.source.txInfo(c.txHash);
+      return {
+        fileHash,
+        receipt: {
+          txHash: c.txHash,
+          invoiceId: c.invoiceId,
+          blockTime: info.blockTime,
+          feeLovelace: info.feeLovelace,
+          inputs: io.inputs,
+          outputs: io.outputs,
+        },
+        lookalikes,
+        truncated: false,
+      };
+    }
+  }
+  return { fileHash, receipt: null, lookalikes, truncated };
+}
+
+/** Read a receipt as a payment: who was paid, how much, and the Mensa fee. */
+export function describePayment(
+  receipt: Receipt,
+  ctx: { walletAddress: string; treasuryAddress: string; assetUnit: string },
+): { suppliers: { address: string; amount: bigint }[]; fee: bigint; total: bigint } {
+  const qty = (o: TxIo) =>
+    o.amount.filter((a) => a.unit === ctx.assetUnit).reduce((n, a) => n + BigInt(a.quantity), 0n);
+  let fee = 0n;
+  const suppliers: { address: string; amount: bigint }[] = [];
+  for (const o of receipt.outputs) {
+    const q = qty(o);
+    if (q === 0n || o.address === ctx.walletAddress) continue;
+    if (o.address === ctx.treasuryAddress) fee += q;
+    else suppliers.push({ address: o.address, amount: q });
+  }
+  const paid = suppliers.reduce((n, s) => n + s.amount, 0n);
+  return { suppliers, fee, total: paid + fee };
+}

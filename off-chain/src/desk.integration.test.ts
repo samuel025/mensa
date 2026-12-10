@@ -23,6 +23,7 @@ import type { AddressInfo } from "node:net";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { BlockfrostSource, describePayment, lookupReceipt } from "./audit.js";
 import { createApp } from "./server/app.js";
 import { Store } from "./server/db.js";
 import { meshSignatures } from "./server/signatures.js";
@@ -48,6 +49,7 @@ import {
   makeProvider,
   NETWORK_ID,
   REACHABLE,
+  STORE_URL,
   scriptOutputOf,
   waitForTx,
 } from "../test-support/devnet.js";
@@ -321,6 +323,25 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
       expect(await received(okHash, treasury.address, TOKEN_UNIT)).toBe(250_000n);
       walletUtxo = await scriptOutputOf(provider, okHash, walletAddr);
       state = ok.nextState;
+
+      // Audit: the invoice file's hash leads back to this payment on chain.
+      const source = new BlockfrostSource(STORE_URL);
+      const found = await lookupReceipt({ source, fileHash: INVOICE_HASH, walletAddress: walletAddr });
+      expect(found.receipt?.txHash).toBe(okHash);
+      expect(found.receipt?.invoiceId).toBe("INV-001");
+      const paid = describePayment(found.receipt!, {
+        walletAddress: walletAddr,
+        treasuryAddress: treasury.address,
+        assetUnit: TOKEN_UNIT,
+      });
+      expect(paid.suppliers).toEqual([{ address: supplier.address, amount: BigInt(50 * UNIT) }]);
+      expect(paid.fee).toBe(250_000n);
+      // Looked up against another wallet, the same hash is not a receipt.
+      const elsewhere = await lookupReceipt({ source, fileHash: INVOICE_HASH, walletAddress: admin.address });
+      expect(elsewhere.receipt).toBeNull();
+      expect(elsewhere.lookalikes).toEqual([]);
+      // A file that was never paid has none.
+      expect((await lookupReceipt({ source, fileHash: "00".repeat(32), walletAddress: walletAddr })).receipt).toBeNull();
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
       store.close();
