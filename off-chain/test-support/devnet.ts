@@ -341,7 +341,7 @@ export async function fundedAccount(
         await provider.addressTopup(address, String(amount));
         break;
       } catch (err) {
-        if (attempt >= 5) throw err;
+        if (attempt >= 8) throw err;
         console.warn(
           `[devnet] topup failed (attempt ${attempt}), retrying:`,
           describeError(err).slice(0, 120),

@@ -23,7 +23,10 @@ import type { AddressInfo } from "node:net";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { mkdirSync, writeFileSync } from "node:fs";
+
 import { BlockfrostSource, describePayment, lookupReceipt } from "./audit.js";
+import { checkAgainstInvoice, decodeTx } from "./decodeTx.js";
 import { createApp } from "./server/app.js";
 import { Store } from "./server/db.js";
 import { meshSignatures } from "./server/signatures.js";
@@ -266,6 +269,39 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
     //    backend, which merges them and checks who signed.
     const ok = await payment(supplier.address, 50 * UNIT, [a1, a2]);
     expect(ok.fee).toBe(250_000); // 0.5% of 50 USDCx, rounded down
+
+    // What an approver sees: the transaction decoded from its own CBOR and
+    // compared with the invoice. A tampered expectation must be caught.
+    const ctx = {
+      walletAddress: walletAddr,
+      treasuryAddress: treasury.address,
+      payerAddresses: [a1.address, a2.address, a3.address],
+      assetUnit: TOKEN_UNIT,
+    };
+    const facts = {
+      supplierAddress: supplier.address,
+      amount: BigInt(50 * UNIT),
+      fileHash: INVOICE_HASH,
+      invoiceNumber: "INV-001",
+      feeBps: 50,
+    };
+    const decoded = decodeTx(ok.tx);
+    if (process.env.MENSA_WRITE_FIXTURES) {
+      mkdirSync("test-fixtures", { recursive: true });
+      writeFileSync(
+        "test-fixtures/payment-tx.json",
+        JSON.stringify(
+          { tx: ok.tx, ...ctx, ...facts, amount: facts.amount.toString(), requiredSigners: [a1.keyHash, a2.keyHash] },
+          null,
+          2,
+        ),
+      );
+    }
+    expect(checkAgainstInvoice(decoded, ctx, facts).problems).toEqual([]);
+    expect(decoded.requiredSigners.sort()).toEqual([a1.keyHash, a2.keyHash].sort());
+    expect(checkAgainstInvoice(decoded, ctx, { ...facts, supplierAddress: stranger.address }).ok).toBe(false);
+    expect(checkAgainstInvoice(decoded, ctx, { ...facts, amount: BigInt(51 * UNIT) }).ok).toBe(false);
+    expect(checkAgainstInvoice(decoded, ctx, { ...facts, fileHash: "00".repeat(32) }).ok).toBe(false);
 
     const store = new Store();
     const app = createApp({ store, signatures: meshSignatures });
