@@ -84,7 +84,8 @@ Frontend settings are optional and documented in [`frontend/.env.example`](front
 
 ```bash
 cd off-chain
-echo 'BLOCKFROST_PROJECT_ID=preprod...' >> .env.local   # a Cardano preprod project key; git-ignored
+# no API key needed: the deploy reads preprod through Koios. Optional, in git-ignored .env.local:
+#   DEMETER_API_KEY=...   use Demeter instead   |   KOIOS_TOKEN=...   a Koios token for higher rate limits
 npm run preprod:wallets    # creates deploy keys (git-ignored) and prints the addresses to fund
 npm run preprod:status     # balances against what each address needs
 npm run preprod:deploy     # token, Settings, six reference scripts, wallet, deposit

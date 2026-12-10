@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
-import { BlockfrostProvider, MeshWallet, TxBuilder } from "@meshsdk/core";
+import { BlockfrostProvider, KoiosProvider, MeshWallet, TxBuilder } from "@meshsdk/core";
+
+type Provider = BlockfrostProvider | KoiosProvider;
 
 import { runDeploy, type Account, type DeployState } from "./deploy.js";
 import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
@@ -12,7 +14,7 @@ import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
 //   npm run preprod:status    show each address's balance against what it needs
 //   npm run preprod:deploy    deploy the desk and write deployments/preprod.json
 //
-// Needs BLOCKFROST_PROJECT_ID (a preprod project) in off-chain/.env.local.
+// No key needed (Koios). Optional: DEMETER_API_KEY or KOIOS_TOKEN in off-chain/.env.local.
 
 for (const f of ["../.env", ".env.local", ".env"]) if (existsSync(f)) loadDotenv({ path: f, override: false });
 
@@ -20,15 +22,16 @@ const KEYS = "deploy/keys.preprod.json";
 const STATE = "deploy/state.preprod.json";
 const RECORD = "../deployments/preprod.json";
 
-function provider(): BlockfrostProvider {
-  const id = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
-  if (!id.startsWith("preprod")) {
-    throw new Error("Set BLOCKFROST_PROJECT_ID to a Cardano preprod project key (it starts with \"preprod\") in off-chain/.env.local");
-  }
-  return new BlockfrostProvider(id);
+// Koios needs no key on preprod (public, rate-limited). With DEMETER_API_KEY set,
+// Demeter's Blockfrost-compatible endpoint is used instead.
+function provider(): Provider {
+  const demeter = (process.env.DEMETER_API_KEY ?? "").trim();
+  if (demeter) return new BlockfrostProvider(`https://${demeter}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`);
+  const token = (process.env.KOIOS_TOKEN ?? "").trim();
+  return token ? new KoiosProvider("preprod", token) : new KoiosProvider("https://preprod.koios.rest/api/v1");
 }
 
-async function accounts(p: BlockfrostProvider): Promise<Record<Role, Account>> {
+async function accounts(p: Provider): Promise<Record<Role, Account>> {
   const { keys } = loadOrCreateKeys(KEYS);
   const out = {} as Record<Role, Account>;
   for (const role of ROLES) {
@@ -42,7 +45,7 @@ async function accounts(p: BlockfrostProvider): Promise<Record<Role, Account>> {
 }
 
 const ada = (lovelace: bigint) => (Number(lovelace) / 1e6).toFixed(2);
-const balance = async (p: BlockfrostProvider, a: Account) =>
+const balance = async (p: Provider, a: Account) =>
   (await p.fetchAddressUTxOs(a.address)).flatMap((u) => u.output.amount).filter((x) => x.unit === "lovelace").reduce((n, x) => n + BigInt(x.quantity), 0n);
 
 async function wallets() {
