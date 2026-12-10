@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mensa: pitch</title>
+<style>
+@font-face{font-family:"Inter Tight";font-weight:400;src:url(../../frontend/node_modules/@fontsource/inter-tight/files/inter-tight-latin-400-normal.woff2)}
+@font-face{font-family:"Inter Tight";font-weight:500;src:url(../../frontend/node_modules/@fontsource/inter-tight/files/inter-tight-latin-500-normal.woff2)}
+@font-face{font-family:"Inter Tight";font-weight:600;src:url(../../frontend/node_modules/@fontsource/inter-tight/files/inter-tight-latin-600-normal.woff2)}
+@font-face{font-family:"Chivo Mono";font-weight:400;src:url(../../frontend/node_modules/@fontsource/chivo-mono/files/chivo-mono-latin-400-normal.woff2)}
+@page{size:1280px 720px;margin:0}
+:root{--ink:#18181b;--graphite:#27272a;--cloud:#f4f4f5;--steel:#d4d4d8;--slate:#71717a;--charcoal:#3f3f46;--aqua:#94faf0;--volt:#bff660;--danger:#e5484d}
+*{box-sizing:border-box}
+html,body{margin:0;background:#fff;color:var(--ink);font-family:"Inter Tight",system-ui,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.slide{width:1280px;height:720px;padding:64px 80px;position:relative;overflow:hidden;page-break-after:always;break-after:page;display:flex;flex-direction:column}
+.slide.dark{background:var(--graphite);color:#fff}
+.slide.dark .muted{color:#a1a1aa}
+.eyebrow{font-family:"Chivo Mono",monospace;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--slate);margin-bottom:18px}
+.dark .eyebrow{color:var(--aqua)}
+h1{font-size:84px;line-height:.98;letter-spacing:-.035em;font-weight:600;margin:0}
+h2{font-size:52px;line-height:1.04;letter-spacing:-.03em;font-weight:600;margin:0 0 28px;max-width:1000px}
+p{font-size:23px;line-height:1.38;margin:0 0 14px;max-width:960px;color:var(--charcoal);font-weight:400}
+.dark p{color:#d4d4d8}
+.muted{color:var(--slate)}
+.foot{position:absolute;left:80px;right:80px;bottom:30px;display:flex;justify-content:space-between;font-family:"Chivo Mono",monospace;font-size:12px;color:var(--slate)}
+.dark .foot{color:#71717a}
+.grid{display:grid;gap:20px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+.card{background:var(--cloud);border-radius:16px;padding:24px 26px}
+.dark .card{background:#3f3f46}
+.card h3{margin:0 0 8px;font-size:25px;letter-spacing:-.02em;font-weight:600}
+.card p{font-size:18px;margin:0;color:var(--charcoal)}
+.dark .card p{color:#d4d4d8}
+.big{font-size:64px;font-weight:600;letter-spacing:-.03em;line-height:1}
+.aq{background:var(--aqua);color:var(--ink)}
+.aq p{color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:20px}
+th{font-family:"Chivo Mono",monospace;font-weight:400;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--slate);text-align:left;padding:0 14px 10px 0}
+td{padding:13px 14px 13px 0;border-top:1px solid var(--steel);font-weight:500}
+td.n,th.n{text-align:right}
+.mono{font-family:"Chivo Mono",monospace;font-size:15px}
+.tag{display:inline-block;font-family:"Chivo Mono",monospace;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--volt);color:var(--ink);margin-left:10px;vertical-align:middle}
+.tag.no{background:#fde4e4;color:#8a1f24}
+ul{margin:0;padding-left:24px;font-size:21px;line-height:1.5;color:var(--charcoal)}
+.dark ul{color:#d4d4d8}
+li{margin-bottom:6px}
+.flow{display:flex;gap:14px;align-items:stretch;margin-top:8px}
+.flow .step{flex:1;background:var(--cloud);border-radius:14px;padding:18px 18px 20px}
+.flow .step b{display:block;font-size:20px;margin-bottom:6px}
+.flow .step span{font-size:16px;color:var(--charcoal);line-height:1.35;display:block}
+.flow .step.ok{background:var(--aqua)}
+.flow .arrow{align-self:center;font-size:26px;color:var(--slate)}
+</style>
+</head>
+<body>
+
+<!-- 1 -->
+<section class="slide dark">
+  <div class="eyebrow">Cardano DevX Hackathon</div>
+  <div style="margin-top:auto">
+    <h1>Mensa</h1>
+    <p style="font-size:34px;margin-top:22px;max-width:900px;color:#fff;letter-spacing:-.01em">A stablecoin payment desk for organisations, where the spending rules are enforced by the chain, not by trust.</p>
+  </div>
+  <div style="margin-top:auto" class="muted mono">Live on Cardano preprod · github.com/samuel025/mensa</div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <div class="eyebrow">The problem</div>
+  <h2>Paying suppliers from one shared account runs on trust.</h2>
+  <div class="grid g3" style="margin-top:12px">
+    <div class="card"><h3>One key, all the money</h3><p>Whoever holds the wallet or the card can pay anyone, any amount, at any time.</p></div>
+    <div class="card"><h3>Approvals live elsewhere</h3><p>Sign-offs sit in email and spreadsheets. Nothing stops a payment that skipped them.</p></div>
+    <div class="card"><h3>Audit is detective, not preventive</h3><p>Finance finds the wrong payment at month end, after the money has left.</p></div>
+  </div>
+  <p style="margin-top:34px">Organisations that pay contractors and suppliers in stablecoins have the speed of a chain but none of the controls of a bank's approval workflow.</p>
+  <div class="foot"><span>Mensa</span><span>2</span></div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <div class="eyebrow">The product</div>
+  <h2>A desk whose rules the chain enforces.</h2>
+  <p>Mensa is a shared wallet with six rules. A payment that breaks any of them is not built, and if forced out anyway, is rejected by the network.</p>
+  <div class="grid g3" style="margin-top:18px">
+    <div class="card"><h3>2-of-3 approvers</h3><p>M-of-N signatures, set on chain.</p></div>
+    <div class="card"><h3>Supplier allow-list</h3><p>Only listed addresses can be paid.</p></div>
+    <div class="card"><h3>Asset allow-list</h3><p>Only the approved stablecoin moves.</p></div>
+    <div class="card"><h3>Spending cap per period</h3><p>500 USDCx a day on the demo desk. <b>New.</b></p></div>
+    <div class="card"><h3>Network-fee ceiling</h3><p>Bounds what a payment can burn in fees.</p></div>
+    <div class="card aq"><h3>0.5% treasury fee</h3><p>Paid to Mensa on every payout, by script. <b>New.</b></p></div>
+  </div>
+  <div class="foot"><span>Built on the ContractsLibrary Smart Wallet (Apache-2.0)</span><span>3</span></div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <div class="eyebrow">How a payment moves</div>
+  <h2>Build, check, sign twice, pay, prove.</h2>
+  <div class="flow">
+    <div class="step"><b>1 · Invoice</b><span>File hashed in the browser. Supplier and amount recorded.</span></div><div class="arrow">→</div>
+    <div class="step"><b>2 · Build</b><span>Rules run before anyone is asked to sign. A refused payment never reaches approvers.</span></div><div class="arrow">→</div>
+    <div class="step"><b>3 · Check</b><span>Each approver's screen decodes the transaction itself and compares it with the invoice.</span></div><div class="arrow">→</div>
+    <div class="step"><b>4 · Sign</b><span>Two of three approvers, each in their own wallet.</span></div><div class="arrow">→</div>
+    <div class="step ok"><b>5 · Receipt</b><span>The invoice hash is written into the payment. Anyone can later prove which payment settled which invoice.</span></div>
+  </div>
+  <p style="margin-top:34px">Not a mock-up. Every step above was run on Cardano preprod, including signing with a real browser wallet.</p>
+  <div class="foot"><span>Mensa</span><span>4</span></div>
+</section>
+
+<!-- 5 -->
+<section class="slide dark">
+  <div class="eyebrow">Business model</div>
+  <h2>We earn on every payment, and the chain collects it.</h2>
+  <div class="grid g2" style="margin-top:6px">
+    <div>
+      <div class="big" style="color:var(--aqua)">0.5%</div>
+      <p style="margin-top:14px">of every supplier payout goes to the Mensa treasury. It is a rule of the desk, written in the <span class="mono">treasury_fee</span> validator: a payment without the fee does not validate.</p>
+    </div>
+    <div>
+      <ul>
+        <li>No invoicing and no collections: revenue arrives inside the payment.</li>
+        <li>Scales with volume, not seats: we earn when customers get value.</li>
+        <li>Proven on preprod: a payment with the fee left out was refused by the chain.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Mensa</span><span>5</span></div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <div class="eyebrow">Unit economics · illustrative, not a forecast</div>
+  <h2>What the fee looks like per payment and per year.</h2>
+  <div class="grid g2" style="gap:48px">
+    <div>
+      <table>
+        <tr><th>Invoice</th><th class="n">Fee to Mensa</th><th class="n">Network fee*</th></tr>
+        <tr><td>$500</td><td class="n">$2.50</td><td class="n">≈ 0.85 ₳</td></tr>
+        <tr><td>$10,000</td><td class="n">$50</td><td class="n">≈ 0.85 ₳</td></tr>
+        <tr><td>$250,000</td><td class="n">$1,250</td><td class="n">≈ 0.85 ₳</td></tr>
+      </table>
+      <p style="font-size:15px;color:var(--slate);margin-top:14px">*Measured on preprod: 0.849929 ₳ for a full six-rule payment. Paid by the approver building it, not by Mensa.</p>
+    </div>
+    <div>
+      <table>
+        <tr><th>Scenario</th><th class="n">Payout / month</th><th class="n">Revenue / year</th></tr>
+        <tr><td>20 desks × $50k</td><td class="n">$1M</td><td class="n">$60k</td></tr>
+        <tr><td>200 desks × $100k</td><td class="n">$20M</td><td class="n">$1.2M</td></tr>
+        <tr><td>1,000 desks × $150k</td><td class="n">$150M</td><td class="n">$9M</td></tr>
+      </table>
+      <p style="font-size:15px;color:var(--slate);margin-top:14px">Revenue = payout × 0.5% × 12. The desk counts and sizes are our assumptions to show the arithmetic.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Mensa</span><span>6</span></div>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <div class="eyebrow">Pricing · proposed</div>
+  <h2>One rule, priced for different customers.</h2>
+  <div class="grid g3">
+    <div class="card"><h3>Standard</h3><p><b>0.5% of payouts.</b> No subscription. Self-serve desk, hosted signature service and audit page included.</p></div>
+    <div class="card"><h3>Volume</h3><p><b>Lower rate, agreed up front</b>, for example 0.25 to 0.4%. The rate is a parameter of that desk's fee script, so it is fixed on chain when the desk is created.</p></div>
+    <div class="card"><h3>Managed</h3><p><b>Fee plus a monthly retainer</b> for support, accounting exports, custom rules, and a dedicated backend.</p></div>
+  </div>
+  <p style="margin-top:30px">Other cost to the customer is small: the network fee above, and a one-time desk setup that publishes the rule scripts on chain.</p>
+  <p class="muted" style="font-size:17px">These tiers are a proposal. Only the Standard 0.5% fee is built and deployed today.</p>
+  <div class="foot"><span>Mensa</span><span>7</span></div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <div class="eyebrow">Why Cardano, why now</div>
+  <h2>The chain can say no on our behalf.</h2>
+  <div class="grid g2">
+    <div class="card"><h3>Deterministic validation</h3><p>The eUTxO model lets us run every rule before submitting. We know a payment will be accepted or refused before anyone signs, and before any fee is spent.</p></div>
+    <div class="card"><h3>Native stablecoins</h3><p>USDCx and similar assets are first-class on Cardano, so a desk handles them without wrapping or bridges.</p></div>
+    <div class="card"><h3>A reusable base</h3><p>We build on the ContractsLibrary Smart Wallet, which gives the M-of-N, allow-list and cap primitives. Our new work is the per-period token cap, the on-chain fee, and the product around them.</p></div>
+    <div class="card"><h3>Proof, not promises</h3><p>The receipt is written into the payment itself. An auditor needs only the invoice file and the chain.</p></div>
+  </div>
+  <div class="foot"><span>Mensa</span><span>8</span></div>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <div class="eyebrow">Go to market</div>
+  <h2>Start where stablecoin payroll already exists.</h2>
+  <div class="grid g2">
+    <div>
+      <ul>
+        <li><b>First:</b> DAOs, foundations and crypto-native companies that already pay contractors in stablecoins from a multisig.</li>
+        <li><b>Next:</b> small companies paying overseas suppliers, who want approvals, limits and an audit trail without running a chain node.</li>
+        <li><b>Distribution:</b> open source and self-serve. The desk takes minutes to set up from the app.</li>
+      </ul>
+    </div>
+    <div class="card"><h3>Roadmap</h3><p style="margin-bottom:8px">1. Real USDCx on mainnet, independent audit of the two new validators.</p><p style="margin-bottom:8px">2. Supplier-list and close screens in the app; CSV and accounting exports.</p><p>3. Multi-desk management; the Volume and Managed tiers.</p></div>
+  </div>
+  <div class="foot"><span>Mensa</span><span>9</span></div>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <div class="eyebrow">Honest status</div>
+  <h2>What exists today, and what does not.</h2>
+  <div class="grid g2" style="gap:36px">
+    <div>
+      <table>
+        <tr><td>Desk live on preprod, six scripts deployed<span class="tag">done</span></td></tr>
+        <tr><td>Payment built, signed by two approvers with a real wallet, paid<span class="tag">done</span></td></tr>
+        <tr><td>Fee-less and unlisted-supplier payments refused<span class="tag">done</span></td></tr>
+        <tr><td>Audit page finds a payment from its invoice file<span class="tag">done</span></td></tr>
+        <tr><td>51 tests for our two new validators · 48 off-chain tests incl. devnet</td></tr>
+      </table>
+    </div>
+    <div>
+      <table>
+        <tr><td>Real USDCx (we use a mock token on preprod)<span class="tag no">not yet</span></td></tr>
+        <tr><td>Mainnet deployment and a third-party audit<span class="tag no">not yet</span></td></tr>
+        <tr><td>Supplier-list and close screens<span class="tag no">not yet</span></td></tr>
+        <tr><td>Open-source means a customer could fork and set the fee to 0. The fee pays for the hosted service, the audit page and support, not for the code.</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="foot"><span>Mensa</span><span>10</span></div>
+</section>
+
+<!-- 11 -->
+<section class="slide dark">
+  <div class="eyebrow">Thank you</div>
+  <h2 style="font-size:64px">Rules the chain enforces.<br/>A fee the chain collects.</h2>
+  <div style="margin-top:auto" class="grid g2">
+    <div><p class="mono" style="color:#fff">github.com/samuel025/mensa</p><p class="muted mono" style="font-size:15px">Deployed addresses, script hashes and the payment transactions are listed in the README.</p></div>
+    <div><p style="color:#fff">Samuel (<span class="mono">@samuel025</span>)</p></div>
+  </div>
+</section>
+
+</body>
+</html>

@@ -98,6 +98,12 @@ just -f frontend/Justfile dev        # web app on http://localhost:5173
 
 A running devnet overrides the provider settings above. The deployment record is for preprod, so the builder is for preprod only; on a devnet the app shows invoices and the audit.
 
+## Business model and pitch
+
+Mensa earns a **0.5% fee on every supplier payout**, paid to the treasury address by the `treasury_fee` script: a payment without it does not validate (a no-fee payment was refused on preprod, see the table below). Rates can differ per desk because the fee is a parameter of that desk's script. The slides, with the unit economics and the honest list of what is and is not built, are in [`docs/pitch/Mensa-pitch.pdf`](docs/pitch/Mensa-pitch.pdf) (source: [`docs/pitch/index.html`](docs/pitch/index.html)).
+
+The revenue figures in the deck are illustrative arithmetic, not forecasts, and the pricing tiers other than the 0.5% standard fee are a proposal. Because the code is open source, a customer could deploy a desk with a lower fee; the fee pays for the hosted service, audit page and support.
+
 ## Deploy to preprod
 
 ```bash
