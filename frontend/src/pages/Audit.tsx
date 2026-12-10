@@ -1,12 +1,13 @@
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-import { BlockfrostSource, describePayment, hashFile, lookupReceipt } from "@mensa/audit";
+import { describePayment, hashFile, lookupReceipt } from "@mensa/audit";
 
 import { Notice, Loading } from "../components/bits";
 import { Arrow, Check, Reveal, ScrambleHex } from "../components/ui";
 import { config, deskConfigured } from "../config";
 import { short, units, when } from "../lib/format";
+import { providerReady, receiptSource } from "../lib/provider";
 import { go } from "../lib/router";
 
 type Found = {
@@ -38,7 +39,7 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
     setError(null);
     setFound(null);
     try {
-      const source = new BlockfrostSource(config.chainUrl, { projectId: config.chainKey });
+      const source = receiptSource();
       const result = await lookupReceipt({ source, fileHash: hash, walletAddress: wallet.trim() });
       const payment = result.receipt && config.assetUnit
         ? describePayment(result.receipt, { walletAddress: wallet.trim(), treasuryAddress: treasury, assetUnit: config.assetUnit })
@@ -51,7 +52,7 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
     }
   }
 
-  const ready = /^[0-9a-f]{64}$/.test(hash) && wallet.trim().startsWith("addr") && Boolean(config.chainUrl);
+  const ready = /^[0-9a-f]{64}$/.test(hash) && wallet.trim().startsWith("addr") && providerReady;
   // A hash arriving in the link starts the lookup once everything is known.
   const auto = useRef(false);
   useEffect(() => {
@@ -76,12 +77,11 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
           </div>
         </Reveal>
 
-        {!config.chainUrl && (
+        {!providerReady && (
           <div style={{ marginBottom: 24 }}>
             <Notice kind="warn" title="No chain provider is configured">
-              Set <span className="mono">VITE_CHAIN_URL</span> (and <span className="mono">VITE_CHAIN_KEY</span> for Blockfrost) in{" "}
-              <span className="mono">frontend/.env.local</span>, or start the local devnet, which writes <span className="mono">INDEXER_URL</span> to the root{" "}
-              <span className="mono">.env</span>.
+              <span className="mono">VITE_PROVIDER=blockfrost</span> needs <span className="mono">VITE_PROVIDER_KEY</span> (your Blockfrost project id) in{" "}
+              <span className="mono">frontend/.env.local</span>. Or use <span className="mono">VITE_PROVIDER=koios</span>, which needs no key.
             </Notice>
           </div>
         )}

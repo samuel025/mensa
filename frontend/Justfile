@@ -19,5 +19,25 @@ test: _install
 dev: _install
     npm run dev
 
+# Run the whole app against the preprod deployment (long-running): the signature
+# backend and the web app, together. Open http://127.0.0.1:5173 and connect a
+# wallet on the Cardano preprod network. Reads .env.local (see .env.example) for
+# the chain provider and its key; with none it uses Koios, which needs no key.
+preprod: _install
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd ../off-chain
+    if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    npm run --silent bundle-blueprint >/dev/null
+    cd ../frontend
+    if [ -f .env.local ]; then set -a; . ./.env.local; set +a; fi
+    # A Koios key stays in the backend: the page never sees it.
+    if [ "${VITE_PROVIDER:-koios}" = "koios" ] && [ -n "${VITE_PROVIDER_KEY:-}" ]; then export KOIOS_TOKEN="$VITE_PROVIDER_KEY"; fi
+    mkdir -p ../off-chain/.data
+    (cd ../off-chain && DB_PATH=./.data/mensa.sqlite npm run --silent server) &
+    backend=$!
+    trap 'kill "$backend" 2>/dev/null || true' EXIT INT TERM
+    npm run dev -- --host 127.0.0.1
+
 clean:
     @rm -rf node_modules dist

@@ -24,6 +24,8 @@ export type AppDeps = {
   signatures: Signatures;
   /** Koios base URL the chain pass-through forwards to; defaults to public preprod. */
   chainUpstream?: string;
+  /** Koios token, added to forwarded requests so it never reaches a browser. */
+  chainToken?: string;
   /** Clock in POSIX ms; injectable for tests. */
   now?: () => number;
 };
@@ -280,7 +282,11 @@ export function createApp(deps: AppDeps) {
     }
     const up = await fetch(target, {
       method: req.method,
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...(deps.chainToken ? { authorization: `Bearer ${deps.chainToken}` } : {}),
+      },
       body: req.method === "POST" ? Buffer.concat(chunks) : undefined,
     });
     res.writeHead(up.status, { "content-type": up.headers.get("content-type") ?? "application/json", ...cors });

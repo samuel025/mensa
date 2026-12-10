@@ -36,3 +36,4 @@ devnet/yaci-cli.history
 
 # Preprod deploy keys and resume state: recovery phrases, never commit.
 /off-chain/deploy/
+/off-chain/.data/

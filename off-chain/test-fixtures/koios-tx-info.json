@@ -1,0 +1,91 @@
+{
+ "tx_hash": "edbd32f081fc5bf28fff2cdf2b8f479dcab398f7550888c54d6187ddffc38f84",
+ "tx_timestamp": 1796937728,
+ "fee": "853903",
+ "inputs": [
+  {
+   "value": "20000000",
+   "asset_list": [],
+   "payment_addr": {
+    "bech32": "addr_test1qzljjjqnpukkcmh8dqwtwhawdajt62lv6rtzegdxz20mlj0qtql3jsc7txg7rnjw5csmf8plm2l2v3tf74kggq7trjpsd78xwu"
+   }
+  },
+  {
+   "value": "103000000",
+   "asset_list": [
+    {
+     "policy_id": "93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38",
+     "asset_name": "5553444378",
+     "quantity": "1000000000"
+    },
+    {
+     "policy_id": "c01f0a5437760d10766938beb717a337a2b7097b5e8b13159c9890ad",
+     "asset_name": "57414c4c4554",
+     "quantity": "1"
+    }
+   ],
+   "payment_addr": {
+    "bech32": "addr_test1wrqp7zj5xamq6yrkdyutadch5vm69dcf0d0gkyc4njvfptgszcr5n"
+   }
+  }
+ ],
+ "outputs": [
+  {
+   "value": "2000000",
+   "asset_list": [
+    {
+     "policy_id": "93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38",
+     "asset_name": "5553444378",
+     "quantity": "500000"
+    }
+   ],
+   "payment_addr": {
+    "bech32": "addr_test1qq950g82v4t4mfs0etyfx3j58raddwfkv6vvxw80f40jzky2dexqyyrsemr2hyggckgg9d05skf4fkhl6262nln85qkq6lau4y"
+   }
+  },
+  {
+   "value": "19146097",
+   "asset_list": [],
+   "payment_addr": {
+    "bech32": "addr_test1qzljjjqnpukkcmh8dqwtwhawdajt62lv6rtzegdxz20mlj0qtql3jsc7txg7rnjw5csmf8plm2l2v3tf74kggq7trjpsd78xwu"
+   }
+  },
+  {
+   "value": "2000000",
+   "asset_list": [
+    {
+     "policy_id": "93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38",
+     "asset_name": "5553444378",
+     "quantity": "100000000"
+    }
+   ],
+   "payment_addr": {
+    "bech32": "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds"
+   }
+  },
+  {
+   "value": "99000000",
+   "asset_list": [
+    {
+     "policy_id": "93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38",
+     "asset_name": "5553444378",
+     "quantity": "899500000"
+    },
+    {
+     "policy_id": "c01f0a5437760d10766938beb717a337a2b7097b5e8b13159c9890ad",
+     "asset_name": "57414c4c4554",
+     "quantity": "1"
+    }
+   ],
+   "payment_addr": {
+    "bech32": "addr_test1wrqp7zj5xamq6yrkdyutadch5vm69dcf0d0gkyc4njvfptgszcr5n"
+   }
+  }
+ ],
+ "metadata": {
+  "7770": {
+   "id": "INV-PREPROD-ACCEPT-mxi2bjpn",
+   "hash": "494e562d50524550524f442d4143434550542d6d786932626a706e0000000000"
+  }
+ }
+}

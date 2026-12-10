@@ -71,7 +71,24 @@ just build    # blueprint, off-chain library, web app
 just test     # Aiken tests, off-chain tests, web app tests, devnet integration tests
 ```
 
-Run the app against a local devnet:
+### The app on preprod: one command
+
+```bash
+just -f frontend/Justfile preprod
+```
+
+This starts the signature backend and the web app together against the deployment in `deployments/preprod.json`, and prints the address to open: http://127.0.0.1:5173. Connect a browser wallet set to the Cardano preprod network. It needs no setup: with no key it reads the chain through Koios.
+
+To use your own provider key, copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env.local` and set:
+
+| Provider | Settings | Where the key goes |
+|---|---|---|
+| Koios (default) | `VITE_PROVIDER=koios`, `VITE_PROVIDER_KEY=<optional Koios token>` | Kept in the backend; never sent to the page |
+| Blockfrost | `VITE_PROVIDER=blockfrost`, `VITE_PROVIDER_KEY=<your project id>` | Used by the page directly, so it is visible in the browser |
+
+Both providers work for the payment builder and for the audit page. A Blockfrost-compatible URL (Demeter, Yaci Store) can be set in `VITE_CHAIN_URL` instead. The backend forwards Koios because Koios does not send CORS headers on its real responses, so a page cannot read it directly; the forwarding is limited to a fixed list of read endpoints.
+
+### The app on a local devnet
 
 ```bash
 just -f devnet/Justfile dev          # starts the devnet, writes INDEXER_URL to .env
@@ -79,7 +96,7 @@ cd off-chain && npm run server       # signature backend on :8787
 just -f frontend/Justfile dev        # web app on http://localhost:5173
 ```
 
-Frontend settings are optional and documented in [`frontend/.env.example`](frontend/.env.example). With a Blockfrost, Demeter or Yaci Store endpoint the audit page works; Koios is not supported by the audit lookup.
+A running devnet overrides the provider settings above. The deployment record is for preprod, so the builder is for preprod only; on a devnet the app shows invoices and the audit.
 
 ## Deploy to preprod
 
@@ -137,7 +154,7 @@ A refused payment is rejected when the transaction's scripts are evaluated, befo
 ## Status
 
 - Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
-- Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Run the backend (`npm run server` in `off-chain/`) and the app (`just -f frontend/Justfile dev`).
+- Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Start it all with `just -f frontend/Justfile preprod`.
 - Not done: the screen for changing the supplier list (the transaction logic is built and tested on the devnet), the emergency close flow, and an end-to-end browser run with a real wallet extension (the build, decode and check path was driven in headless Chrome with a stand-in wallet that returns an approver's address; signing and submitting through an extension has not been exercised).
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 

@@ -7,11 +7,12 @@ const env = import.meta.env;
 
 /** Local devnet endpoint from the root .env (INDEXER_URL) wins over the public provider. */
 const chainUrl = __INDEXER_URL__ || env.VITE_CHAIN_URL || "";
+const chainUrlFromDevnet = Boolean(__INDEXER_URL__);
 
 export const config = {
   apiUrl: (env.VITE_API_URL || "http://localhost:8787").replace(/\/+$/, ""),
   chainUrl,
-  chainKey: env.VITE_CHAIN_KEY || undefined,
+  chainUrlFromDevnet,
   walletAddress: env.VITE_WALLET_ADDRESS || deployment?.wallet.address || "",
   treasuryAddress: env.VITE_TREASURY_ADDRESS || deployment?.roles.treasury.address || "",
   assetUnit: env.VITE_ASSET_UNIT || deployment?.asset.unit || "",

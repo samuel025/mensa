@@ -36,7 +36,7 @@ export interface ReceiptSource {
 /**
  * A Blockfrost-compatible HTTP API: Blockfrost itself, Demeter's Blockfrost
  * port, or Yaci Store (which lacks the list-by-label endpoint, hence the
- * address scan). Koios has a different shape and is not covered here.
+ * address scan). Koios has a different shape: see {@link KoiosSource}.
  */
 export class BlockfrostSource implements ReceiptSource {
   constructor(
@@ -82,6 +82,68 @@ export class BlockfrostSource implements ReceiptSource {
     return { blockTime: r.block_time, feeLovelace: r.fees };
   }
 }
+
+/**
+ * A Koios API (or the Mensa backend's pass-through to one, which adds the key
+ * server-side). Same questions as {@link BlockfrostSource}, answered from
+ * `address_txs` and `tx_info`.
+ */
+export class KoiosSource implements ReceiptSource {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly opts: { token?: string; fetch?: typeof fetch; pageSize?: number } = {},
+  ) {}
+
+  private async post<T>(path: string, body: unknown): Promise<T> {
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+    if (this.opts.token) headers.authorization = `Bearer ${this.opts.token}`;
+    const res = await (this.opts.fetch ?? fetch)(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`chain provider answered ${res.status} for ${path.split("?")[0]}`);
+    return (await res.json()) as T;
+  }
+
+  private async tx(txHash: string, extra: Record<string, boolean>) {
+    const rows = await this.post<KoiosTx[]>("/tx_info", { _tx_hashes: [txHash], ...extra });
+    if (!rows[0]) throw new Error(`transaction ${txHash} not found`);
+    return rows[0];
+  }
+
+  async addressTxPage(address: string, page: number) {
+    const size = this.opts.pageSize ?? 100;
+    const rows = await this.post<{ tx_hash: string }[]>(
+      `/address_txs?offset=${(page - 1) * size}&limit=${size}&order=block_height.desc`,
+      { _addresses: [address] },
+    );
+    return rows.map((r) => ({ txHash: r.tx_hash }));
+  }
+
+  async txMetadata(txHash: string, label: number) {
+    const rows = await this.post<KoiosTx[]>("/tx_info", { _tx_hashes: [txHash], _metadata: true });
+    return rows[0]?.metadata?.[String(label)] ?? null;
+  }
+
+  async txIo(txHash: string) {
+    const t = await this.tx(txHash, { _assets: true, _inputs: true });
+    const side = (xs: KoiosIo[]) =>
+      xs.map((x) => ({
+        address: x.payment_addr.bech32,
+        amount: [
+          { unit: "lovelace", quantity: x.value },
+          ...(x.asset_list ?? []).map((a) => ({ unit: a.policy_id + a.asset_name, quantity: a.quantity })),
+        ],
+      }));
+    return { inputs: side(t.inputs), outputs: side(t.outputs) };
+  }
+
+  async txInfo(txHash: string) {
+    const t = await this.tx(txHash, {});
+    return { blockTime: t.tx_timestamp, feeLovelace: t.fee };
+  }
+}
+
+type KoiosIo = { payment_addr: { bech32: string }; value: string; asset_list?: { policy_id: string; asset_name: string; quantity: string }[] };
+type KoiosTx = { tx_timestamp: number; fee: string; inputs: KoiosIo[]; outputs: KoiosIo[]; metadata?: Record<string, unknown> | null };
 
 export type Receipt = {
   txHash: string;
