@@ -94,6 +94,34 @@ npm run preprod:deploy     # token, Settings, six reference scripts, wallet, dep
 
 `preprod:deploy` resumes after a failure instead of repeating steps, and writes `deployments/preprod.json`: addresses, script hashes, reference outputs and transaction hashes, with no secrets. Without `PAYMENT_ASSET=policyId.assetNameHex` it mints a mock USDCx (a native-script policy only the admin key can use); the record says `mock: true`. The same deploy code is rehearsed against a local devnet in `src/deploy/deploy.integration.test.ts`, which also reloads the desk from the record and pays a supplier using nothing else.
 
+## Deployed on preprod
+
+Everything below is on the Cardano **preprod** network, and is also in `deployments/preprod.json`. The payment token is a **mock USDCx** minted by our own native-script policy (we have not found the real USDCx policy on preprod); the record marks it `mock: true`.
+
+| Contract | Script address | Script hash / policy id |
+|---|---|---|
+| Smart Wallet (spend address) | `addr_test1wrqp7zj5xamq6yrkdyutadch5vm69dcf0d0gkyc4njvfptgszcr5n` | `c01f0a5437760d10766938beb717a337a2b7097b5e8b13159c9890ad` (wallet policy: mints the wallet NFT, name `WALLET`) |
+| Settings (approver set, 2 of 3) | `addr_test1wz4glnnq7acapdg8lp7sfal7xtsx9cy0c8m0ehv7lctfuss396klu` | `aa8fce60f771d0b507f87d04f7fe32e062e08fc1f6fcdd9efe169e42` (settings policy, token `SETTINGS`) |
+
+The six rule scripts are staking-credential (withdraw) validators, so they have a script hash and no spend address. Each is deployed as a reference script.
+
+| Rule script | What it enforces | Script hash |
+|---|---|---|
+| `recipients` | Supplier allow-list (library) | `b23005a05d7d3ed4ad8152581bc139df11b67d5af84914dc54f2cc7b` |
+| `assets` | Asset allow-list (library) | `4751ebad646389a55a18735ce013ada378a3916d95ab2d14b3f09ede` |
+| `tokenCap` | Per-period USDCx cap (**new**: `asset_spending_period_limit`) | `16aa8c59a07e4438bb3f7ea433f631d6b0b00fd4f105a796db63a6dd` |
+| `adaCap` | Per-period lovelace cap (library) | `6c1b15660a07cd3945ce881c7b47ed112e10fe477b2f1fe425860c6f` |
+| `feeCap` | Network-fee ceiling (library) | `022f8f321b8d3edd2774eba38a8a29530f7fd477d27ebd52a3ee9ec3` |
+| `treasuryFee` | 0.5% treasury fee (**new**: `treasury_fee`) | `f5276b6d055dcf542a03aba08496ed961a53908438a878c6026cdc93` |
+
+| Payment token (mock USDCx) | Policy id | Asset name (hex) |
+|---|---|---|
+| USDCx | `93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38` | `5553444378` |
+
+Treasury (fee) address: `addr_test1qq950g82v4t4mfs0etyfx3j58raddwfkv6vvxw80f40jzky2dexqyyrsemr2hyggckgg9d05skf4fkhl6262nln85qkq6lau4y`
+
+Deployment transactions: token `501eb8341433cde76822aaa33fb0e033db046ad62a0046188e7f5587c9b1ad80`, settings `b73ed448f487308c33c416e333face71dd89dc131b3af9b7f559b42ad00ba81e`, wallet mint `f7039e7ef52197e3dac59547e6d40489fb3fce4f46623965a2fe9ce528b83438`, first deposit `bc0d1555b671bc28df45c734034cd541c14b407b6042e70b119bacbc178c4402`, and three reference-script batches `a4c34b678017569442416060c12cee9fc61966cf19505e03f17bd93bd4d9264b`, `b64150c02b1e1e3cd31ac598b6db22b52e8929d990bef9c19f8c5bdb85fa8af7`, `6d1ccdf60f39c93d4ec479c3f19950a7d2e00f9b412610a705722fc2cd77becb`.
+
 ## Live on preprod
 
 The desk is deployed on the Cardano preprod network (`deployments/preprod.json` has every address, script hash and transaction). It holds a mock USDCx, not the real stablecoin, because we have not found its preprod policy id.
