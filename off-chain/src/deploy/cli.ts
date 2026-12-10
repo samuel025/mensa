@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
@@ -5,7 +6,11 @@ import { BlockfrostProvider, KoiosProvider, MeshTxBuilder, MeshWallet, TxBuilder
 
 type Provider = BlockfrostProvider | KoiosProvider;
 
-import { runDeploy, type Account, type DeployState } from "./deploy.js";
+import { INITIAL_DESK_STATE, type DeskState } from "../desk.js";
+import { buildPaymentParts } from "../payment.js";
+import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
+import { runDeploy, waitForTx, type Account, type DeployState } from "./deploy.js";
+import { loadDeployment, type DeploymentRecord } from "./record.js";
 import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
 
 // Preprod deployment tool.
@@ -159,7 +164,73 @@ async function deploy() {
   console.log("VITE_FEE_BPS=50");
 }
 
+// Pays a supplier from the deployed desk, built from the record alone and signed
+// by approvers 1 and 2. `accept` is a valid payment; `nofee` and `stranger` are
+// ones the desk must refuse. A refusal happens when the transaction's scripts
+// are evaluated, before anything is submitted, so it has no transaction hash.
+const PAYMENTS = "../deployments/preprod-payments.json";
+const PAY_STATE = "deploy/pay-state.preprod.json";
+type Kind = "accept" | "nofee" | "stranger";
+
+async function pay(kind: Kind, amountUnits: number) {
+  const p = provider();
+  const acc = await accounts(p);
+  const record = JSON.parse(readFileSync(RECORD, "utf8")) as DeploymentRecord;
+  const loaded = loadDeployment(record);
+  const state: DeskState = existsSync(PAY_STATE) ? (JSON.parse(readFileSync(PAY_STATE, "utf8")) as DeskState) : INITIAL_DESK_STATE;
+  const supplier = kind === "stranger" ? acc.refHolder.address : record.roles.suppliers[0].address;
+  const invoiceId = `INV-PREPROD-${kind.toUpperCase()}-${Date.now().toString(36)}`;
+  const validFrom = Date.now() - 5 * 60_000; // margin for clock skew and a lagging indexer
+  const built = buildPaymentParts({
+    desk: loaded.desk,
+    refs: loaded.refs,
+    walletUtxo: await currentWalletUtxo(p, record),
+    settingsUtxo: await settingsUtxoOf(p, record),
+    currentState: state,
+    supplierAddress: supplier,
+    amount: amountUnits * 1_000_000,
+    feeBps: kind === "nofee" ? 0 : record.desk.config.feeBps,
+    invoiceHash: createHash("sha256").update(invoiceId).digest("hex"), // stands in for the invoice file
+    invoiceId,
+    signers: [acc.approver1.keyHash, acc.approver2.keyHash],
+    validFrom,
+    windowMs: 20 * 60_000,
+  });
+  const payer = acc.approver1;
+  let tx: string;
+  try {
+    ({ tx } = await new TxBuilder({ network: "preprod", provider: p }).build(built.parts, {
+      payer: { changeAddress: payer.address, utxos: await payer.wallet.getUtxos() },
+    }));
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!msg.includes("script evaluation failed")) throw e; // an outage is not a refusal
+    const names = Object.entries(record.desk.hashes).filter(([, h]) => msg.includes(h)).map(([n]) => n);
+    console.log(`REFUSED (${kind}) before submission. Rule named in the error: ${names.join(", ") || "none matched"}`);
+    console.log(msg.split("\n")[0].slice(0, 300));
+    return;
+  }
+  if (kind !== "accept") throw new Error(`the ${kind} payment was NOT refused; this is a bug`);
+  let signed = tx;
+  for (const a of [acc.approver1, acc.approver2]) signed = await a.wallet.signTx(signed, true);
+  const hash = await payer.wallet.submitTx(signed);
+  console.log(`submitted ${hash}; waiting for it to land`);
+  await waitForTx(p, hash);
+  mkdirSync("deploy", { recursive: true });
+  writeFileSync(PAY_STATE, JSON.stringify(built.nextState));
+  const log = existsSync(PAYMENTS) ? (JSON.parse(readFileSync(PAYMENTS, "utf8")) as unknown[]) : [];
+  log.push({ at: new Date().toISOString(), invoiceId, supplier, amount: amountUnits, fee: built.fee / 1e6, txHash: hash });
+  writeFileSync(PAYMENTS, JSON.stringify(log, null, 2) + "\n");
+  console.log(`paid ${amountUnits} USDCx to ${supplier} plus ${built.fee / 1e6} fee to the treasury\ntx ${hash}`);
+}
+
 const cmd = process.argv[2];
+if (cmd === "pay") {
+  pay((process.argv[3] ?? "accept") as Kind, Number(process.argv[4] ?? 100)).catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
+} else {
 const run = { wallets, status, distribute, deploy }[cmd as "wallets"];
 if (!run) {
   console.log("usage: tsx src/deploy/cli.ts wallets | status | distribute | deploy");
@@ -169,3 +240,4 @@ run().catch((e: unknown) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });
+}

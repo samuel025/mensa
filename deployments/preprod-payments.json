@@ -1,0 +1,10 @@
+[
+  {
+    "at": "2026-12-10T21:22:11.260Z",
+    "invoiceId": "INV-PREPROD-ACCEPT-mxi2bjpn",
+    "supplier": "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds",
+    "amount": 100,
+    "fee": 0.5,
+    "txHash": "edbd32f081fc5bf28fff2cdf2b8f479dcab398f7550888c54d6187ddffc38f84"
+  }
+]

@@ -93,6 +93,18 @@ npm run preprod:deploy     # token, Settings, six reference scripts, wallet, dep
 
 `preprod:deploy` resumes after a failure instead of repeating steps, and writes `deployments/preprod.json`: addresses, script hashes, reference outputs and transaction hashes, with no secrets. Without `PAYMENT_ASSET=policyId.assetNameHex` it mints a mock USDCx (a native-script policy only the admin key can use); the record says `mock: true`. The same deploy code is rehearsed against a local devnet in `src/deploy/deploy.integration.test.ts`, which also reloads the desk from the record and pays a supplier using nothing else.
 
+## Live on preprod
+
+The desk is deployed on the Cardano preprod network (`deployments/preprod.json` has every address, script hash and transaction). It holds a mock USDCx, not the real stablecoin, because we have not found its preprod policy id.
+
+| What happened | Result | Transaction |
+|---|---|---|
+| Pay a listed supplier 100 USDCx, 2 of 3 approvers sign | **Accepted.** Supplier received 100, treasury 0.5 (0.5%), wallet kept 899.5, receipt in metadata label 7770 | `edbd32f081fc5bf28fff2cdf2b8f479dcab398f7550888c54d6187ddffc38f84` |
+| Same payment with no treasury fee | **Refused** by the `treasury_fee` script | none (see below) |
+| Pay an address that is not on the supplier list | **Refused** by the `recipients` script | none (see below) |
+
+A refused payment is rejected when the transaction's scripts are evaluated, before it is submitted, so it has no transaction hash. The refusal is the script failing, and the error names the script's hash. Run them yourself with `npm run preprod:pay accept|nofee|stranger` in `off-chain/` (it needs the git-ignored deploy keys, so it only works on the deployer's machine). The first payment's receipt carries a placeholder in the hash field, the invoice ID padded, not a SHA-256; later payments hash the invoice ID.
+
 ## Status
 
 - Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.

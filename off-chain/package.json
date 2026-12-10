@@ -34,7 +34,8 @@
     "preprod:status": "tsx src/deploy/cli.ts status",
     "prepreprod:deploy": "npm run bundle-blueprint",
     "preprod:deploy": "tsx src/deploy/cli.ts deploy",
-    "preprod:distribute": "tsx src/deploy/cli.ts distribute"
+    "preprod:distribute": "tsx src/deploy/cli.ts distribute",
+    "preprod:pay": "tsx src/deploy/cli.ts pay"
   },
   "dependencies": {
     "@contracts-library/meshjs": "^0.2.0",
