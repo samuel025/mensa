@@ -7,7 +7,7 @@ import { Dots, ErrorNotice, Loading, Notice, StatusBadge } from "../components/b
 import { Arrow, Reveal } from "../components/ui";
 import { api, type DeskRecord, type InvoiceView } from "../lib/api";
 import { short, units } from "../lib/format";
-import { go } from "../lib/router";
+import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
 
@@ -58,9 +58,14 @@ export function DeskPage({ wallet }: { wallet: Wallet | null }) {
             </div>
             <h1>{desk.name}</h1>
           </div>
-          <button className="btn btn-aqua" onClick={() => go(`/desk/new?desk=${desk.id}`)}>
-            New invoice <Arrow />
-          </button>
+          <div style={{ display: "flex", gap: 10 }}>
+            <Link to="/desk/suppliers" className="btn btn-cloud">
+              Suppliers
+            </Link>
+            <button className="btn btn-aqua" onClick={() => go(`/desk/new?desk=${desk.id}`)}>
+              New invoice <Arrow />
+            </button>
+          </div>
         </div>
       </Reveal>
 

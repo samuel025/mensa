@@ -24,7 +24,7 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | `treasury_fee`: requires the treasury output on every payment, with 13 unit tests | New |
 | Payment building from the deployment record, in the browser and the CLI (`off-chain/src/deploy/`) | New |
 | Desk composition: six scripts, reference-script deployment, payment builder with fee output and receipt metadata | New (`off-chain/src/desk*.ts`, `payment.ts`) |
-| Supplier-list change: admin swaps the allow-list script, with a before/after diff and the cap state preserved | New (`supplierChange.ts`; no screen yet) |
+| Supplier-list change: admin swaps the allow-list script, with a before/after diff and the cap state preserved | New (`supplierChange.ts`, `deploy/suppliers.ts`, the Suppliers page) |
 | Signature backend: invoices, witness merging, audit log | New (`off-chain/src/server/`) |
 | Transaction decoder and invoice checks | New (`decodeTx.ts`, `rules.ts`) |
 | Audit lookup by invoice hash, with look-alike detection | New (`audit.ts`) |
@@ -163,7 +163,8 @@ A refused payment is rejected when the transaction's scripts are evaluated, befo
 - Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
 - Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Start it all with `just -f frontend/Justfile preprod`.
 - Verified with a real wallet: connecting a browser wallet, building the payment, signing as two different approvers, submitting, and finding it again on the audit page. The first payment above and the 50 USDCx one were made from a command-line tool; the 25 USDCx one went through the app.
-- Not done: the screen for changing the supplier list (the transaction logic is built and tested on the devnet) and the emergency close flow.
+- Done, with a limit on what was verified: the Suppliers screen (`#/desk/suppliers`, reached from the desk page). It reads the list in force and checks it against the rule script the wallet lists on chain, shows a before/after diff, and applies a change as two admin transactions (swap the rule, publish the new script) from the admin's wallet. The whole sequence is tested end to end on the devnet, including a payment to the new supplier built from nothing but the resolved record. In a browser it was driven against preprod up to the wallet's signature prompt with a stand-in wallet; **signing and submitting the two admin transactions with a real wallet has not been done yet.**
+- Not done: the emergency close flow.
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
 ## Limits

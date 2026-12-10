@@ -6,6 +6,7 @@ import { useWallet } from "./lib/wallet";
 import { AuditPage } from "./pages/Audit";
 import { DeskPage } from "./pages/Desk";
 import { InvoicePage } from "./pages/Invoice";
+import { SuppliersPage } from "./pages/Suppliers";
 import { Landing } from "./pages/Landing";
 import { NewInvoicePage } from "./pages/NewInvoice";
 
@@ -18,6 +19,7 @@ export function App() {
   const inv = /^\/desk\/invoice\/([\w-]+)$/.exec(path);
   if (path === "/") page = <Landing />;
   else if (path === "/desk") page = <DeskPage wallet={wallet.wallet} />;
+  else if (path === "/desk/suppliers") page = <SuppliersPage wallet={wallet.wallet} />;
   else if (path === "/desk/new") page = <NewInvoicePage query={query} />;
   else if (inv) page = <InvoicePage id={inv[1]} wallet={wallet.wallet} />;
   else if (path === "/audit") page = <AuditPage query={query} />;

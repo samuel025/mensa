@@ -39,6 +39,13 @@ export type Invoice = {
   createdAt: string;
 };
 
+export type SupplierVersionRow = {
+  recipientsHash: string;
+  suppliers: string[];
+  ref: { txHash: string; outputIndex: number };
+  createdAt: string;
+};
+
 export type Approval = {
   invoiceId: string;
   keyHash: string;
@@ -78,6 +85,15 @@ CREATE TABLE IF NOT EXISTS approvals (
   created_at TEXT NOT NULL,
   PRIMARY KEY (invoice_id, key_hash)
 );
+CREATE TABLE IF NOT EXISTS supplier_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recipients_hash TEXT NOT NULL,
+  suppliers TEXT NOT NULL,
+  ref_tx_hash TEXT NOT NULL,
+  ref_output_index INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (recipients_hash, ref_tx_hash, ref_output_index)
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -112,6 +128,29 @@ export class Store {
     return this.db
       .prepare("SELECT at, event, detail FROM audit_log WHERE invoice_id = ? ORDER BY id")
       .all(invoiceId) as { at: string; event: string; detail: string }[];
+  }
+
+  // ------------------------------------------------- supplier versions
+  // Every supplier-list change the admin has made, kept so a screen can show the
+  // list and a payment can find the reference output. The chain is the authority:
+  // readers check each version against the wallet's script hashes before using it.
+
+  insertSupplierVersion(v: SupplierVersionRow): void {
+    this.db
+      .prepare("INSERT OR IGNORE INTO supplier_versions (recipients_hash, suppliers, ref_tx_hash, ref_output_index, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(v.recipientsHash, JSON.stringify(v.suppliers), v.ref.txHash, v.ref.outputIndex, v.createdAt);
+  }
+
+  /** Newest first. */
+  listSupplierVersions(limit = 50): SupplierVersionRow[] {
+    return (
+      this.db.prepare("SELECT * FROM supplier_versions ORDER BY id DESC LIMIT ?").all(limit) as Row[]
+    ).map((r) => ({
+      recipientsHash: r.recipients_hash as string,
+      suppliers: JSON.parse(r.suppliers as string) as string[],
+      ref: { txHash: r.ref_tx_hash as string, outputIndex: Number(r.ref_output_index) },
+      createdAt: r.created_at as string,
+    }));
   }
 
   // ------------------------------------------------------------- desks

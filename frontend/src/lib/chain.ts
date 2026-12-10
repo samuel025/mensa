@@ -10,13 +10,17 @@ export async function buildFromRecord(input: {
   payerAddress: string;
   windowMs: number;
 }) {
-  const { deployment } = await import("./deployment");
-  if (!deployment) throw new Error("There is no deployment record in this build.");
+  const { loadLiveDesk } = await import("./liveDesk");
+  const live = await loadLiveDesk();
+  if (!live) throw new Error("There is no deployment record in this build.");
+  if (!live.verified) {
+    throw new Error("The desk's supplier rule on chain does not match any known supplier list. If the list was just changed, finish that change on the Suppliers page first.");
+  }
   const [{ buildPayment }, provider] = await Promise.all([import("@mensa/deploy/build"), builderProvider()]);
   const utxos = await provider.fetchAddressUTxOs(input.payerAddress);
   if (utxos.length === 0) throw new Error("Your connected wallet has no funds on preprod to pay the network fee, or the chain provider could not be reached.");
   return buildPayment({
-    record: deployment,
+    record: live.record,
     provider: provider as never,
     supplierAddress: input.supplierAddress,
     amount: input.amount,

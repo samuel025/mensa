@@ -25,6 +25,8 @@ export type InvoiceView = {
   log: { at: string; event: string; detail: string }[];
 };
 
+export type SupplierVersionView = { suppliers: string[]; recipientsHash: string; ref: { txHash: string; outputIndex: number }; createdAt: string };
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -51,6 +53,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
+  supplierVersions: () => call<SupplierVersionView[]>("GET", "/api/suppliers"),
+  addSupplierVersion: (b: { suppliers: string[]; recipientsHash: string; ref: { txHash: string; outputIndex: number } }) =>
+    call<SupplierVersionView>("POST", "/api/suppliers", b),
   desks: () => call<DeskRecord[]>("GET", "/api/desks"),
   createDesk: (b: { name: string; approvers: string[]; threshold: number }) => call<DeskRecord>("POST", "/api/desks", b),
   invoices: (deskId?: string) => call<InvoiceView[]>("GET", `/api/invoices${deskId ? `?deskId=${deskId}` : ""}`),

@@ -119,6 +119,37 @@ export function createApp(deps: AppDeps) {
       if (method === "GET" && seg.length === 3) return ok(deskOrFail(seg[2]));
     }
 
+    // ----------------------------------------------- supplier versions
+    if (seg[1] === "suppliers" && seg.length === 2) {
+      if (method === "GET") return ok(store.listSupplierVersions());
+      if (method === "POST") {
+        const list = body.suppliers;
+        if (
+          !Array.isArray(list) ||
+          list.length === 0 ||
+          list.length > 200 ||
+          !list.every((a) => typeof a === "string" && a.startsWith("addr") && a.length <= 120)
+        ) {
+          throw new HttpError(400, "suppliers must be a list of 1 to 200 bech32 addresses");
+        }
+        const hash = str(body, "recipientsHash", 56).toLowerCase();
+        if (!KEY_HASH.test(hash)) throw new HttpError(400, "recipientsHash must be a 56-character script hash");
+        const ref = body.ref as { txHash?: unknown; outputIndex?: unknown } | undefined;
+        if (!ref || typeof ref.txHash !== "string" || !HEX64.test(ref.txHash) || !Number.isInteger(ref.outputIndex) || (ref.outputIndex as number) < 0) {
+          throw new HttpError(400, "ref must be { txHash: 64 hex characters, outputIndex: a non-negative integer }");
+        }
+        const row = {
+          recipientsHash: hash,
+          suppliers: [...new Set(list as string[])],
+          ref: { txHash: ref.txHash, outputIndex: ref.outputIndex as number },
+          createdAt: new Date(now()).toISOString(),
+        };
+        store.insertSupplierVersion(row);
+        store.log(null, "supplier_version", hash);
+        return ok(row, 201);
+      }
+    }
+
     // ----------------------------------------------------- invoices
     if (seg[1] === "invoices") {
       if (method === "POST" && seg.length === 2) {

@@ -27,6 +27,15 @@ export function readDeskState(desk: Desk, walletUtxo: UTxO): DeskState {
   return { token: stateOf(desk.hashes.tokenCap), ada: stateOf(desk.hashes.adaCap) };
 }
 
+/** The script hashes the wallet datum currently lists, one per rule. */
+export function datumScriptHashes(walletUtxo: UTxO): string[] {
+  const raw = walletUtxo.output.plutusData;
+  if (!raw) throw new Error("the wallet UTxO carries no inline datum");
+  const spenders = (deserializeDatum(raw) as Plutus).fields?.[0]?.map;
+  if (!spenders) throw new Error("the wallet datum has an unexpected shape");
+  return spenders.map((e) => e.k.bytes ?? "");
+}
+
 export type BuildPaymentInput = {
   record: DeploymentRecord;
   provider: Reader & ConstructorParameters<typeof TxBuilder>[0]["provider"];
@@ -79,6 +88,11 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
   if (record.network !== "preprod") throw new Error("in-app building supports the preprod deployment only");
   const loaded = loadDeployment(record);
   const walletUtxo = await currentWalletUtxo(provider, record);
+  const onChain = new Set(datumScriptHashes(walletUtxo));
+  const stale = Object.entries(record.desk.hashes).filter(([, h]) => !onChain.has(h)).map(([k]) => k);
+  if (stale.length > 0) {
+    throw new Error(`The deployment record is out of date: the wallet on chain no longer lists its ${stale.join(", ")} rule. If the supplier list was changed, apply that change first.`);
+  }
   const validFrom = (input.now ?? Date.now()) - VALID_FROM_SLACK_MS;
   const fit = windowWithinPeriods(validFrom, input.windowMs + VALID_FROM_SLACK_MS, [
     record.desk.config.tokenCap.interval,

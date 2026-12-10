@@ -166,3 +166,33 @@ describe("signature backend", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("supplier versions", () => {
+  it("stores a version, lists newest first, and rejects malformed input", async () => {
+    const app = createApp({ store: new Store(), signatures: fake });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const post = (b: unknown) => fetch(`${base}/api/suppliers`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    const v = (h: string, ix = 0) => ({ suppliers: ["addr_test1aaa", "addr_test1aaa", "addr_test1bbb"], recipientsHash: h, ref: { txHash: "ab".repeat(32), outputIndex: ix } });
+    try {
+      expect((await post(v("11".repeat(28)))).status).toBe(201);
+      expect((await post(v("22".repeat(28), 1))).status).toBe(201);
+      await post(v("22".repeat(28), 1)); // the same version again changes nothing
+      const list = (await (await fetch(`${base}/api/suppliers`)).json()) as { recipientsHash: string; suppliers: string[] }[];
+      expect(list.map((x) => x.recipientsHash)).toEqual(["22".repeat(28), "11".repeat(28)]);
+      expect(list[0].suppliers).toEqual(["addr_test1aaa", "addr_test1bbb"]); // de-duplicated
+      for (const bad of [
+        { ...v("11".repeat(28)), suppliers: [] },
+        { ...v("11".repeat(28)), suppliers: ["not-an-address"] },
+        { ...v("zz"), },
+        { ...v("11".repeat(28)), ref: { txHash: "nope", outputIndex: 0 } },
+        { ...v("11".repeat(28)), ref: { txHash: "ab".repeat(32), outputIndex: -1 } },
+      ]) {
+        expect((await post(bad)).status).toBe(400);
+      }
+    } finally {
+      server.close();
+    }
+  });
+});
