@@ -10,8 +10,9 @@ import { nextAssetPeriodState } from "./assetPeriodLimit.js";
 import { type Desk, deskDatum, type DeskState } from "./desk.js";
 import { type DeskRefs, deskSpendParts } from "./deskParts.js";
 
-/** Metadata label that carries the invoice receipt on every payment. */
-export const RECEIPT_LABEL = 7770;
+import { RECEIPT_LABEL } from "./receipt.js";
+
+export { RECEIPT_LABEL };
 
 /** ADA that travels with each token output so it meets the min-UTxO rule. */
 export const OUTPUT_ADA = 2_000_000n;

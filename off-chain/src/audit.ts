@@ -1,4 +1,4 @@
-import { RECEIPT_LABEL } from "./payment.js";
+import { RECEIPT_LABEL } from "./receipt.js";
 
 // Audit: given an invoice file, find the on-chain payment that carries its
 // SHA-256 as a receipt. Browser-safe (fetch and WebCrypto only).

@@ -1,0 +1,79 @@
+import { useCallback, useEffect, useState } from "react";
+
+// CIP-30 wallet access. The page talks to the wallet's standard API directly;
+// the chain-library bits (address -> key hash) load only when needed.
+
+type Cip30 = {
+  getUsedAddresses(): Promise<string[]>;
+  getChangeAddress(): Promise<string>;
+  signTx(tx: string, partial?: boolean): Promise<string>;
+  submitTx(tx: string): Promise<string>;
+  getNetworkId(): Promise<number>;
+};
+
+type Injected = { name: string; icon?: string; enable(): Promise<Cip30> };
+
+export type Wallet = {
+  id: string;
+  name: string;
+  icon?: string;
+  api: Cip30;
+  address: string;
+  keyHash: string;
+  networkId: number;
+};
+
+export function installedWallets(): { id: string; name: string; icon?: string }[] {
+  const c = (window as unknown as { cardano?: Record<string, Injected> }).cardano ?? {};
+  return Object.entries(c)
+    .filter(([, w]) => w && typeof w.enable === "function" && w.name)
+    .map(([id, w]) => ({ id, name: w.name, icon: w.icon }));
+}
+
+const KEY = "mensa.wallet";
+
+async function connect(id: string): Promise<Wallet> {
+  const injected = (window as unknown as { cardano?: Record<string, Injected> }).cardano?.[id];
+  if (!injected) throw new Error("That wallet is not available in this browser.");
+  const api = await injected.enable();
+  const used = await api.getUsedAddresses();
+  const hex = used[0] ?? (await api.getChangeAddress());
+  const { Address, resolvePaymentKeyHash } = await import("@meshsdk/core-cst");
+  const parsed = Address.fromString(hex);
+  if (!parsed) throw new Error("The wallet returned an address this app cannot read.");
+  const address = parsed.toBech32();
+  const keyHash = resolvePaymentKeyHash(address);
+  return { id, name: injected.name, icon: injected.icon, api, address, keyHash, networkId: await api.getNetworkId() };
+}
+
+export function useWallet() {
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const connectTo = useCallback(async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const w = await connect(id);
+      setWallet(w);
+      localStorage.setItem(KEY, id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not connect the wallet.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const last = localStorage.getItem(KEY);
+    if (last && installedWallets().some((w) => w.id === last)) void connectTo(last);
+  }, [connectTo]);
+
+  const disconnect = useCallback(() => {
+    localStorage.removeItem(KEY);
+    setWallet(null);
+  }, []);
+
+  return { wallet, busy, error, connectTo, disconnect };
+}

@@ -1,0 +1,40 @@
+import { AnimatePresence, motion } from "motion/react";
+
+import { Announcement, Footer, Nav } from "./components/Chrome";
+import { useRoute } from "./lib/router";
+import { useWallet } from "./lib/wallet";
+import { AuditPage } from "./pages/Audit";
+import { DeskPage } from "./pages/Desk";
+import { InvoicePage } from "./pages/Invoice";
+import { Landing } from "./pages/Landing";
+import { NewInvoicePage } from "./pages/NewInvoice";
+
+export function App() {
+  const route = useRoute();
+  const wallet = useWallet();
+  const { path, query } = route;
+
+  let page: React.ReactNode;
+  const inv = /^\/desk\/invoice\/([\w-]+)$/.exec(path);
+  if (path === "/") page = <Landing />;
+  else if (path === "/desk") page = <DeskPage wallet={wallet.wallet} />;
+  else if (path === "/desk/new") page = <NewInvoicePage query={query} />;
+  else if (inv) page = <InvoicePage id={inv[1]} wallet={wallet.wallet} />;
+  else if (path === "/audit") page = <AuditPage query={query} />;
+  else page = <Landing />;
+
+  return (
+    <>
+      {path === "/" && <Announcement />}
+      <Nav path={path} wallet={wallet} />
+      <main>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={path.split("/").slice(0, 3).join("/")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+            {page}
+          </motion.div>
+        </AnimatePresence>
+      </main>
+      <Footer />
+    </>
+  );
+}
