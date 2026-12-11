@@ -1995,3 +1995,40 @@ details.more > div {
 .app-footer a:hover {
   color: var(--ink);
 }
+
+.seg {
+  display: inline-flex;
+  background: var(--cloud);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 2px;
+}
+.seg a {
+  padding: 8px 16px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--charcoal);
+  text-decoration: none;
+}
+.seg a[aria-current="page"] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.verdict-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  font-weight: 700;
+  background: #e3f6e3;
+  color: #1a6b2a;
+  flex: none;
+}
+.verdict-mark[data-ok="false"] {
+  background: #fde4e4;
+  color: #b3262b;
+}

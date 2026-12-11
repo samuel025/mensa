@@ -89,7 +89,16 @@ export const limitsOfConfig = (c: Desk["config"]): Limits => ({
   maxFee: c.maxFee,
 });
 
-export type RulesChange = { suppliers?: string[]; limits?: Partial<Limits> };
+export type RulesChange = {
+  suppliers?: string[];
+  limits?: Partial<Limits>;
+  /**
+   * The cap script the new one replaces. Normally worked out: replacing the cap
+   * names the live cap script, so its spending count carries over. Given
+   * explicitly only when rebuilding a desk from a recorded version.
+   */
+  tokenPrevious?: string | null;
+};
 
 /** The same desk with the supplier list and/or limits changed; nothing else moves. */
 export function withChanges(desk: Desk, change: RulesChange): Desk {
@@ -98,9 +107,16 @@ export function withChanges(desk: Desk, change: RulesChange): Desk {
   for (const [name, v] of Object.entries(l)) {
     if (!Number.isSafeInteger(v) || v <= 0) throw new Error(`${name} must be a positive whole number`);
   }
+  const tokenChanged = l.tokenMax !== base.config.tokenCap.maxSpend;
+  const previous =
+    change.tokenPrevious !== undefined
+      ? (change.tokenPrevious ?? undefined)
+      : tokenChanged
+        ? desk.hashes.tokenCap // replacing the cap: it must start from the live cap's count
+        : base.config.tokenCap.previous;
   return buildDesk({
     ...base.config,
-    tokenCap: { ...base.config.tokenCap, maxSpend: l.tokenMax },
+    tokenCap: { ...base.config.tokenCap, maxSpend: l.tokenMax, previous },
     adaCap: { ...base.config.adaCap, maxSpend: l.adaMax },
     maxFee: l.maxFee,
   });
@@ -123,10 +139,12 @@ export function rulesChangeParts(req: RulesChangeRequest): PartEntry[] {
   for (const k of ["assets", "treasuryFee"] as const) {
     if (changed.includes(k)) throw new Error(`the ${k} rule may not be changed here`);
   }
-  // A cap script can only be registered with a fresh counter (the chain checks it),
-  // so replacing one starts that period's spending count again from zero.
+  // The new token cap names the one it replaces, so it is added with that script's
+  // exact count and nothing is given back. The ADA cap is a library script that can
+  // only be added with a fresh counter, so replacing it starts its count from zero.
   const state: DeskState = {
-    token: changed.includes("tokenCap") ? INITIAL_DESK_STATE.token : req.currentState.token,
+    token:
+      changed.includes("tokenCap") && !req.newDesk.config.tokenCap.previous ? INITIAL_DESK_STATE.token : req.currentState.token,
     ada: changed.includes("adaCap") ? INITIAL_DESK_STATE.ada : req.currentState.ada,
   };
   return [

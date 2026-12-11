@@ -10,6 +10,7 @@ import { InvoicePage } from "./pages/Invoice";
 import { SettingsPage } from "./pages/Settings";
 import { SuppliersPage } from "./pages/Suppliers";
 import { TeamPage } from "./pages/Team";
+import { VerifyPage } from "./pages/Verify";
 import { Landing } from "./pages/Landing";
 import { NewInvoicePage } from "./pages/NewInvoice";
 
@@ -27,6 +28,7 @@ export function App() {
   else if (path === "/desk/team") page = <TeamPage wallet={wallet.wallet} />;
   else if (path === "/desk/new") page = <NewInvoicePage query={query} />;
   else if (inv) page = <InvoicePage id={inv[1]} wallet={wallet.wallet} />;
+  else if (path === "/verify") page = <VerifyPage query={query} />;
   else if (path === "/audit") page = <AuditPage query={query} />;
   else page = <Landing />;
 

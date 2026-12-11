@@ -61,7 +61,6 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   const record = live.record;
   const cfg = record.desk.config;
   const [daily, setDaily] = useState(units(cfg.tokenCap.maxSpend));
-  const [adaDay, setAdaDay] = useState(ada(cfg.adaCap.maxSpend));
   const [feeCeil, setFeeCeil] = useState(ada(cfg.maxFee));
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -70,11 +69,11 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
 
   const entered = useMemo(() => {
     const tokenMax = parseUnits(daily.replace(/,/g, ""));
-    const adaMax = parseAda(adaDay.replace(/,/g, ""));
+    const adaMax: number | null = cfg.adaCap.maxSpend; // fixed: the wallet's ADA count cannot be carried over
     const maxFee = parseAda(feeCeil.replace(/,/g, ""));
     if (tokenMax === null || adaMax === null || maxFee === null) return null;
     return { tokenMax: Number(tokenMax), adaMax, maxFee };
-  }, [daily, adaDay, feeCeil]);
+  }, [daily, feeCeil, cfg.adaCap.maxSpend]);
 
   const differs = Boolean(entered && (entered.tokenMax !== cfg.tokenCap.maxSpend || entered.adaMax !== cfg.adaCap.maxSpend || entered.maxFee !== cfg.maxFee));
   const [preview, setPreview] = useState<{ changed: string[]; resumable: boolean } | null>(null);
@@ -215,7 +214,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
           <div className="card" style={{ display: "grid", gap: 18 }}>
             <div>
               <h2 className="section-title">Change the limits</h2>
-              <p className="subtle">Only the administrator can do this. Changing a limit starts the spending count for the current day again from zero.</p>
+              <p className="subtle">Only the administrator can do this. What has already been spent today still counts against the new daily limit, so lowering it takes effect straight away and raising it does not hand back anything.</p>
             </div>
             <div className="row2">
               <div className="field">
@@ -226,20 +225,14 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                 </div>
               </div>
               <div className="field">
-                <label htmlFor="adaday">Network funds limit</label>
+                <label htmlFor="feeceil">Network fee ceiling</label>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <input id="adaday" className="input" inputMode="decimal" value={adaDay} onChange={(e) => setAdaDay(e.target.value)} />
-                  <span className="subtle">ADA a day</span>
+                  <input id="feeceil" className="input" inputMode="decimal" value={feeCeil} onChange={(e) => setFeeCeil(e.target.value)} />
+                  <span className="subtle">ADA per payment</span>
                 </div>
               </div>
             </div>
-            <div className="field">
-              <label htmlFor="feeceil">Network fee ceiling</label>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <input id="feeceil" className="input" inputMode="decimal" value={feeCeil} onChange={(e) => setFeeCeil(e.target.value)} style={{ maxWidth: 200 }} />
-                <span className="subtle">ADA per payment</span>
-              </div>
-            </div>
+            <p className="help">The ADA limit on the wallet is fixed at {ada(cfg.adaCap.maxSpend)} ADA a day: that rule comes from the shared library and cannot keep its count when replaced.</p>
 
             {preview?.resumable && (
               <Notice kind="info" title="A change was left half done">
@@ -274,7 +267,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                 <button
                   className="btn btn-cloud"
                   disabled={busy}
-                  onClick={() => (setDaily(units(cfg.tokenCap.maxSpend)), setAdaDay(ada(cfg.adaCap.maxSpend)), setFeeCeil(ada(cfg.maxFee)))}
+                  onClick={() => (setDaily(units(cfg.tokenCap.maxSpend)), setFeeCeil(ada(cfg.maxFee)))}
                 >
                   Discard
                 </button>

@@ -151,6 +151,10 @@ export function createApp(deps: AppDeps) {
         if (!Object.values(limits).every((v) => Number.isSafeInteger(v) && (v as number) > 0)) {
           throw new HttpError(400, "limits must be positive whole numbers: tokenMax, adaMax, maxFee");
         }
+        const prev = body.tokenPrevious;
+        if (prev !== undefined && (typeof prev !== "string" || !KEY_HASH.test(prev.toLowerCase()))) {
+          throw new HttpError(400, "tokenPrevious must be a 56-character script hash");
+        }
         const RULES = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"];
         const hashesIn = (body.hashes ?? {}) as Record<string, unknown>;
         const refsIn = (body.refs ?? {}) as Record<string, { txHash?: unknown; outputIndex?: unknown } | undefined>;
@@ -169,6 +173,7 @@ export function createApp(deps: AppDeps) {
         const row = {
           suppliers: [...new Set(list as string[])],
           limits: limits as { tokenMax: number; adaMax: number; maxFee: number },
+          ...(prev ? { tokenPrevious: (prev as string).toLowerCase() } : {}),
           hashes,
           refs,
           createdAt: new Date(now()).toISOString(),

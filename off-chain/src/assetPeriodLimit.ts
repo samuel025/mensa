@@ -1,5 +1,6 @@
 import {
   applyParamsToScript,
+  mConStr0,
   mConStr1,
   type PlutusScript,
   resolveScriptHash,
@@ -29,6 +30,12 @@ export type AssetPeriodLimitParams = {
   interval: number;
   /** Token units that may leave the wallet per period. */
   maxSpend: number;
+  /**
+   * The cap script this one replaces. When set, the new script may only be added
+   * with exactly that script's current spending count, so a change of limit keeps
+   * what was already spent in the period. When absent it starts from nothing spent.
+   */
+  previous?: string;
 };
 
 export type AssetPeriodState = { period: number; accSpend: number };
@@ -71,6 +78,7 @@ export function assetSpendingPeriodLimitScript(
       params.assetName,
       params.interval,
       params.maxSpend,
+      params.previous ? mConStr0([params.previous]) : mConStr1([]), // Option<ScriptHash>
     ],
     "Mesh",
   ) as string;

@@ -24,11 +24,11 @@ Approvals, supplier list, asset list, per-period cap (token and ADA), the 0.5% t
 | 11 | **Duplicate payment.** The same invoice paid twice. | The backend refuses duplicate invoice numbers and file hashes per desk. Nothing on chain prevents a second payment (see OPEN_QUESTIONS 5). |
 | 13 | **The backend forwards chain reads.** `/api/chain/*` passes a fixed list of Koios read endpoints through, because Koios does not send CORS headers on real responses and a page cannot read it directly. A hostile or wrong backend could feed the builder false chain data. | It forwards nothing that writes, and the allow-list rejects `submittx` and path tricks (tested). A false view could only make a built transaction fail or be refused: the approver's screen decodes the final transaction itself, and the chain enforces the rules whatever the builder saw. |
 | 14 | **The supplier-version registry in the backend is not authority.** A hostile backend could list a wrong supplier list or reference output. | Every version is checked against the rule hash in the wallet datum before use, so a wrong entry is ignored and cannot redirect a payment; at worst it hides the real list, which makes building fail, not pay the wrong party. |
-| 15 | **One admin key can raise limits and reset the day's spending.** Replacing a cap script restarts that period's count from zero, and the admin can set any limit. | Same trust as the supplier list: it is an admin action, so it is as safe as the admin key, and the screens say to use a multi-signature admin. Approvers cannot change limits. The Mensa fee is not editable in the app, though the same key could still swap that script by hand. |
+| 15 | **One admin key can raise limits, and can reset the day's spending by removing the cap and adding it back.** A limit change through the app keeps the count (the new cap script names the one it replaces and can only start from its state), but the library lets the admin remove any script, so an admin who adds a cap with no predecessor starts the count from zero. | Same trust as the supplier list: it is an admin action, so it is as safe as the admin key, and the screens say to use a multi-signature admin. Approvers cannot change limits. The Mensa fee is not editable in the app, though the same key could still swap that script by hand. |
 
 ## Not audited
 
-None of the new Aiken code has had an independent review. The cap script has 38 unit tests and a devnet test, and one guard was mutation-checked, which is not a substitute for an audit.
+None of the new Aiken code has had an independent review. The cap script has 48 unit tests and a devnet test, and one guard was mutation-checked, which is not a substitute for an audit.
 
 ## Reporting
 

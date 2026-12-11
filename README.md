@@ -20,11 +20,11 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | `lovelace_spending_period_limit` logic | Adapted into `on-chain/lib/mensa/asset_spending_period_limit_logic.ak`, attributed in the file header |
 | `off-chain/test-support/devnet.ts`, `fixtures.ts` | Borrowed from the library's e2e tests, attributed in the headers |
 | Project layout, `giftcard` example, Justfiles | Output of `cardano-init`, left as generated (first commit) |
-| `asset_spending_period_limit`: a per-period cap on a native asset (USDCx), with 38 unit tests | New |
+| `asset_spending_period_limit`: a per-period cap on a native asset (USDCx), with 48 unit tests | New |
 | `treasury_fee`: requires the treasury output on every payment, with 13 unit tests | New |
 | Payment building from the deployment record, in the browser and the CLI (`off-chain/src/deploy/`) | New |
 | Desk composition: six scripts, reference-script deployment, payment builder with fee output and receipt metadata | New (`off-chain/src/desk*.ts`, `payment.ts`) |
-| Changing the supplier list and the limits: the admin swaps the changed rule scripts, with the other rules and their state untouched (replacing a cap script restarts that period's count) | New (`supplierChange.ts`, `deploy/versions.ts`, the Suppliers and Settings pages) |
+| Changing the supplier list and the limits: the admin swaps the changed rule scripts, with the other rules and their state untouched (a replacement USDCx cap script names the one it replaces and keeps what was already spent; the ADA cap is fixed) | New (`supplierChange.ts`, `deploy/versions.ts`, the Suppliers and Settings pages) |
 | Signature backend: invoices, witness merging, audit log | New (`off-chain/src/server/`) |
 | Transaction decoder and invoice checks | New (`decodeTx.ts`, `rules.ts`) |
 | Audit lookup by invoice hash, with look-alike detection | New (`audit.ts`) |
@@ -123,19 +123,19 @@ Everything below is on the Cardano **preprod** network, and is also in `deployme
 
 | Contract | Script address | Script hash / policy id |
 |---|---|---|
-| Smart Wallet (spend address) | `addr_test1wrqp7zj5xamq6yrkdyutadch5vm69dcf0d0gkyc4njvfptgszcr5n` | `c01f0a5437760d10766938beb717a337a2b7097b5e8b13159c9890ad` (wallet policy: mints the wallet NFT, name `WALLET`) |
-| Settings (approver set, 2 of 3) | `addr_test1wz4glnnq7acapdg8lp7sfal7xtsx9cy0c8m0ehv7lctfuss396klu` | `aa8fce60f771d0b507f87d04f7fe32e062e08fc1f6fcdd9efe169e42` (settings policy, token `SETTINGS`) |
+| Smart Wallet (spend address) | `addr_test1wrucyxr06e3adj3h3w7dmplfy5pv6rkfmvap5dneclqxyvqjqzeqw` | `f982186fd663d6ca378bbcdd87e92502cd0ec9db3a1a3679c7c06230` (wallet policy: mints the wallet NFT, name `WALLET`) |
+| Settings (approver set, 2 of 3) | `addr_test1wp8363k7tz5d4lsafk3n5ykxk2fn5sthynmk3xq5ldywn4q65haly` | `4f1d46de58a8dafe1d4da33a12c6b2933a417724f7689814fb48e9d4` (settings policy, token `SETTINGS`) |
 
 The six rule scripts are staking-credential (withdraw) validators, so they have a script hash and no spend address. Each is deployed as a reference script.
 
 | Rule script | What it enforces | Script hash |
 |---|---|---|
-| `recipients` | Supplier allow-list (library) | `b23005a05d7d3ed4ad8152581bc139df11b67d5af84914dc54f2cc7b` |
-| `assets` | Asset allow-list (library) | `4751ebad646389a55a18735ce013ada378a3916d95ab2d14b3f09ede` |
-| `tokenCap` | Per-period USDCx cap (**new**: `asset_spending_period_limit`) | `16aa8c59a07e4438bb3f7ea433f631d6b0b00fd4f105a796db63a6dd` |
-| `adaCap` | Per-period lovelace cap (library) | `6c1b15660a07cd3945ce881c7b47ed112e10fe477b2f1fe425860c6f` |
-| `feeCap` | Network-fee ceiling (library) | `022f8f321b8d3edd2774eba38a8a29530f7fd477d27ebd52a3ee9ec3` |
-| `treasuryFee` | 0.5% treasury fee (**new**: `treasury_fee`) | `f5276b6d055dcf542a03aba08496ed961a53908438a878c6026cdc93` |
+| `recipients` | Supplier allow-list (library) | `fc6cf34d790f58e8220690f0fe811e3566d09be9552352e59b80d7ac` |
+| `assets` | Asset allow-list (library) | `18649da6ba76d4d084bab6c96f20d20cf9e8ccfa1a52de9ff094adf0` |
+| `tokenCap` | Per-period USDCx cap (**new**: `asset_spending_period_limit`) | `9e171ed9ac956b17ed5c6073d8254bd2f17295bcaf2dfb475ab18bb6` |
+| `adaCap` | Per-period lovelace cap (library) | `a0ec17c3f604d55e70d30132da9d55cd1740339778f11c229d1facfd` |
+| `feeCap` | Network-fee ceiling (library) | `2572bd8fa68d55b306e258c83bbf3a5c09791ed6df91ae93df8a238b` |
+| `treasuryFee` | 0.5% treasury fee (**new**: `treasury_fee`) | `490ceedf76eba002d41e222de81818bc687b02674e298f75f44f25ef` |
 
 | Payment token (mock USDCx) | Policy id | Asset name (hex) |
 |---|---|---|
@@ -143,7 +143,7 @@ The six rule scripts are staking-credential (withdraw) validators, so they have 
 
 Treasury (fee) address: `addr_test1qq950g82v4t4mfs0etyfx3j58raddwfkv6vvxw80f40jzky2dexqyyrsemr2hyggckgg9d05skf4fkhl6262nln85qkq6lau4y`
 
-Deployment transactions: token `501eb8341433cde76822aaa33fb0e033db046ad62a0046188e7f5587c9b1ad80`, settings `b73ed448f487308c33c416e333face71dd89dc131b3af9b7f559b42ad00ba81e`, wallet mint `f7039e7ef52197e3dac59547e6d40489fb3fce4f46623965a2fe9ce528b83438`, first deposit `bc0d1555b671bc28df45c734034cd541c14b407b6042e70b119bacbc178c4402`, and three reference-script batches `a4c34b678017569442416060c12cee9fc61966cf19505e03f17bd93bd4d9264b`, `b64150c02b1e1e3cd31ac598b6db22b52e8929d990bef9c19f8c5bdb85fa8af7`, `6d1ccdf60f39c93d4ec479c3f19950a7d2e00f9b412610a705722fc2cd77becb`.
+Deployment transactions: token `bedcc7394426425e453957abc50876212e7cd5c498e384055f933eb3ccff3a8c`, settings `9cd2c97f20c5460c1677e17dce3f919f2f3ca02027ca1b950975ff3b15740d20`, wallet mint `90cfbb4ce09b50dd9f61b1a855bf87f32f9948a8e8e7756e703499fa66c3e520`, reference scripts `102de569b0052720a502977ab6ea41ef66c2f246eefe6d107ce623dffdc50784`, `23b343e64bc552605a23181f8410f1c316b7bb20c330e2ca3e00e94c337e796b`, `f88563fc55fe94acde9b15aec882bcbe870be65d10b034d36470e6b3237db1dd`, deposit `34e7d12f5c17bfdc7e302b0e774da3ad0e919505385c7b4ec4e3baf6cd9acb20`.
 
 ## Live on preprod
 
@@ -151,20 +151,23 @@ The desk is deployed on the Cardano preprod network (`deployments/preprod.json` 
 
 | What happened | Result | Transaction |
 |---|---|---|
-| Pay a listed supplier 100 USDCx, 2 of 3 approvers sign | **Accepted.** Supplier received 100, treasury 0.5 (0.5%), wallet kept 899.5, receipt in metadata label 7770 | `edbd32f081fc5bf28fff2cdf2b8f479dcab398f7550888c54d6187ddffc38f84` |
-| Pay a listed supplier 25 USDCx **from the web app**: built in the browser, signed by two approvers with a real browser wallet, submitted from the app. Supplier received 25, treasury 0.125 (0.5%), receipt `INV-001` | **Accepted** | `7cebc842eaa70d5e6a3f9437f152c891bc6243bcd74688af4453b2e68ae9e562` |
+| Pay a listed supplier 100 USDCx, 2 of 3 approvers sign | **Accepted.** Supplier received 100, treasury 0.5 (0.5%), receipt in metadata label 7770 | `941b04f23b93e456279d39b7849b8b70d65bf877d697c364d71256b9a178da7e` |
+| Pay a listed supplier 50 USDCx, 2 of 3 approvers sign | **Accepted.** Supplier received 50, treasury 0.25 | `da99656d41c98f306bdb92fbb02dbf8a3a12e9a5926291c549d5d0c9342cd8de` |
 | Same payment with no treasury fee | **Refused** by the `treasury_fee` script | none (see below) |
 | Pay an address that is not on the supplier list | **Refused** by the `recipients` script | none (see below) |
 
-A refused payment is rejected when the transaction's scripts are evaluated, before it is submitted, so it has no transaction hash. The refusal is the script failing, and the error names the script's hash. Run them yourself with `npm run preprod:pay accept|nofee|stranger` in `off-chain/` (it needs the git-ignored deploy keys, so it only works on the deployer's machine). The first payment's receipt carries a placeholder in the hash field, the invoice ID padded, not a SHA-256; later payments hash the invoice ID.
+Both accepted payments above, and the earlier desk's payments, pass the independent verifier from the chain alone (`npm run verify -- <transaction id>`, see below). The desk was redeployed once for the limit-change work, so the older payments sit on the previous desk, whose record is kept in `deployments/archive/`: 100 USDCx `edbd32f081fc5bf28fff2cdf2b8f479dcab398f7550888c54d6187ddffc38f84`, 50 USDCx `28bb5f455deaa83aacf7ec4bb8810ad25ab128ea164a692f1ea2cb4b5bb0fdfd`, and a 25 USDCx payment `7cebc842eaa70d5e6a3f9437f152c891bc6243bcd74688af4453b2e68ae9e562` made from the web app with a real browser wallet (it still verifies: `npm run verify -- 7cebc842… --record ../deployments/archive/preprod-first-desk.json`).
+
+A refused payment is rejected when the transaction's scripts are evaluated, before it is submitted, so it has no transaction hash. The refusal is the script failing, and the error names the script's hash. Run them yourself with `npm run preprod:pay accept|nofee|stranger` in `off-chain/` (it needs the git-ignored deploy keys, so it only works on the deployer's machine). The receipts of these payments hash the invoice ID, standing in for an invoice file.
 
 ## Status
 
-- Works and tested: the cap and fee scripts (56 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
+- Works and tested: the cap and fee scripts (66 Aiken tests), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
 - Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Start it all with `just -f frontend/Justfile preprod`.
-- Verified with a real wallet: connecting a browser wallet, building the payment, signing as two different approvers, submitting, and finding it again on the audit page. The first payment above and the 50 USDCx one were made from a command-line tool; the 25 USDCx one went through the app.
+- Verified with a real wallet: connecting a browser wallet, building the payment, signing as two different approvers, submitting, and finding it again on the audit page. That was done on the previous desk (the 25 USDCx payment above); the current desk's two payments were made from the command-line tool, and a payment through the app on it is still to be repeated.
+- Done: an independent verifier. `npm run verify -- <transaction id>` in `off-chain/`, and the Proof of payment page (`#/verify`), read the transaction and the wallet output it spent from Koios, with no backend or database, and check that the desk's wallet paid, every rule the wallet listed ran and passed, one supplier received the amount, the treasury got exactly 0.5%, enough approvers signed, and (given the file) the invoice matches the receipt. Tested offline against captured preprod responses and tampered copies.
 - Done, with a limit on what was verified: the Suppliers screen (`#/desk/suppliers`, reached from the desk page). It reads the list in force and checks it against the rule script the wallet lists on chain, shows a before/after diff, and applies a change as two admin transactions (swap the rule, publish the new script) from the admin's wallet. The whole sequence is tested end to end on the devnet, including a payment to the new supplier built from nothing but the resolved record. In a browser it was driven against preprod up to the wallet's signature prompt with a stand-in wallet; **signing and submitting the two admin transactions with a real wallet has not been done yet.**
-- Done: the Settings screen (`#/desk/settings`) shows every protection in plain words and lets the administrator change the daily spending limit, the ADA limit and the network-fee ceiling, using the same two-transaction swap. The devnet test lowers a limit (a payment over it is refused by the new script, one under it goes through), then raises it again on top of the first change. As with suppliers, the browser flow was driven against preprod up to the wallet prompt only; **signing with a real wallet has not been done.** Changing a limit restarts that day's spending count from zero (a new cap script can only be registered with a fresh counter).
+- Done: the Settings screen (`#/desk/settings`) shows every protection in plain words and lets the administrator change the daily USDCx spending limit and the network-fee ceiling, using the same two-transaction swap. The devnet test lowers the limit (what was already spent still counts: a payment that would pass the new limit is refused by the new script, one under it goes through, and a replacement that tries to start from zero is refused by the chain), then raises it again on top of the first change. As with suppliers, the browser flow was driven against preprod up to the wallet prompt only; **signing with a real wallet has not been done.** A limit change keeps the day's spending count. A malicious admin could still remove the cap and add it back with a fresh count, so use a multi-signature admin.
 - Not done: the emergency close flow, and changing the approvers or how many must approve (the settings output allows it through a propose-and-apply step with a delay, but there is no screen for it).
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 

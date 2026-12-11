@@ -43,6 +43,7 @@ export type Invoice = {
 export type DeskVersionRow = {
   suppliers: string[];
   limits: { tokenMax: number; adaMax: number; maxFee: number };
+  tokenPrevious?: string;
   hashes: Record<string, string>;
   refs: Record<string, { txHash: string; outputIndex: number }>;
   createdAt: string;

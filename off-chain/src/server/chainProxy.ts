@@ -13,6 +13,7 @@ const READ_ENDPOINTS = new Set([
   "utxo_info",
   "tx_info",
   "tx_utxos",
+  "tx_cbor",
   "tx_status",
   "address_txs",
   "epoch_params",

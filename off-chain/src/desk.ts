@@ -39,7 +39,7 @@ export type DeskConfig = {
   /** The one stablecoin the wallet may move. */
   asset: { policy: string; name: string };
   /** Per-period cap on that stablecoin, in token units. */
-  tokenCap: { interval: number; maxSpend: number };
+  tokenCap: { interval: number; maxSpend: number; previous?: string };
   /** Per-period cap on ADA leaving the wallet, in lovelace. */
   adaCap: { interval: number; maxSpend: number };
   /** Highest transaction fee (lovelace) a spend may pay. */
@@ -114,6 +114,7 @@ export function buildDesk(config: DeskConfig): Desk {
     assetName: config.asset.name,
     interval: config.tokenCap.interval,
     maxSpend: config.tokenCap.maxSpend,
+    previous: config.tokenCap.previous,
   });
   const adaCap = lovelaceSpendingPeriodLimitScript({
     wallet,

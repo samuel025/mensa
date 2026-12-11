@@ -28,6 +28,9 @@ import {
   versionAfter,
 } from "./versions.js";
 import { loadDeployment, type DeploymentRecord } from "./record.js";
+import { walletUpdatePermissionsParts } from "@contracts-library/meshjs";
+import { deskDatum, INITIAL_DESK_STATE } from "../desk.js";
+import { withChanges } from "../supplierChange.js";
 
 const UNIT = 1_000_000;
 
@@ -200,19 +203,35 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     expect(got).toBe(BigInt(5 * UNIT));
 
     // --- Changing the spending limit, on top of the supplier change. ----------
-    // A new cap script can only be registered with a fresh counter, so the spend so
-    // far in the period starts again from zero; every other rule is untouched.
+    // The new cap script names the one it replaces and may only be added with that
+    // script's exact count, so what was already spent in the period is kept.
     const spentNow = readDeskState(loadDeployment(live.record).desk, await currentWalletUtxo(provider, live.record)).token.accSpend;
     expect(spentNow).toBeGreaterThan(55 * UNIT);
-    const lowered = await applyChange(live.record, { limits: { tokenMax: 8 * UNIT } });
+    // A replacement that names its predecessor but tries to start from zero is refused by the chain.
+    {
+      const old = loadDeployment(live.record);
+      const cheat = withChanges(old.desk, { limits: { tokenMax: 60 * UNIT } });
+      const cheatParts = walletUpdatePermissionsParts({
+        script: old.wallet,
+        walletUtxo: await currentWalletUtxo(provider, live.record),
+        newDatum: deskDatum(cheat, { ...readDeskState(old.desk, await currentWalletUtxo(provider, live.record)), token: INITIAL_DESK_STATE.token }),
+        admin: { kind: "key", hash: record.roles.admin.keyHash },
+        registerScripts: [cheat.scripts.tokenCap],
+        deregisterScripts: [old.desk.scripts.tokenCap],
+      });
+      await expect(buildAsAdmin(cheatParts, await asAdmin())).rejects.toThrow(cheat.hashes.tokenCap);
+    }
+    const lowered = await applyChange(live.record, { limits: { tokenMax: 60 * UNIT } });
     expect(lowered.planned.changed).toEqual(["tokenCap"]);
+    expect(lowered.version.tokenPrevious).toBe(live.record.desk.hashes.tokenCap);
     const afterLowerUtxo = await currentWalletUtxo(provider, record);
     const afterLower = resolveLiveDesk(record, [lowered.version, version], afterLowerUtxo);
     expect(afterLower.verified).toBe(true);
-    expect(afterLower.record.desk.config.tokenCap.maxSpend).toBe(8 * UNIT);
+    expect(afterLower.record.desk.config.tokenCap.maxSpend).toBe(60 * UNIT);
     expect(afterLower.record.desk.config.suppliers).toEqual(grown); // the earlier supplier change is still in force
-    expect(readDeskState(loadDeployment(afterLower.record).desk, afterLowerUtxo).token.accSpend).toBe(0);
-    // The new limit is enforced: 10 is over 8 and is refused by the new cap script; 3 goes through.
+    expect(readDeskState(loadDeployment(afterLower.record).desk, afterLowerUtxo).token.accSpend).toBe(spentNow); // nothing handed back
+    // The new limit is enforced on what is already spent: 10 more would pass 60 and is
+    // refused by the new cap script; 3 more goes through.
     const payAmount = async (rec: DeploymentRecord, units: number) => {
       const p = await payTo(rec, supplier2.address, units);
       return buildWith(provider, a1, p.parts);
@@ -223,11 +242,15 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     for (const s of [a1, a2]) smallSigned = await s.wallet.signTx(smallSigned, true);
     await waitForTx(provider, await a1.wallet.submitTx(smallSigned));
 
-    // Raise it again: the version built on top of the previous one still holds together.
+    // Raise it again: the version built on top of the previous one still holds together,
+    // and the count carries over a second time.
+    const beforeRaise = readDeskState(loadDeployment(afterLower.record).desk, await currentWalletUtxo(provider, record)).token.accSpend;
     const raised = await applyChange(afterLower.record, { limits: { tokenMax: 200 * UNIT } });
     const afterRaise = resolveLiveDesk(record, [raised.version, lowered.version, version], await currentWalletUtxo(provider, record));
     expect(afterRaise.verified).toBe(true);
     expect(afterRaise.record.desk.config.tokenCap.maxSpend).toBe(200 * UNIT);
+    expect(afterRaise.record.desk.config.tokenCap.previous).toBe(afterLower.record.desk.hashes.tokenCap);
+    expect(readDeskState(loadDeployment(afterRaise.record).desk, await currentWalletUtxo(provider, record)).token.accSpend).toBe(beforeRaise);
     const big = await payAmount(afterRaise.record, 10);
     let bigSigned = big;
     for (const s of [a1, a2]) bigSigned = await s.wallet.signTx(bigSigned, true);

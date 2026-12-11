@@ -6,8 +6,8 @@ use cardano/transaction.{
 }
 use contracts_library/smart_wallet/types.{WalletDatum}
 use mensa/asset_spending_period_limit_logic.{
-  SpendingPeriodState, initial_state_valid, params_valid, period_end,
-  validate_withdraw,
+  SpendingPeriodState, carried_state_valid, initial_state_valid, params_valid,
+  period_end, register_state_valid, validate_withdraw,
 }
 
 const own_hash = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -143,6 +143,97 @@ test initial_state_nonzero_period_rejected() fail {
 
 test initial_state_nonzero_spend_rejected() fail {
   initial_state_valid(state_data(state(0, 5)))
+}
+
+// ----------------------------------------------- adding or replacing the script
+
+const new_hash = #"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+/// The wallet being updated: `own_hash` (the old script) is listed with `old`
+/// in the input datum, and `new_hash` (its replacement) with `next` in the output.
+fn replacement_tx(
+  old: SpendingPeriodState,
+  next: SpendingPeriodState,
+) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [wallet_input(usd(100), old)],
+    outputs: [
+      Output {
+        address: from_script(wallet_policy),
+        value: assets.merge(
+          assets.merge(usd(100), nft()),
+          assets.from_lovelace(2_000_000),
+        ),
+        datum: InlineDatum(
+          WalletDatum {
+            spenders: [Pair(new_hash, state_data(next))],
+            depositors: [],
+          },
+        ),
+        reference_script: None,
+      },
+    ],
+  }
+}
+
+fn register(
+  previous: Option<ByteArray>,
+  old: SpendingPeriodState,
+  next: SpendingPeriodState,
+) -> Bool {
+  register_state_valid(
+    state_data(next),
+    previous,
+    replacement_tx(old, next),
+    Script(wallet_policy),
+    wallet_token,
+  )
+}
+
+test carried_state_equal_valid() {
+  carried_state_valid(state_data(state(2000, 30)), state_data(state(2000, 30)))
+}
+
+test carried_state_lower_spend_rejected() fail {
+  carried_state_valid(state_data(state(2000, 0)), state_data(state(2000, 30)))
+}
+
+test carried_state_other_period_rejected() fail {
+  carried_state_valid(state_data(state(3000, 30)), state_data(state(2000, 30)))
+}
+
+test first_registration_needs_the_initial_state() {
+  register(None, state(0, 0), state(0, 0))
+}
+
+test first_registration_with_spend_rejected() fail {
+  register(None, state(2000, 30), state(2000, 30))
+}
+
+test replacement_keeps_what_was_spent() {
+  register(Some(own_hash), state(2000, 30), state(2000, 30))
+}
+
+test replacement_cannot_hand_back_the_budget() fail {
+  register(Some(own_hash), state(2000, 30), state(0, 0))
+}
+
+test replacement_cannot_hand_back_part_of_the_budget() fail {
+  register(Some(own_hash), state(2000, 30), state(2000, 10))
+}
+
+test replacement_cannot_start_from_a_different_state() {
+  // the state must be exactly the predecessor's, in either direction
+  !register(Some(own_hash), state(2000, 30), state(2000, 31))
+}
+
+test replacement_naming_an_unlisted_predecessor_fails() fail {
+  register(
+    Some(#"ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+    state(2000, 30),
+    state(2000, 30),
+  )
 }
 
 test params_ok() {

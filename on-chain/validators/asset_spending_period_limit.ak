@@ -2,13 +2,14 @@
 //// (USDCx, USDM, ...) per fixed period. Logic and attribution:
 //// `mensa/asset_spending_period_limit_logic`.
 
+use aiken/crypto.{ScriptHash}
 use cardano/address.{Credential, Script}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/certificate.{Certificate}
 use cardano/transaction.{Transaction}
 use contracts_library/smart_wallet/withdrawal
 use mensa/asset_spending_period_limit_logic.{
-  initial_state_valid, params_valid, validate_withdraw,
+  params_valid, register_state_valid, validate_withdraw,
 }
 
 validator asset_spending_period_limit(
@@ -18,6 +19,7 @@ validator asset_spending_period_limit(
   asset_name: AssetName,
   interval: Int,
   max_spend: Int,
+  previous: Option<ScriptHash>,
 ) {
   publish(_redeemer: Data, certificate: Certificate, self: Transaction) {
     withdrawal.reference_publish(
@@ -26,7 +28,15 @@ validator asset_spending_period_limit(
       wallet,
       wallet_token_name,
       withdrawal.Spender,
-      fn(d) { params_valid(interval, max_spend) && initial_state_valid(d) },
+      fn(d) {
+        params_valid(interval, max_spend) && register_state_valid(
+          d,
+          previous,
+          self,
+          wallet,
+          wallet_token_name,
+        )
+      },
     )
   }
 

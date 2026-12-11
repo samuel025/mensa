@@ -5,6 +5,7 @@ import { describePayment, hashFile, lookupReceipt } from "@mensa/audit";
 
 import { Notice, Loading } from "../components/bits";
 import { Person } from "../components/people";
+import { ProofTabs } from "./Verify";
 import { Arrow, Check, Reveal, ScrambleHex } from "../components/ui";
 import { config, deskConfigured } from "../config";
 import { short, units, when } from "../lib/format";
@@ -78,6 +79,9 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
                 Drop the invoice file. Mensa looks for the payment that was made for exactly that file and shows who was paid, how much, and when. No account needed, and the file never leaves your computer.
               </p>
             </div>
+          </div>
+          <div style={{ marginBottom: 20 }}>
+            <ProofTabs on="audit" />
           </div>
         </Reveal>
 

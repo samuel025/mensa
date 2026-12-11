@@ -39,6 +39,45 @@ pub fn initial_state_valid(data: Data) -> Bool {
   }
 }
 
+/// The state a replacement script may start from: exactly the state of the
+/// script it replaces, so changing the limit does not give back what was
+/// already spent in the period.
+pub fn carried_state_valid(data: Data, previous_data: Data) -> Bool {
+  expect state: SpendingPeriodState = data
+  expect previous: SpendingPeriodState = previous_data
+  and {
+    state.period == previous.period,
+    state.acc_spend == previous.acc_spend,
+  }
+}
+
+/// What the wallet datum may hold for this script when it is added. A script
+/// built without a predecessor starts from nothing spent. A script that names a
+/// predecessor starts from that script's current state, read from the wallet
+/// input datum, and from nothing else; a predecessor the wallet does not list
+/// makes the transaction fail.
+pub fn register_state_valid(
+  data: Data,
+  previous: Option<ScriptHash>,
+  self: Transaction,
+  wallet: Credential,
+  wallet_token_name: AssetName,
+) -> Bool {
+  when previous is {
+    None -> initial_state_valid(data)
+    Some(previous_hash) ->
+      carried_state_valid(
+        data,
+        withdrawal.own_withdrawal_data_in(
+          self,
+          wallet,
+          wallet_token_name,
+          previous_hash,
+        ),
+      )
+  }
+}
+
 /// A positive period length and a non-negative budget.
 pub fn params_valid(interval: Int, max_spend: Int) -> Bool {
   interval > 0 && max_spend >= 0

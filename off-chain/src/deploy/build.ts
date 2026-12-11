@@ -40,6 +40,8 @@ export type BuildPaymentInput = {
   record: DeploymentRecord;
   provider: Reader & ConstructorParameters<typeof TxBuilder>[0]["provider"];
   supplierAddress: string;
+  /** Only for demonstrating a refusal: pay with a different fee rate than the desk's. The desk's own scripts are unchanged. */
+  feeBpsOverride?: number;
   /** Token units (6 decimals) paid to the supplier; the fee is added on top. */
   amount: number;
   invoiceHash: string;
@@ -109,7 +111,7 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
     currentState: readDeskState(loaded.desk, walletUtxo),
     supplierAddress: input.supplierAddress,
     amount: input.amount,
-    feeBps: record.desk.config.feeBps,
+    feeBps: input.feeBpsOverride ?? record.desk.config.feeBps,
     invoiceHash: input.invoiceHash,
     invoiceId: input.invoiceId,
     signers: input.signers,

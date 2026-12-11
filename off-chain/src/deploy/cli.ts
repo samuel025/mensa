@@ -175,14 +175,15 @@ async function pay(kind: Kind, amountUnits: number) {
   const record = JSON.parse(readFileSync(RECORD, "utf8")) as DeploymentRecord;
   const supplier = kind === "stranger" ? acc.refHolder.address : record.roles.suppliers[0].address;
   const invoiceId = `INV-PREPROD-${kind.toUpperCase()}-${Date.now().toString(36)}`;
-  // `nofee` is the same payment with the fee left out, so it builds from the
-  // record with a copy that says 0 bps.
-  const used = kind === "nofee" ? { ...record, desk: { ...record.desk, config: { ...record.desk.config, feeBps: 0 } } } : record;
+  // `nofee` is the same payment with the fee left out: the desk's scripts are
+  // unchanged, only the payment is built with a 0 bps fee.
+  const used = record;
   const payer = acc.approver1;
   let built;
   try {
     built = await buildPayment({
       record: used,
+      feeBpsOverride: kind === "nofee" ? 0 : undefined,
       provider: p as never,
       supplierAddress: supplier,
       amount: amountUnits * 1_000_000,

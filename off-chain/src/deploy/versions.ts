@@ -34,6 +34,8 @@ export type BuildTx = (parts: PartEntry[], payer: { address: string; utxos: UTxO
 export type DeskVersion = {
   suppliers: string[];
   limits: Limits;
+  /** The cap script the token cap replaced, when it did; part of what its hash is built from. */
+  tokenPrevious?: string;
   /** All six rule script hashes after the change. */
   hashes: Desk["hashes"];
   /** The reference output holding each rule's script. */
@@ -49,7 +51,11 @@ export const limitsOf = (record: DeploymentRecord): Limits => limitsOfConfig(rec
 
 /** The record with `version` applied. Throws if the version's own hashes do not follow from its contents. */
 export function applyDeskVersion(record: DeploymentRecord, version: DeskVersion): DeploymentRecord {
-  const desk = withChanges(loadDeployment(record).desk, { suppliers: version.suppliers, limits: version.limits });
+  const desk = withChanges(loadDeployment(record).desk, {
+    suppliers: version.suppliers,
+    limits: version.limits,
+    tokenPrevious: version.tokenPrevious ?? null,
+  });
   for (const k of RULE_KEYS) {
     if (desk.hashes[k] !== version.hashes[k]) throw new Error(`the version does not produce the ${k} script hash it claims`);
     if (!version.refs[k]) throw new Error(`the version has no reference for ${k}`);
@@ -168,5 +174,11 @@ export function versionAfter(record: DeploymentRecord, change: RulesChange, chan
       return [k, at >= 0 ? newRefs[at] : record.references.desk[i].reference];
     }),
   ) as Record<RuleKey, OutRef>;
-  return { suppliers: [...new Set(newDesk.config.suppliers)], limits: limitsOfConfig(newDesk.config), hashes: newDesk.hashes, refs };
+  return {
+    suppliers: [...new Set(newDesk.config.suppliers)],
+    limits: limitsOfConfig(newDesk.config),
+    tokenPrevious: newDesk.config.tokenCap.previous,
+    hashes: newDesk.hashes,
+    refs,
+  };
 }
