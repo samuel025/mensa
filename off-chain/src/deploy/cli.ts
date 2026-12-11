@@ -213,6 +213,23 @@ async function pay(kind: Kind, amountUnits: number) {
   console.log(`paid ${amountUnits} USDCx to ${supplier} plus ${built.fee / 1e6} fee to the treasury\ntx ${hash}`);
 }
 
+// Give a test wallet some mock USDCx and test ADA from the admin, so a person can try the pay page.
+//   npm run preprod:fund -- <address> <usdcx> [ada]
+async function fund(address: string, units: number, adaAmount: number) {
+  if (!/^addr_test1[0-9a-z]{50,}$/.test(address)) throw new Error("pass a preprod address (addr_test1…)");
+  const p = provider();
+  const acc = await accounts(p);
+  const record = JSON.parse(readFileSync(RECORD, "utf8")) as DeploymentRecord;
+  const tx = new MeshTxBuilder({ fetcher: p, submitter: p });
+  tx.txOut(address, [
+    { unit: "lovelace", quantity: String(adaAmount * 1_000_000) },
+    { unit: record.asset.unit, quantity: String(Math.round(units * 1_000_000)) },
+  ]);
+  const built = await tx.changeAddress(acc.admin.address).selectUtxosFrom(await acc.admin.wallet.getUtxos()).complete();
+  const hash = await acc.admin.wallet.submitTx(await acc.admin.wallet.signTx(built, true));
+  console.log(`Sent ${units} USDCx and ${adaAmount} tADA to ${address}\ntx ${hash}`);
+}
+
 // Money in, as a customer would send it: the supplier test account (which holds
 // USDCx and none of the desk's keys) deposits into the desk against a payment request.
 //   npm run preprod:deposit -- <units> <request id> <invoice number>
@@ -236,7 +253,12 @@ async function deposit(units: number, requestId: string, reference: string) {
 }
 
 const cmd = process.argv[2];
-if (cmd === "deposit") {
+if (cmd === "fund") {
+  fund(process.argv[3], Number(process.argv[4] ?? 100), Number(process.argv[5] ?? 20)).catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
+} else if (cmd === "deposit") {
   deposit(Number(process.argv[3]), process.argv[4], process.argv[5] ?? "INV").catch((e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
     process.exit(1);
