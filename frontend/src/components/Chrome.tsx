@@ -128,7 +128,7 @@ function WalletButton({ w }: { w: WalletState }) {
 
 export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
   const onLanding = path === "/";
-  const inApp = path.startsWith("/desk") || path === "/audit" || path === "/verify";
+  const inApp = path.startsWith("/desk") || path === "/audit" || path === "/verify" || path === "/treasury";
   return (
     <header className="nav">
       <div className="wrap nav-inner">
@@ -152,6 +152,9 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
             </Link>
             <Link to="/verify" aria-current={path === "/verify" || path === "/audit" ? "page" : undefined}>
               Proof of payment
+            </Link>
+            <Link to="/treasury" aria-current={path === "/treasury" ? "page" : undefined}>
+              Public page
             </Link>
           </nav>
         ) : (

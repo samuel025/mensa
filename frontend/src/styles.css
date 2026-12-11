@@ -2064,3 +2064,19 @@ details.more > div {
 .compare tr.bad td:last-child {
   color: #b3262b;
 }
+
+.tx-line {
+  display: grid;
+  grid-template-columns: 1.3fr 1.2fr 1.3fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--cloud);
+  font-size: 14px;
+}
+@media (max-width: 720px) {
+  .tx-line {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}

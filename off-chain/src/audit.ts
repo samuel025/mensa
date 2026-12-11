@@ -244,3 +244,60 @@ export function describePayment(
   const paid = suppliers.reduce((n, s) => n + s.amount, 0n);
   return { suppliers, fee, total: paid + fee };
 }
+
+export type PaymentRow = {
+  txHash: string;
+  invoiceId: string | null;
+  blockTime: number;
+  supplier: string;
+  amount: bigint;
+  fee: bigint;
+};
+
+/**
+ * The desk's recent payments, newest first, read from the chain: every transaction
+ * from the wallet that carries an invoice receipt. Scans at most `maxPages` pages
+ * of the wallet's transactions and stops after `limit` payments.
+ */
+export async function listPayments(opts: {
+  source: ReceiptSource;
+  walletAddress: string;
+  treasuryAddress: string;
+  assetUnit: string;
+  limit?: number;
+  maxPages?: number;
+}): Promise<{ payments: PaymentRow[]; truncated: boolean }> {
+  const limit = opts.limit ?? 25;
+  const maxPages = opts.maxPages ?? 5;
+  const payments: PaymentRow[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const rows = await opts.source.addressTxPage(opts.walletAddress, page);
+    if (rows.length === 0) return { payments, truncated: false };
+    for (let i = 0; i < rows.length; i += 10) {
+      const batch = rows.slice(i, i + 10);
+      const metas = await Promise.all(batch.map((r) => opts.source.txMetadata(r.txHash, RECEIPT_LABEL)));
+      for (let j = 0; j < batch.length; j++) {
+        const m = metas[j] as { id?: unknown; hash?: unknown } | null;
+        if (!m || typeof m.hash !== "string") continue;
+        const io = await opts.source.txIo(batch[j].txHash);
+        if (!io.inputs.some((x) => x.address === opts.walletAddress)) continue;
+        const info = await opts.source.txInfo(batch[j].txHash);
+        const d = describePayment(
+          { txHash: batch[j].txHash, invoiceId: typeof m.id === "string" ? m.id : null, blockTime: info.blockTime, feeLovelace: info.feeLovelace, inputs: io.inputs, outputs: io.outputs },
+          { walletAddress: opts.walletAddress, treasuryAddress: opts.treasuryAddress, assetUnit: opts.assetUnit },
+        );
+        if (d.suppliers.length !== 1) continue;
+        payments.push({
+          txHash: batch[j].txHash,
+          invoiceId: typeof m.id === "string" ? m.id : null,
+          blockTime: info.blockTime,
+          supplier: d.suppliers[0].address,
+          amount: d.suppliers[0].amount,
+          fee: d.fee,
+        });
+        if (payments.length >= limit) return { payments, truncated: true };
+      }
+    }
+  }
+  return { payments, truncated: true };
+}
