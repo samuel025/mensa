@@ -1,0 +1,14 @@
+# The signature backend, for a hosted demo. The web app is hosted separately
+# (see vercel.json) and told where this lives with VITE_API_URL.
+services:
+  - type: web
+    name: mensa-backend
+    runtime: node
+    rootDir: off-chain
+    buildCommand: npm ci && npm run bundle-blueprint
+    startCommand: npm run server
+    envVars:
+      - key: NODE_VERSION
+        value: "22.12.0"
+      - key: DB_PATH
+        value: /tmp/mensa.sqlite

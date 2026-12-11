@@ -1,0 +1,19 @@
+# Hosting the app
+
+The web app is static; the backend is a small Node server that needs a running process.
+Both read the live preprod desk from `deployments/preprod.json`, so no keys are involved.
+
+**Backend (Render).** New Web Service from the repository, using `render.yaml`
+(Node 22 or later, because it uses `node:sqlite`). Optional environment variable
+`KOIOS_TOKEN` raises the chain provider's rate limit; it stays on the server.
+The database is in `/tmp`, so it is empty after a restart: the read-only pages
+(treasury, proof of payment) do not depend on it, but names given to people and
+invoices created in the app are lost.
+
+**Frontend (Vercel).** Import the repository with the project root at the repository
+root (the app imports shared code from `off-chain/`, so the root directory must not be
+set to `frontend`). `vercel.json` has the install and build commands. Set one environment
+variable: `VITE_API_URL` = the backend's URL, without a trailing slash.
+
+Anyone with the backend URL can write names and invoices to it, because there are no
+accounts. Use it for a demo, not for a real treasury.
