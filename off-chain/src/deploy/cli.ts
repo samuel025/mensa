@@ -6,7 +6,7 @@ import { BlockfrostProvider, KoiosProvider, MeshTxBuilder, MeshWallet, TxBuilder
 
 type Provider = BlockfrostProvider | KoiosProvider;
 
-import { buildPayment } from "./build.js";
+import { buildDeposit, buildPayment } from "./build.js";
 import { runDeploy, waitForTx, type Account, type DeployState } from "./deploy.js";
 import { type DeploymentRecord } from "./record.js";
 import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
@@ -213,8 +213,35 @@ async function pay(kind: Kind, amountUnits: number) {
   console.log(`paid ${amountUnits} USDCx to ${supplier} plus ${built.fee / 1e6} fee to the treasury\ntx ${hash}`);
 }
 
+// Money in, as a customer would send it: the supplier test account (which holds
+// USDCx and none of the desk's keys) deposits into the desk against a payment request.
+//   npm run preprod:deposit -- <units> <request id> <invoice number>
+async function deposit(units: number, requestId: string, reference: string) {
+  const p = provider();
+  const acc = await accounts(p);
+  const record = JSON.parse(readFileSync(RECORD, "utf8")) as DeploymentRecord;
+  const payer = acc.supplier;
+  const { tx } = await buildDeposit({
+    record,
+    provider: p as never,
+    amount: BigInt(Math.round(units * 1_000_000)),
+    requestId,
+    reference,
+    payer: { address: payer.address, utxos: await payer.wallet.getUtxos() },
+  });
+  const hash = await payer.wallet.submitTx(await payer.wallet.signTx(tx, false));
+  console.log(`submitted ${hash}; waiting for it to land`);
+  await waitForTx(p, hash);
+  console.log(`deposited ${units} USDCx into the desk for request ${requestId} (${reference})\ntx ${hash}`);
+}
+
 const cmd = process.argv[2];
-if (cmd === "pay") {
+if (cmd === "deposit") {
+  deposit(Number(process.argv[3]), process.argv[4], process.argv[5] ?? "INV").catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
+} else if (cmd === "pay") {
   pay((process.argv[3] ?? "accept") as Kind, Number(process.argv[4] ?? 100)).catch((e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
     process.exit(1);

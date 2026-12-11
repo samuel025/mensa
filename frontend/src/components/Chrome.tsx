@@ -128,7 +128,8 @@ function WalletButton({ w }: { w: WalletState }) {
 
 export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
   const onLanding = path === "/";
-  const inApp = path.startsWith("/desk") || path === "/audit" || path === "/verify" || path === "/treasury";
+  const isPay = path.startsWith("/pay/");
+  const inApp = path.startsWith("/desk") || path === "/audit" || path === "/verify" || path === "/treasury" || isPay;
   return (
     <header className="nav">
       <div className="wrap nav-inner">
@@ -136,10 +137,13 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
           <LogoMark />
           Mensa
         </Link>
-        {inApp ? (
+        {isPay ? null : inApp ? (
           <nav className="apptabs" aria-label="Desk">
             <Link to="/desk" aria-current={path === "/desk" || path.startsWith("/desk/invoice") || path === "/desk/new" ? "page" : undefined}>
               Payments
+            </Link>
+            <Link to="/desk/receive" aria-current={path === "/desk/receive" ? "page" : undefined}>
+              Get paid
             </Link>
             <Link to="/desk/suppliers" aria-current={path === "/desk/suppliers" ? "page" : undefined}>
               Suppliers

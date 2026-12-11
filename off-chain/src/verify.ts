@@ -61,7 +61,11 @@ export type VerifyResult = {
   txHash: string;
   verdict: "verified" | "failed" | "not_found";
   checks: Check[];
+  /** "deposit" when the transaction put money into the wallet against a payment request. */
+  kind: "payment" | "deposit";
   payment: { supplier: string; amount: bigint; fee: bigint; total: bigint } | null;
+  /** For a deposit: what the wallet gained and which request it settles. */
+  deposit: { amount: bigint; requestId: string; reference: string | null } | null;
   invoice: { id: string | null; hash: string | null } | null;
   block: number | null;
   at: number | null;
@@ -74,6 +78,8 @@ type Io = {
   tx_hash?: string;
   tx_index?: number;
   asset_list?: { policy_id: string; asset_name: string; quantity: string }[];
+  inline_datum?: { bytes?: string | null } | null;
+  datum_hash?: string | null;
 };
 type KoiosTx = {
   tx_hash: string;
@@ -114,7 +120,7 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
     if (!res.ok) throw new Error(`the chain index answered ${res.status} for ${path}`);
     return (await res.json()) as T;
   };
-  const empty: VerifyResult = { txHash, verdict: "not_found", checks: [], payment: null, invoice: null, block: null, at: null, approvedBy: [] };
+  const empty: VerifyResult = { txHash, verdict: "not_found", kind: "payment", checks: [], payment: null, deposit: null, invoice: null, block: null, at: null, approvedBy: [] };
 
   const [tx] = await post<KoiosTx[]>("/tx_info", {
     _tx_hashes: [txHash],
@@ -130,6 +136,10 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
   const add = (id: string, label: string, state: CheckState, detail?: string) => checks.push({ id, label, state, detail });
 
   add("found", "The transaction is on the Cardano network", "pass", `block ${tx.block_height}, ${new Date(tx.tx_timestamp * 1000).toUTCString()}`);
+
+  // A deposit into the wallet names a payment request instead of an invoice receipt.
+  const dep = tx.metadata?.["7771"] as { id?: string; ref?: string } | undefined;
+  if (dep && typeof dep.id === "string") return verifyDeposit(tx, dep as { id: string; ref?: string }, ctx, checks, add);
 
   // 1. It spent from the desk's wallet.
   const walletIn = tx.inputs.find((i) => addr(i) === ctx.walletAddress);
@@ -234,8 +244,10 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
   return {
     txHash,
     verdict: checks.every((c) => c.state !== "fail") ? "verified" : "failed",
+    kind: "payment",
     checks,
     payment,
+    deposit: null,
     invoice,
     block: tx.block_height,
     at: tx.tx_timestamp,
@@ -246,6 +258,7 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
 export type PaymentReceiptFile = {
   type: "mensa-payment-receipt";
   version: 1;
+  kind: "payment" | "deposit";
   verdict: VerifyResult["verdict"];
   network: string;
   transaction: string;
@@ -257,6 +270,7 @@ export type PaymentReceiptFile = {
   amount: string | null;
   mensaFee: string | null;
   invoice: { id: string | null; fingerprintSha256: string | null } | null;
+  deposit: { amount: string; requestId: string; reference: string | null } | null;
   approvedByKeyHashes: string[];
   checks: { label: string; result: CheckState; detail?: string }[];
   recheck: string;
@@ -271,6 +285,7 @@ export function receiptFile(r: VerifyResult, ctx: VerifyContext, network = "card
   return {
     type: "mensa-payment-receipt",
     version: 1,
+    kind: r.kind,
     verdict: r.verdict,
     network,
     transaction: r.txHash,
@@ -282,8 +297,42 @@ export function receiptFile(r: VerifyResult, ctx: VerifyContext, network = "card
     amount: r.payment ? r.payment.amount.toString() : null,
     mensaFee: r.payment ? r.payment.fee.toString() : null,
     invoice: r.invoice ? { id: r.invoice.id, fingerprintSha256: r.invoice.hash } : null,
+    deposit: r.deposit ? { amount: r.deposit.amount.toString(), requestId: r.deposit.requestId, reference: r.deposit.reference } : null,
     approvedByKeyHashes: r.approvedBy,
     checks: r.checks.map((c) => ({ label: c.label, result: c.state, ...(c.detail ? { detail: c.detail } : {}) })),
     recheck: `npm run verify -- ${r.txHash}   (in off-chain/ of the Mensa repository), or look the transaction up on any Cardano preprod explorer; amounts are in the asset's smallest unit (6 decimals).`,
+  };
+}
+
+function verifyDeposit(
+  tx: KoiosTx,
+  dep: { id: string; ref?: string },
+  ctx: VerifyContext,
+  checks: Check[],
+  add: (id: string, label: string, state: CheckState, detail?: string) => void,
+): VerifyResult {
+  const of = (xs: Io[]) => xs.filter((x) => addr(x) === ctx.walletAddress);
+  const asset = (xs: Io[]) => of(xs).reduce((n, x) => n + qty(x, ctx.assetUnit), 0n);
+  const walletIn = of(tx.inputs)[0];
+  const walletOut = of(tx.outputs)[0];
+  const gained = asset(tx.outputs) - asset(tx.inputs);
+  add("wallet", walletIn && walletOut ? "The desk's wallet received money in this transaction" : "This transaction did not deposit into the desk's wallet", walletIn && walletOut ? "pass" : "fail", short(ctx.walletAddress, 14, 8));
+  add("gain", gained > 0n ? `The wallet gained ${units(gained)} USDCx` : "The wallet did not gain any USDCx", gained > 0n ? "pass" : "fail");
+  // Nothing left the wallet, and its rules and spending counters are exactly as they were.
+  // Equal datum hashes mean equal datums: same rules, same spending counters.
+  const sameDatum = Boolean(walletIn?.datum_hash && walletIn.datum_hash === walletOut?.datum_hash);
+  add("datum", sameDatum ? "The wallet's rules and spending counters were left exactly as they were" : "Could not confirm that the wallet's rules and counters are unchanged", sameDatum ? "pass" : "fail");
+  add("request", `Settles payment request ${dep.id.slice(0, 8)}${dep.ref ? ` (${dep.ref})` : ""}`, "info");
+  return {
+    txHash: tx.tx_hash,
+    verdict: checks.every((c) => c.state !== "fail") ? "verified" : "failed",
+    kind: "deposit",
+    checks,
+    payment: null,
+    deposit: { amount: gained, requestId: dep.id, reference: dep.ref ?? null },
+    invoice: null,
+    block: tx.block_height,
+    at: tx.tx_timestamp,
+    approvedBy: [],
   };
 }

@@ -133,6 +133,27 @@ export function createApp(deps: AppDeps) {
       }
     }
 
+    // ------------------------------------------------ payment requests
+    if (seg[1] === "requests") {
+      if (seg.length === 2 && method === "GET") return ok(store.listRequests());
+      if (seg.length === 2 && method === "POST") {
+        const customer = str(body, "customer", 80);
+        const reference = str(body, "reference", 60);
+        const amount = str(body, "amount", 20);
+        if (!/^[1-9][0-9]{0,17}$/.test(amount)) throw new HttpError(400, "amount must be a positive whole number of the token's smallest unit");
+        const dueDate = str(body, "dueDate", 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new HttpError(400, "dueDate must be YYYY-MM-DD");
+        const r = { id: randomUUID(), customer, reference, amount, dueDate, createdAt: new Date(now()).toISOString() };
+        store.insertRequest(r);
+        return ok(r, 201);
+      }
+      if (seg.length === 3 && method === "GET") {
+        const r = store.getRequest(seg[2]);
+        if (!r) throw new HttpError(404, "no such payment request");
+        return ok(r);
+      }
+    }
+
     // -------------------------------------------------- desk versions
     if (seg[1] === "versions" && seg.length === 2) {
       if (method === "GET") return ok(store.listDeskVersions());

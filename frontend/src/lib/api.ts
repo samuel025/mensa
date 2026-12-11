@@ -27,6 +27,8 @@ export type InvoiceView = {
   log: { at: string; event: string; detail: string }[];
 };
 
+export type PaymentRequestView = { id: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
+
 export type DeskVersionView = DeskVersion & { createdAt: string };
 
 export class ApiError extends Error {
@@ -57,6 +59,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   labels: () => call<Record<string, string>>("GET", "/api/labels"),
   setLabel: (key: string, name: string) => call<{ key: string; name: string }>("PUT", "/api/labels", { key, name }),
+  requests: () => call<PaymentRequestView[]>("GET", "/api/requests"),
+  request: (id: string) => call<PaymentRequestView>("GET", `/api/requests/${id}`),
+  createRequest: (b: { customer: string; reference: string; amount: string; dueDate: string }) => call<PaymentRequestView>("POST", "/api/requests", b),
   deskVersions: () => call<DeskVersionView[]>("GET", "/api/versions"),
   addDeskVersion: (b: Omit<DeskVersionView, "createdAt">) => call<DeskVersionView>("POST", "/api/versions", b),
   desks: () => call<DeskRecord[]>("GET", "/api/desks"),

@@ -31,6 +31,7 @@ import { loadDeployment, type DeploymentRecord } from "./record.js";
 import { walletUpdatePermissionsParts } from "@contracts-library/meshjs";
 import { deskDatum, INITIAL_DESK_STATE } from "../desk.js";
 import { withChanges } from "../supplierChange.js";
+import { buildDepositParts } from "../deposit.js";
 
 const UNIT = 1_000_000;
 
@@ -264,6 +265,33 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     let bigSigned = big;
     for (const s of [a1, a2]) bigSigned = await s.wallet.signTx(bigSigned, true);
     await waitForTx(provider, await a1.wallet.submitTx(bigSigned));
+
+    // Money in: an outsider (the supplier's own wallet, which holds no key of the desk) deposits
+    // into the wallet. The balance grows by exactly that much, every rule and every spending
+    // counter is untouched, and the desk still pays afterwards.
+    {
+      const live2 = afterRaise.record;
+      const l2 = loadDeployment(live2);
+      const unit = live2.asset.unit;
+      const balanceOf = (u: Awaited<ReturnType<typeof currentWalletUtxo>>) => BigInt(u.output.amount.find((a) => a.unit === unit)?.quantity ?? "0");
+      const before = await currentWalletUtxo(provider, live2);
+      const parts = buildDepositParts({
+        desk: l2.desk,
+        refs: l2.refs,
+        walletUtxo: before,
+        currentState: readDeskState(l2.desk, before),
+        amount: 7n * BigInt(UNIT),
+        requestId: "req-test-1",
+        reference: "INV-IN-1",
+      });
+      const depositTx = await buildWith(provider, supplier, parts);
+      const depositHash = await supplier.wallet.submitTx(await supplier.wallet.signTx(depositTx, false));
+      await waitForTx(provider, depositHash);
+      const after2 = await currentWalletUtxo(provider, live2);
+      expect(balanceOf(after2) - balanceOf(before)).toBe(7n * BigInt(UNIT));
+      expect(readDeskState(l2.desk, after2)).toEqual(readDeskState(l2.desk, before)); // counters untouched
+      expect(resolveLiveDesk(record, [raised.version, lowered.version, version], after2).verified).toBe(true); // rules untouched
+    }
 
     // Pause: the admin swaps the supplier list for an empty one. Nobody is payable, so
     // even a payment to a supplier that was listed a moment ago is refused by the allow-list.

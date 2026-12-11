@@ -234,3 +234,32 @@ describe("labels", () => {
     }
   });
 });
+
+describe("payment requests", () => {
+  it("creates, lists and fetches a request, and rejects bad ones", async () => {
+    const app = createApp({ store: new Store(), signatures: fake });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const post = (b: unknown) => fetch(`${base}/api/requests`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    try {
+      const made = await post({ customer: "Acme Ltd", reference: "INV-77", amount: "250000000", dueDate: "2026-12-31" });
+      expect(made.status).toBe(201);
+      const r = (await made.json()) as { id: string; customer: string; amount: string };
+      expect(r).toMatchObject({ customer: "Acme Ltd", amount: "250000000" });
+      expect(((await (await fetch(`${base}/api/requests/${r.id}`)).json()) as { reference: string }).reference).toBe("INV-77");
+      expect(((await (await fetch(`${base}/api/requests`)).json()) as unknown[]).length).toBe(1);
+      expect((await fetch(`${base}/api/requests/nope`)).status).toBe(404);
+      for (const bad of [
+        { customer: "A", reference: "R", amount: "0", dueDate: "2026-12-31" },
+        { customer: "A", reference: "R", amount: "1.5", dueDate: "2026-12-31" },
+        { customer: "A", reference: "R", amount: "5", dueDate: "tomorrow" },
+        { customer: "", reference: "R", amount: "5", dueDate: "2026-12-31" },
+      ]) {
+        expect((await post(bad)).status).toBe(400);
+      }
+    } finally {
+      server.close();
+    }
+  });
+});

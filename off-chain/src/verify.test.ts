@@ -5,7 +5,7 @@ import { contextFromRecord, receiptFile, verifyPayment } from "./verify.js";
 
 // Real responses captured from Koios for the 25 USDCx payment made through the
 // app on preprod (first desk). The verifier is run against them offline.
-const fx = (n: string) => JSON.parse(readFileSync(new URL(`../test-fixtures/koios-verify-${n}.json`, import.meta.url), "utf8")) as unknown;
+const fx = (n: string) => JSON.parse(readFileSync(new URL(n.startsWith("deposit") ? `../test-fixtures/koios-${n}.json` : `../test-fixtures/koios-verify-${n}.json`, import.meta.url), "utf8")) as unknown;
 const record = JSON.parse(readFileSync(new URL("../../deployments/archive/preprod-first-desk.json", import.meta.url), "utf8"));
 const TX = "7cebc842eaa70d5e6a3f9437f152c891bc6243bcd74688af4453b2e68ae9e562";
 
@@ -85,3 +85,29 @@ describe("verifyPayment", () => {
     expect(f.recheck).toContain(TX);
   });
 });
+
+describe("verifyPayment on a deposit", () => {
+  // A real deposit into the current preprod desk: a wallet with none of the desk's keys paid 40 USDCx
+  // against a payment request.
+  const current = JSON.parse(readFileSync(new URL("../../deployments/preprod.json", import.meta.url), "utf8"));
+  const ctx = contextFromRecord(current);
+  const DEP = "6eaf272392b0aba59f64f0491719402aea53dd7eafce9cf8262957855849e93f";
+  const fetchOf = (tx: unknown) => (async () => new Response(JSON.stringify(tx), { status: 200 })) as unknown as typeof fetch;
+  const real = fx("deposit-tx_info") as unknown;
+
+  it("recognises it as a deposit and checks the wallet gained, with its rules untouched", async () => {
+    const r = await verifyPayment(DEP, ctx, { baseUrl: "http://chain", fetch: fetchOf(real) });
+    expect(r.kind).toBe("deposit");
+    expect(r.verdict).toBe("verified");
+    expect(r.deposit).toMatchObject({ amount: 40_000_000n, reference: "INV-IN-001" });
+  });
+
+  it("fails if the wallet's datum changed in the deposit", async () => {
+    const tx = (real as { outputs: { datum_hash?: string }[] }[])[0];
+    const outputs = tx.outputs.map((o) => (o.datum_hash ? { ...o, datum_hash: "00".repeat(32) } : o));
+    const r = await verifyPayment(DEP, ctx, { baseUrl: "http://chain", fetch: fetchOf([{ ...tx, outputs }]) });
+    expect(r.verdict).toBe("failed");
+    expect(r.checks.find((c) => c.id === "datum")?.state).toBe("fail");
+  });
+});
+

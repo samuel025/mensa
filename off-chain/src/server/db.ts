@@ -94,6 +94,14 @@ CREATE TABLE IF NOT EXISTS desk_versions (
   payload TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS requests (
+  id TEXT PRIMARY KEY,
+  customer TEXT NOT NULL,
+  reference TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS labels (
   key TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -109,6 +117,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 `;
 
 type Row = Record<string, unknown>;
+
+export type PaymentRequest = { id: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
 
 export class Store {
   readonly db: DatabaseSyncType;
@@ -133,6 +143,30 @@ export class Store {
     return this.db
       .prepare("SELECT at, event, detail FROM audit_log WHERE invoice_id = ? ORDER BY id")
       .all(invoiceId) as { at: string; event: string; detail: string }[];
+  }
+
+  // ---------------------------------------------------- payment requests
+  // What a customer is asked to pay the desk. Whether it has been paid is read
+  // from the chain, never from here.
+
+  insertRequest(r: PaymentRequest): void {
+    this.db
+      .prepare("INSERT INTO requests (id, customer, reference, amount, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(r.id, r.customer, r.reference, r.amount, r.dueDate, r.createdAt);
+  }
+
+  private requestOf(row: { id: string; customer: string; reference: string; amount: string; due_date: string; created_at: string }): PaymentRequest {
+    return { id: row.id, customer: row.customer, reference: row.reference, amount: row.amount, dueDate: row.due_date, createdAt: row.created_at };
+  }
+
+  getRequest(id: string): PaymentRequest | undefined {
+    const row = this.db.prepare("SELECT * FROM requests WHERE id = ?").get(id) as Parameters<Store["requestOf"]>[0] | undefined;
+    return row ? this.requestOf(row) : undefined;
+  }
+
+  listRequests(): PaymentRequest[] {
+    const rows = this.db.prepare("SELECT * FROM requests ORDER BY created_at DESC").all() as Parameters<Store["requestOf"]>[0][];
+    return rows.map((r) => this.requestOf(r));
   }
 
   // ------------------------------------------------------------ labels

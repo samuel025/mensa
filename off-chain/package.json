@@ -36,6 +36,7 @@
     "preprod:deploy": "tsx src/deploy/cli.ts deploy",
     "preprod:distribute": "tsx src/deploy/cli.ts distribute",
     "preprod:pay": "tsx src/deploy/cli.ts pay",
+    "preprod:deposit": "tsx src/deploy/cli.ts deposit",
     "verify": "tsx src/verify-cli.ts"
   },
   "dependencies": {

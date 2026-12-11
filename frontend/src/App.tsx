@@ -7,6 +7,8 @@ import { useWallet } from "./lib/wallet";
 import { AuditPage } from "./pages/Audit";
 import { DeskPage } from "./pages/Desk";
 import { InvoicePage } from "./pages/Invoice";
+import { GetPaidPage } from "./pages/GetPaid";
+import { PayPage } from "./pages/Pay";
 import { SettingsPage } from "./pages/Settings";
 import { SuppliersPage } from "./pages/Suppliers";
 import { TeamPage } from "./pages/Team";
@@ -21,9 +23,12 @@ export function App() {
   const { path, query } = route;
 
   let page: React.ReactNode;
+  const pay = /^\/pay\/([\w-]+)$/.exec(path);
   const inv = /^\/desk\/invoice\/([\w-]+)$/.exec(path);
   if (path === "/") page = <Landing />;
   else if (path === "/desk") page = <DeskPage wallet={wallet.wallet} />;
+  else if (path === "/desk/receive") page = <GetPaidPage />;
+  else if (pay) page = <PayPage id={pay[1]} wallet={wallet.wallet} />;
   else if (path === "/desk/suppliers") page = <SuppliersPage wallet={wallet.wallet} />;
   else if (path === "/desk/settings") page = <SettingsPage wallet={wallet.wallet} />;
   else if (path === "/desk/team") page = <TeamPage wallet={wallet.wallet} />;

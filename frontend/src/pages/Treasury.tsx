@@ -8,6 +8,7 @@ import { Reveal } from "../components/ui";
 import { config } from "../config";
 import { deployment } from "../lib/deployment";
 import { short, timeUntil, units, when } from "../lib/format";
+import { loadDeposits } from "../lib/deposits";
 import { loadLiveDeskCached } from "../lib/liveDesk";
 import { providerReady, receiptSource } from "../lib/provider";
 import { Link } from "../lib/router";
@@ -32,6 +33,7 @@ export function TreasuryPage() {
     [],
   );
 
+  const deps = useAsync(() => loadDeposits(), []);
   const l = live.value;
   const cap = l?.record.desk.config.tokenCap;
 
@@ -153,6 +155,26 @@ export function TreasuryPage() {
             <p className="help">Each day counts what left the wallet to suppliers and to Mensa, against today's limit of {units(st.limit)} USDCx.</p>
           </div>
         </Reveal>
+
+        {(deps.value ?? []).length > 0 && (
+          <Reveal>
+            <div className="card" style={{ display: "grid", gap: 4 }}>
+              <h2 className="section-title">Money received</h2>
+              {(deps.value ?? []).map((d) => (
+                <div key={d.txHash} className="tx-line">
+                  <span>
+                    <b>{d.reference ?? "Deposit"}</b>
+                    <span className="help" style={{ display: "block" }}>{when(d.blockTime * 1000)}</span>
+                  </span>
+                  <span />
+                  <span>{units(d.amount)} USDCx</span>
+                  <Link to={`/verify?tx=${d.txHash}`}>Check</Link>
+                </div>
+              ))}
+              <p className="help" style={{ marginTop: 8 }}>Deposits into the treasury that name a payment request. Anyone can pay in; only the rules above govern what goes out.</p>
+            </div>
+          </Reveal>
+        )}
 
         <Reveal>
           <div className="card" style={{ display: "grid", gap: 4 }}>

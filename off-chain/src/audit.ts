@@ -1,4 +1,4 @@
-import { RECEIPT_LABEL } from "./receipt.js";
+import { DEPOSIT_LABEL, RECEIPT_LABEL } from "./receipt.js";
 
 // Audit: given an invoice file, find the on-chain payment that carries its
 // SHA-256 as a receipt. Browser-safe (fetch and WebCrypto only).
@@ -300,4 +300,48 @@ export async function listPayments(opts: {
     }
   }
   return { payments, truncated: true };
+}
+
+
+export type DepositRow = {
+  txHash: string;
+  requestId: string;
+  reference: string | null;
+  /** What the wallet gained of the payment asset, smallest unit. */
+  amount: bigint;
+  blockTime: number;
+};
+
+/**
+ * Deposits into the desk's wallet that name a payment request, read from the chain
+ * (newest first). The amount is what the wallet actually gained, not what the
+ * metadata says. A transaction that took money out of the wallet is not a deposit.
+ */
+export async function listDeposits(opts: {
+  source: ReceiptSource;
+  walletAddress: string;
+  assetUnit: string;
+  maxPages?: number;
+}): Promise<DepositRow[]> {
+  const maxPages = opts.maxPages ?? 5;
+  const out: DepositRow[] = [];
+  const sum = (xs: TxIo[]) => xs.filter((x) => x.address === opts.walletAddress).reduce((n, x) => n + x.amount.filter((a) => a.unit === opts.assetUnit).reduce((m, a) => m + BigInt(a.quantity), 0n), 0n);
+  for (let page = 1; page <= maxPages; page++) {
+    const rows = await opts.source.addressTxPage(opts.walletAddress, page);
+    if (rows.length === 0) break;
+    for (let i = 0; i < rows.length; i += 10) {
+      const batch = rows.slice(i, i + 10);
+      const metas = await Promise.all(batch.map((r) => opts.source.txMetadata(r.txHash, DEPOSIT_LABEL)));
+      for (let j = 0; j < batch.length; j++) {
+        const m = metas[j] as { id?: unknown; ref?: unknown } | null;
+        if (!m || typeof m.id !== "string") continue;
+        const io = await opts.source.txIo(batch[j].txHash);
+        const gained = sum(io.outputs) - sum(io.inputs);
+        if (gained <= 0n) continue;
+        const info = await opts.source.txInfo(batch[j].txHash);
+        out.push({ txHash: batch[j].txHash, requestId: m.id, reference: typeof m.ref === "string" ? m.ref : null, amount: gained, blockTime: info.blockTime });
+      }
+    }
+  }
+  return out;
 }

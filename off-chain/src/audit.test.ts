@@ -135,3 +135,29 @@ describe("KoiosSource", () => {
     expect(none.receipt).toBeNull();
   });
 });
+
+describe("listDeposits", () => {
+  const WALLET = "addr_test1wallet";
+  const UNIT = "aa".repeat(28) + "55";
+  const io = (address: string, q: string) => ({ address, amount: [{ unit: "lovelace", quantity: "2000000" }, { unit: UNIT, quantity: q }] });
+  const source = (txs: Record<string, { meta: unknown; inputs: ReturnType<typeof io>[]; outputs: ReturnType<typeof io>[] }>) => ({
+    addressTxPage: async (_a: string, page: number) => (page === 1 ? Object.keys(txs).map((txHash) => ({ txHash })) : []),
+    txMetadata: async (h: string, label: number) => (label === 7771 ? txs[h].meta : null),
+    txIo: async (h: string) => ({ inputs: txs[h].inputs, outputs: txs[h].outputs }),
+    txInfo: async () => ({ blockTime: 1_800_000_000, feeLovelace: "200000" }),
+  });
+
+  it("reports what the wallet gained, not what the metadata claims, and skips payments out", async () => {
+    const { listDeposits } = await import("./audit.js");
+    const rows = await listDeposits({
+      walletAddress: WALLET,
+      assetUnit: UNIT,
+      source: source({
+        in1: { meta: { id: "req-1", ref: "INV-1" }, inputs: [io(WALLET, "100"), io("addr_test1cust", "50")], outputs: [io(WALLET, "130")] },
+        out1: { meta: { id: "req-2", ref: "INV-2" }, inputs: [io(WALLET, "130")], outputs: [io(WALLET, "100"), io("addr_test1sup", "30")] },
+        none: { meta: null, inputs: [io(WALLET, "1")], outputs: [io(WALLET, "1")] },
+      }),
+    });
+    expect(rows).toEqual([{ txHash: "in1", requestId: "req-1", reference: "INV-1", amount: 30n, blockTime: 1_800_000_000 }]);
+  });
+});

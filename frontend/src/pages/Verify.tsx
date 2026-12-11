@@ -180,17 +180,38 @@ function Outcome({ r, makeReceipt }: { r: VerifyResult; makeReceipt: ((r: Verify
         </motion.span>
         <div>
           <div className="section-title" style={{ fontSize: 28, margin: 0 }}>
-            {ok ? "Verified" : r.verdict === "not_found" ? "Not found" : "Does not check out"}
+            {ok ? (r.kind === "deposit" ? "Verified deposit" : "Verified") : r.verdict === "not_found" ? "Not found" : "Does not check out"}
           </div>
           <div className="subtle">
             {ok
-              ? "This payment followed every rule of the desk."
+              ? r.kind === "deposit"
+                ? "Money was paid into the desk, and nothing else about the desk changed."
+                : "This payment followed every rule of the desk."
               : r.verdict === "not_found"
                 ? "The network has no transaction with this reference."
                 : "At least one check below failed, so do not rely on this payment."}
           </div>
         </div>
       </div>
+
+      {r.deposit && (
+        <div className="sumrows">
+          <div>
+            <span>Paid into the desk</span>
+            <span>{units(r.deposit.amount)} USDCx</span>
+          </div>
+          <div>
+            <span>For request</span>
+            <span>{r.deposit.reference ?? r.deposit.requestId.slice(0, 8)}</span>
+          </div>
+          {r.at && (
+            <div>
+              <span>When</span>
+              <span>{when(r.at * 1000)}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {p && (
         <div className="sumrows">

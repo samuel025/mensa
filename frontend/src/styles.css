@@ -2088,3 +2088,6 @@ details.more > div {
 
 .nav-links a { white-space: nowrap; }
 .nav-links { gap: clamp(10px, 1.6vw, 28px); }
+
+.apptabs a { white-space: nowrap; }
+.apptabs { gap: clamp(2px, 0.6vw, 8px); }

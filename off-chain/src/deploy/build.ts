@@ -2,6 +2,7 @@ import { deserializeDatum, type PartEntry, TxBuilder, type UTxO } from "@meshsdk
 
 import type { Desk, DeskState } from "../desk.js";
 import { periodEnd } from "../assetPeriodLimit.js";
+import { buildDepositParts } from "../deposit.js";
 import { buildPaymentParts } from "../payment.js";
 import { currentWalletUtxo, settingsUtxo } from "./chain.js";
 import { type DeploymentRecord, loadDeployment } from "./record.js";
@@ -146,4 +147,39 @@ export function refusingRule(message: string, record: DeploymentRecord): string 
   if (!m) return null;
   const name = Object.entries(record.desk.hashes).sort(([, a], [, b]) => (a < b ? -1 : 1))[Number(m[1])]?.[0];
   return name ? (RULE_NAMES[name] ?? name) : null;
+}
+
+export type BuildDepositInput = {
+  record: DeploymentRecord;
+  provider: Reader & ConstructorParameters<typeof TxBuilder>[0]["provider"];
+  /** Token units in the smallest unit (6 decimals). */
+  amount: bigint;
+  requestId: string;
+  reference: string;
+  /** Whoever pays: their address and spendable outputs. Needs no key of the desk. */
+  payer: { address: string; utxos: UTxO[] };
+};
+
+/** Build a deposit into the desk's wallet from the deployment record. Unsigned; the payer's wallet signs and submits it. */
+export async function buildDeposit(input: BuildDepositInput): Promise<{ tx: string }> {
+  const { record, provider } = input;
+  if (record.network !== "preprod") throw new Error("in-app building supports the preprod deployment only");
+  const loaded = loadDeployment(record);
+  const walletUtxo = await currentWalletUtxo(provider, record);
+  const onChain = new Set(datumScriptHashes(walletUtxo));
+  const stale = Object.entries(record.desk.hashes).filter(([, h]) => !onChain.has(h)).map(([k]) => k);
+  if (stale.length > 0) throw new Error("The desk's rules changed since this page was prepared. Reload and try again.");
+  const parts = buildDepositParts({
+    desk: loaded.desk,
+    refs: loaded.refs,
+    walletUtxo,
+    currentState: readDeskState(loaded.desk, walletUtxo),
+    amount: input.amount,
+    requestId: input.requestId,
+    reference: input.reference,
+  });
+  const { tx } = await new TxBuilder({ network: "preprod", provider }).build(parts as PartEntry[], {
+    payer: { changeAddress: input.payer.address, utxos: input.payer.utxos },
+  });
+  return { tx };
 }
