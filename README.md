@@ -4,7 +4,7 @@ A stablecoin payment desk for organisations on Cardano. Suppliers are paid in US
 
 Each payment also carries the SHA-256 of the invoice file, so anyone holding the file can later find the payment.
 
-Status: works end to end on a local devnet. The Cardano preprod deployment is not done yet; see [Status](#status).
+Status: deployed and used on the Cardano preprod test network, and tested end to end on a local devnet. The USDCx on preprod is a **mock token** we mint ourselves (real USDCx was not found on preprod); see [Status](#status) and [Deployed on preprod](#deployed-on-preprod).
 
 ## Team
 
@@ -24,7 +24,7 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | `treasury_fee`: requires the treasury output on every payment, with 13 unit tests | New |
 | Payment building from the deployment record, in the browser and the CLI (`off-chain/src/deploy/`) | New |
 | Desk composition: six scripts, reference-script deployment, payment builder with fee output and receipt metadata | New (`off-chain/src/desk*.ts`, `payment.ts`) |
-| Supplier-list change: admin swaps the allow-list script, with a before/after diff and the cap state preserved | New (`supplierChange.ts`, `deploy/suppliers.ts`, the Suppliers page) |
+| Changing the supplier list and the limits: the admin swaps the changed rule scripts, with the other rules and their state untouched (replacing a cap script restarts that period's count) | New (`supplierChange.ts`, `deploy/versions.ts`, the Suppliers and Settings pages) |
 | Signature backend: invoices, witness merging, audit log | New (`off-chain/src/server/`) |
 | Transaction decoder and invoice checks | New (`decodeTx.ts`, `rules.ts`) |
 | Audit lookup by invoice hash, with look-alike detection | New (`audit.ts`) |
