@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { contextFromRecord, verifyPayment } from "./verify.js";
+import { contextFromRecord, receiptFile, verifyPayment } from "./verify.js";
 
 // Real responses captured from Koios for the 25 USDCx payment made through the
 // app on preprod (first desk). The verifier is run against them offline.
@@ -68,5 +68,20 @@ describe("verifyPayment", () => {
     const other = await verifyPayment(TX, { ...ctx, walletAddress: ctx.treasuryAddress }, { baseUrl: "http://chain", fetch: chain().f });
     expect(other.checks.find((c) => c.id === "wallet")?.state).toBe("fail");
     expect(other.verdict).toBe("failed");
+  });
+
+  it("turns a verified payment into a receipt file an auditor can keep", async () => {
+    const r = await verifyPayment(TX, ctx, { baseUrl: "http://chain", fetch: chain().f });
+    const f = receiptFile(r, ctx);
+    expect(JSON.parse(JSON.stringify(f))).toMatchObject({
+      type: "mensa-payment-receipt",
+      verdict: "verified",
+      transaction: TX,
+      amount: "25000000",
+      mensaFee: "125000",
+      invoice: { id: "INV-001", fingerprintSha256: "f94e242653b5753dc39b70098b43a984c9ec78f89f54c453b5b0a5b0ed65a3af" },
+    });
+    expect(f.checks.every((c) => c.result !== "fail")).toBe(true);
+    expect(f.recheck).toContain(TX);
   });
 });

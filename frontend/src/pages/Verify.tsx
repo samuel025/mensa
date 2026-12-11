@@ -40,6 +40,7 @@ export function VerifyPage({ query }: { query: URLSearchParams }) {
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [over, setOver] = useState(false);
+  const [makeReceipt, setMakeReceipt] = useState<((r: VerifyResult) => string) | null>(null);
 
   const valid = /^[0-9a-f]{64}$/.test(tx);
   const supported = providerKind === "koios";
@@ -50,9 +51,11 @@ export function VerifyPage({ query }: { query: URLSearchParams }) {
     setErr(null);
     setResult(null);
     try {
-      const { contextFromRecord, verifyPayment } = await import("@mensa/verify");
+      const { contextFromRecord, verifyPayment, receiptFile } = await import("@mensa/verify");
+      const ctx = contextFromRecord(deployment);
+      setMakeReceipt(() => (r: VerifyResult) => JSON.stringify(receiptFile(r, ctx), null, 2));
       setResult(
-        await verifyPayment(hash, contextFromRecord(deployment), {
+        await verifyPayment(hash, ctx, {
           baseUrl: `${config.apiUrl}/api/chain`,
           expectInvoiceHash: file?.hash,
         }),
@@ -148,7 +151,7 @@ export function VerifyPage({ query }: { query: URLSearchParams }) {
         <div style={{ marginTop: 24 }} aria-live="polite">
           {busy && <Loading label="Reading the payment from the network" />}
           {err && <Notice kind="bad" title="Could not complete the check">{err}</Notice>}
-          {result && <Outcome r={result} />}
+          {result && <Outcome r={result} makeReceipt={makeReceipt} />}
         </div>
 
         <p className="help" style={{ marginTop: 28, lineHeight: 1.6 }}>
@@ -160,7 +163,7 @@ export function VerifyPage({ query }: { query: URLSearchParams }) {
   );
 }
 
-function Outcome({ r }: { r: VerifyResult }) {
+function Outcome({ r, makeReceipt }: { r: VerifyResult; makeReceipt: ((r: VerifyResult) => string) | null }) {
   const ok = r.verdict === "verified";
   const p = r.payment;
   return (
@@ -227,6 +230,26 @@ function Outcome({ r }: { r: VerifyResult }) {
           </motion.li>
         ))}
       </ul>
+
+      {r.verdict !== "not_found" && makeReceipt && (
+        <div className="no-print" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <button
+            className="btn btn-lg"
+            onClick={() => {
+              const url = URL.createObjectURL(new Blob([makeReceipt(r)], { type: "application/json" }));
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `mensa-receipt-${r.txHash.slice(0, 12)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            Download receipt
+          </button>
+          <button className="btn btn-lg" onClick={() => window.print()}>Print or save as PDF</button>
+          <span className="help" style={{ alignSelf: "center" }}>A record to hand to an auditor. They can repeat the check without Mensa.</span>
+        </div>
+      )}
 
       <details className="more">
         <summary>Technical details</summary>

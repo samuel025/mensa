@@ -2080,3 +2080,11 @@ details.more > div {
     gap: 6px;
   }
 }
+
+@media print {
+  .app-nav, header, nav, footer, .no-print, .seg, .app-footer, details.more, .btn { display: none !important; }
+  .card { box-shadow: none !important; border: 1px solid #ccc !important; }
+}
+
+.nav-links a { white-space: nowrap; }
+.nav-links { gap: clamp(10px, 1.6vw, 28px); }

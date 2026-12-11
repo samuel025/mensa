@@ -242,3 +242,48 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
     approvedBy,
   };
 }
+
+export type PaymentReceiptFile = {
+  type: "mensa-payment-receipt";
+  version: 1;
+  verdict: VerifyResult["verdict"];
+  network: string;
+  transaction: string;
+  block: number | null;
+  paidAt: string | null;
+  wallet: string;
+  supplier: string | null;
+  asset: string;
+  amount: string | null;
+  mensaFee: string | null;
+  invoice: { id: string | null; fingerprintSha256: string | null } | null;
+  approvedByKeyHashes: string[];
+  checks: { label: string; result: CheckState; detail?: string }[];
+  recheck: string;
+};
+
+/**
+ * A self-contained record of a verified payment, to hand to an auditor. It is a
+ * snapshot of what the check found; the chain stays the authority, and the
+ * `recheck` line says how to repeat the check without Mensa.
+ */
+export function receiptFile(r: VerifyResult, ctx: VerifyContext, network = "cardano-preprod"): PaymentReceiptFile {
+  return {
+    type: "mensa-payment-receipt",
+    version: 1,
+    verdict: r.verdict,
+    network,
+    transaction: r.txHash,
+    block: r.block,
+    paidAt: r.at ? new Date(r.at * 1000).toISOString() : null,
+    wallet: ctx.walletAddress,
+    supplier: r.payment?.supplier ?? null,
+    asset: ctx.assetUnit,
+    amount: r.payment ? r.payment.amount.toString() : null,
+    mensaFee: r.payment ? r.payment.fee.toString() : null,
+    invoice: r.invoice ? { id: r.invoice.id, fingerprintSha256: r.invoice.hash } : null,
+    approvedByKeyHashes: r.approvedBy,
+    checks: r.checks.map((c) => ({ label: c.label, result: c.state, ...(c.detail ? { detail: c.detail } : {}) })),
+    recheck: `npm run verify -- ${r.txHash}   (in off-chain/ of the Mensa repository), or look the transaction up on any Cardano preprod explorer; amounts are in the asset's smallest unit (6 decimals).`,
+  };
+}
