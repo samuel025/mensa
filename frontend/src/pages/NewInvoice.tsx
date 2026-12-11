@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { hashFile } from "@mensa/audit";
+import { hashFile, lookupReceipt } from "@mensa/audit";
 
 import { Notice } from "../components/bits";
 import { Arrow, Reveal } from "../components/ui";
@@ -9,6 +9,7 @@ import { deployment } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
 import { parseUnits, units } from "../lib/format";
 import { loadLiveDeskCached } from "../lib/liveDesk";
+import { receiptSource, providerReady } from "../lib/provider";
 import { go, Link } from "../lib/router";
 
 export function NewInvoicePage({ query }: { query: URLSearchParams }) {
@@ -38,6 +39,22 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
   useEffect(() => {
     if (!supplier && suppliers.length > 0) setSupplier(suppliers[0]);
   }, [suppliers, supplier]);
+
+  // Has this exact invoice file already been paid by the desk? Read from the chain, not from our records.
+  const [paid, setPaid] = useState<{ txHash: string; invoiceId: string | null } | "unknown" | null>(null);
+  const [override, setOverride] = useState(false);
+  useEffect(() => {
+    setPaid(null);
+    setOverride(false);
+    if (!file || !deployment || !providerReady) return;
+    let live = true;
+    lookupReceipt({ source: receiptSource(), fileHash: file.hash, walletAddress: deployment.wallet.address })
+      .then((r) => live && setPaid(r.receipt ? { txHash: r.receipt.txHash, invoiceId: r.receipt.invoiceId } : r.truncated ? "unknown" : null))
+      .catch(() => live && setPaid("unknown"));
+    return () => {
+      live = false;
+    };
+  }, [file?.hash]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function take(f: File | undefined) {
     if (!f) return;
@@ -145,9 +162,21 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
               </span>
             )}
           </div>
+          {paid && paid !== "unknown" && (
+            <Notice kind="warn" title="This invoice looks already paid">
+              The network shows a payment from your desk for this exact file{paid.invoiceId ? ` (${paid.invoiceId})` : ""}. Paying it again would send the money twice.{" "}
+              <Link to={`/verify?tx=${paid.txHash}`}>See that payment</Link>
+              <label style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center" }}>
+                <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} /> This is a different payment for the same file, continue anyway
+              </label>
+            </Notice>
+          )}
+          {paid === "unknown" && (
+            <Notice kind="info">We could not tell whether this invoice has been paid before. Check the Proof of payment page if you are unsure.</Notice>
+          )}
           {err && <Notice kind="bad">{err}</Notice>}
           <div>
-            <button className="btn btn-aqua btn-lg" disabled={busy || !file || !value || !deskId || !supplier}>
+            <button className="btn btn-aqua btn-lg" disabled={busy || !file || !value || !deskId || !supplier || (paid !== null && paid !== "unknown" && !override)}>
               {busy ? "Saving…" : "Continue"} <Arrow />
             </button>
           </div>

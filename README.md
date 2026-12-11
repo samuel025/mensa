@@ -171,9 +171,17 @@ A refused payment is rejected when the transaction's scripts are evaluated, befo
 - Not done: the emergency close flow, and changing the approvers or how many must approve (the settings output allows it through a propose-and-apply step with a delay, but there is no screen for it).
 - Wallet connection and signing in the browser are implemented but have only been exercised through the underlying functions, not with a live wallet extension.
 
-## Limits
+## Known limits
 
-These are written up in [`docs/SECURITY.md`](docs/SECURITY.md). In short:  the wallet's admin key can change the rules and withdraw everything; approvers must read what they sign; a receipt proves a payment against a file, not delivery of goods; the ContractsLibrary release used is a preview.
+Written up in more detail in [`docs/SECURITY.md`](docs/SECURITY.md). What this does not do:
+
+- **It does not stop the same invoice being paid twice on chain.** The approvers sign the exact transaction, so the amount and supplier cannot change after approval. But the chain does not remember which invoices were paid. Before a payment is created, the app checks the chain for a payment from the desk that carries the same invoice file fingerprint and warns, and the user must confirm to go on. That is a check in the app, not a rule of the wallet. A stricter version needs an on-chain set of paid invoices, which we did not build.
+- **One payment at a time.** The wallet is a single UTxO, so two payments built from the same state cannot both succeed (tested on the devnet). The second must be rebuilt.
+- **The admin key is powerful.** It can change the suppliers and limits, and can remove a rule altogether, which would reset the day's spending count. Use a multi-signature admin. A limit change through the app keeps the count; the ADA limit cannot be changed in the app.
+- **Approvers must read what they sign.** The app decodes the transaction and checks it against the invoice, but a wallet signs whatever it is given.
+- **A receipt proves a payment matches a file**, not that goods were delivered or the invoice was honest.
+- **The token is a mock USDCx** on preprod, and the ContractsLibrary release used is a preview. Our new scripts have had no independent audit.
+- **Changing the approvers or the threshold has no screen** (the settings output allows it with a delay, and it is untested).
 
 ## Layout
 

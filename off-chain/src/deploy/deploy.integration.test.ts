@@ -190,11 +190,20 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
 
     // The cap state survived the swap, and the new supplier is paid using only the resolved record.
     expect(readDeskState(loadDeployment(live.record).desk, after).token.accSpend).toBeGreaterThan(0);
+    // Two payments built against the same wallet output cannot both land: the wallet is a
+    // single UTxO, so the second one spends an output that is already gone. Both are
+    // signed; the first is submitted, then the second is refused by the node.
     const second = await payTo(live.record, supplier2.address);
+    const rival = await payTo(live.record, supplier2.address, 6);
     let signed2 = await buildWith(provider, a1, second.parts);
-    for (const s of [a1, a2]) signed2 = await s.wallet.signTx(signed2, true);
+    let signedRival = await buildWith(provider, a1, rival.parts);
+    for (const s of [a1, a2]) {
+      signed2 = await s.wallet.signTx(signed2, true);
+      signedRival = await s.wallet.signTx(signedRival, true);
+    }
     const secondHash = await a1.wallet.submitTx(signed2);
     await waitForTx(provider, secondHash);
+    await expect(a1.wallet.submitTx(signedRival)).rejects.toThrow();
     const got = (await provider.fetchUTxOs(secondHash))
       .filter((u) => u.output.address === supplier2.address)
       .flatMap((u) => u.output.amount)
