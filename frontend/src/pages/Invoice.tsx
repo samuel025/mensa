@@ -10,7 +10,8 @@ import { config, deskConfigured } from "../config";
 import { api, type DeskRecord, type InvoiceStatus, type InvoiceView } from "../lib/api";
 import { deployment } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
-import { short, units, when } from "../lib/format";
+import { short, timeUntil, units, when } from "../lib/format";
+import { loadLiveDeskCached } from "../lib/liveDesk";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
@@ -332,6 +333,13 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
   const supplier = nameOf(inv.supplierAddress);
   const tx = decoded && "tx" in decoded ? decoded.tx : null;
   const r = check?.reading;
+  // What this payment does to today's limit, read from the wallet on the network.
+  const [room, setRoom] = useState<{ left: bigint; limit: bigint; resetsAt: number } | null>(null);
+  useEffect(() => {
+    loadLiveDeskCached()
+      .then((l) => l && setRoom({ left: l.status.limit - l.status.used - BigInt(inv.amount) - fee, limit: l.status.limit, resetsAt: l.status.resetsAt }))
+      .catch(() => undefined);
+  }, [inv.amount, fee]);
   const items: { state: "ok" | "bad" | "wait"; text: string }[] = !tx || !r
     ? [{ state: "wait", text: "Reading the payment…" }]
     : [
@@ -347,6 +355,13 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
         r.strangers.length === 0
           ? { state: "ok", text: "No money goes to anyone else" }
           : { state: "bad", text: `Money would also go to ${r.strangers.length} address${r.strangers.length > 1 ? "es" : ""} you do not know` },
+        ...(room && inv.status !== "paid"
+          ? [
+              room.left >= 0n
+                ? { state: "ok" as const, text: `${units(room.left)} of the ${units(room.limit)} USDCx daily limit is left after this payment (it starts again ${timeUntil(room.resetsAt)})` }
+                : { state: "bad" as const, text: `This is over today's limit by ${units(-room.left)} USDCx: the wallet will refuse it until the limit starts again ${timeUntil(room.resetsAt)}` },
+            ]
+          : []),
       ];
   return (
     <div className="card" style={{ display: "grid", gap: 18 }}>
