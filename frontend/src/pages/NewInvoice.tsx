@@ -94,7 +94,7 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
           <div className="app-head">
             <div>
               <div className="eyebrow" style={{ marginBottom: 12 }}>
-                <Link to="/desk">Payments</Link> / New
+                <Link to="/desk/payments">Payments</Link> / New
               </div>
               <h1>New payment</h1>
               <p className="subtle" style={{ marginTop: 12 }}>

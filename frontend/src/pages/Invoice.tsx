@@ -159,7 +159,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
         <div className="app-head">
           <div>
             <div className="eyebrow" style={{ marginBottom: 12 }}>
-              <Link to="/desk">Payments</Link> / {inv.invoiceNumber}
+              <Link to="/desk/payments">Payments</Link> / {inv.invoiceNumber}
             </div>
             <h1>
               Pay {supplier}

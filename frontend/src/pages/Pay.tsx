@@ -4,12 +4,10 @@ import { Loading, Notice } from "../components/bits";
 import { Arrow, Reveal } from "../components/ui";
 import { api } from "../lib/api";
 import { friendlyError } from "../lib/applyChange";
-import { config } from "../config";
 import { deployment } from "../lib/deployment";
+import { depositError, sendDeposit } from "../lib/depositFlow";
 import { loadDeposits, settled } from "../lib/deposits";
 import { short, units, when } from "../lib/format";
-import { loadLiveDeskCached } from "../lib/liveDesk";
-import { builderProvider } from "../lib/provider";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
@@ -43,31 +41,10 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
     setBusy(true);
     setErr(null);
     try {
-      if (wallet.networkId !== 0) throw new Error("Switch your wallet to the Cardano preprod test network, then try again.");
-      setStep("building");
-      const live = await loadLiveDeskCached(true);
-      if (!live) throw new Error("This page is not connected to a desk.");
-      const [{ buildDeposit }, provider, mesh] = await Promise.all([import("@mensa/deploy/build"), builderProvider(), import("@meshsdk/core")]);
-      const utxos = await provider.fetchAddressUTxOs(wallet.address);
-      const held = utxos.flatMap((u) => u.output.amount).filter((a) => a.unit === config.assetUnit).reduce((n, a) => n + BigInt(a.quantity), 0n);
-      if (utxos.length === 0) throw new Error("Your wallet has no test ADA on preprod to pay the network fee.");
-      if (held < amount) throw new Error(`Your wallet holds ${units(held)} USDCx on preprod, and this request is for ${units(amount)}.`);
-      const { tx } = await buildDeposit({
-        record: live.record,
-        provider: provider as never,
-        amount,
-        requestId: r.id,
-        reference: r.reference,
-        payer: { address: wallet.address, utxos },
-      });
-      setStep("signing");
-      const witness = await wallet.api.signTx(tx, true);
-      await wallet.api.submitTx(await mesh.addWitnesses(tx, witness));
-      setStep("waiting");
+      await sendDeposit({ wallet, amount, requestId: r.id, reference: r.reference, step: (x) => setStep(x === "submitted" ? "waiting" : x) });
     } catch (e) {
       setStep("idle");
-      const m = e instanceof Error ? e.message : "";
-      setErr(/UTxO|spent|BadInputs|conflict/i.test(m) ? "The desk was busy with another payment at that moment. Please press Pay again." : friendlyError(e));
+      setErr(depositError(e, friendlyError));
     } finally {
       setBusy(false);
     }

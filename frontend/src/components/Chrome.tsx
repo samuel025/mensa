@@ -139,7 +139,10 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
         </Link>
         {isPay ? null : inApp ? (
           <nav className="apptabs" aria-label="Desk">
-            <Link to="/desk" aria-current={path === "/desk" || path.startsWith("/desk/invoice") || path === "/desk/new" ? "page" : undefined}>
+            <Link to="/desk" aria-current={path === "/desk" ? "page" : undefined}>
+              Home
+            </Link>
+            <Link to="/desk/payments" aria-current={path === "/desk/payments" || path.startsWith("/desk/invoice") || path === "/desk/new" ? "page" : undefined}>
               Payments
             </Link>
             <Link to="/desk/receive" aria-current={path === "/desk/receive" ? "page" : undefined}>
@@ -153,12 +156,6 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
             </Link>
             <Link to="/desk/settings" aria-current={path === "/desk/settings" ? "page" : undefined}>
               Settings
-            </Link>
-            <Link to="/verify" aria-current={path === "/verify" || path === "/audit" ? "page" : undefined}>
-              Proof of payment
-            </Link>
-            <Link to="/treasury" aria-current={path === "/treasury" ? "page" : undefined}>
-              Public page
             </Link>
           </nav>
         ) : (
@@ -233,6 +230,8 @@ export function AppFooter() {
         <span style={{ display: "flex", gap: 20 }}>
           <a href={`${config.repoUrl}/tree/main/spec`} target="_blank" rel="noreferrer">How it works</a>
           <a href={config.repoUrl} target="_blank" rel="noreferrer">Source</a>
+          <Link to="/treasury">Public page</Link>
+          <Link to="/verify">Check a payment</Link>
           <Link to="/">Home</Link>
         </span>
       </div>

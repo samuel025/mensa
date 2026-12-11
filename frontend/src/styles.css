@@ -2091,3 +2091,26 @@ details.more > div {
 
 .apptabs a { white-space: nowrap; }
 .apptabs { gap: clamp(2px, 0.6vw, 8px); }
+
+.linkgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.linkgrid a {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--cloud);
+  text-decoration: none;
+  color: inherit;
+}
+.linkgrid a:hover {
+  background: #e9edf0;
+}
+.linkgrid small {
+  color: var(--slate);
+  font-size: 13px;
+}

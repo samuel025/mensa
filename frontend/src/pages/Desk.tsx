@@ -221,7 +221,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 type Row = { name: string; address: string; keyHash: string };
 
 /** First-run setup: name the desk and who approves, then pick how many must agree. */
-function CreateDesk({ onDone }: { onDone: (d: DeskRecord) => void }) {
+export function CreateDesk({ onDone }: { onDone: (d: DeskRecord) => void }) {
   const { nameOf, rename } = useDirectory();
   const [name, setName] = useState(deployment ? "Accounts payable" : "");
   const [rows, setRows] = useState<Row[]>([]);
