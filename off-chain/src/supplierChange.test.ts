@@ -46,9 +46,12 @@ describe("withSuppliers", () => {
   it("treats a list that only adds the treasury as no change, since it is always allowed", () => {
     expect(withSuppliers(desk, [A, B]).hashes.recipients).toBe(desk.hashes.recipients);
   });
-  it("refuses an empty list and non-addresses", () => {
-    expect(() => withSuppliers(desk, [])).toThrow();
+  it("refuses non-addresses, and allows an empty list, which pauses the desk", () => {
     expect(() => withSuppliers(desk, ["nonsense"])).toThrow();
+    const paused = withSuppliers(desk, []);
+    expect(paused.config.suppliers).toEqual([]);
+    expect(paused.hashes.recipients).not.toBe(desk.hashes.recipients);
+    expect(paused.hashes.tokenCap).toBe(desk.hashes.tokenCap); // only the allow-list changes
   });
   it("keeps the datum identical apart from the swapped hash", () => {
     const next = withSuppliers(desk, [A, C]);

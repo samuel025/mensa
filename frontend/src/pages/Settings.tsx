@@ -211,6 +211,10 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
         </Reveal>
 
         <Reveal delay={0.05}>
+          <PauseCard live={live} wallet={wallet} isAdmin={isAdmin} reload={reload} />
+        </Reveal>
+
+        <Reveal delay={0.05}>
           <div className="card" style={{ display: "grid", gap: 18 }}>
             <div>
               <h2 className="section-title">Change the limits</h2>
@@ -312,5 +316,66 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
         </Reveal>
       </div>
     </Shell>
+  );
+}
+
+/** Pause: swap the supplier list for an empty one, so nobody can be paid until it is restored. */
+function PauseCard({ live, wallet, isAdmin, reload }: { live: LiveDesk; wallet: Wallet | null; isAdmin: boolean; reload: () => Promise<void> }) {
+  const paused = live.record.desk.config.suppliers.length === 0;
+  const [steps, setSteps] = useState<Step[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // What to restore: the newest list that was not empty, from the history, else the one first deployed.
+  const before = useMemo(() => live.versions.find((v) => v.createdAt && v.suppliers.length > 0)?.suppliers ?? live.baseline.suppliers, [live]);
+
+  async function go() {
+    if (!wallet) return;
+    setBusy(true);
+    setErr(null);
+    setSteps(CHANGE_STEPS.map((label) => ({ label, state: "todo" })));
+    try {
+      await applyRulesChange({
+        wallet,
+        live,
+        change: { suppliers: paused ? before : [] },
+        mark: (i, state, detail) => setSteps((s) => s && s.map((x, n) => (n === i ? { ...x, state, detail } : x))),
+      });
+      await reload();
+    } catch (e) {
+      setErr(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const blocked = !wallet ? "Connect the administrator's wallet to do this." : !isAdmin ? "Only the administrator can pause or resume payments." : !live.verified ? "The settings on the network do not match this app's record. Reload the page." : null;
+  return (
+    <div className="card" style={{ display: "grid", gap: 14 }}>
+      <div>
+        <h2 className="section-title">{paused ? "Payments are paused" : "Pause payments"}</h2>
+        <p className="subtle">
+          {paused
+            ? "No supplier can be paid right now: the desk's own rules refuse every payment. Resuming restores the supplier list that was in force before."
+            : "An emergency stop. The desk's rules will refuse every payment, to anyone, until you resume. Money stays in the wallet and nothing is lost."}
+        </p>
+      </div>
+      {steps && (
+        <ul className="checks">
+          {steps.map((x) => (
+            <li key={x.label} className={x.state === "failed" ? "bad" : x.state === "todo" || x.state === "doing" ? "wait" : ""}>
+              <span className="mark">{x.state === "done" ? "✓" : x.state === "failed" ? "!" : "…"}</span>
+              <span>{x.label}{x.detail ? <span className="help" style={{ display: "block" }}>{x.detail}</span> : null}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {err && <Notice kind="bad">{err}</Notice>}
+      {blocked && <span className="help">{blocked}</span>}
+      <div>
+        <button className={paused ? "btn btn-aqua btn-lg" : "btn btn-lg"} disabled={busy || Boolean(blocked) || (paused && before.length === 0)} onClick={() => void go()}>
+          {busy ? "Waiting for your wallet…" : paused ? "Resume payments" : "Pause payments"}
+        </button>
+      </div>
+    </div>
   );
 }

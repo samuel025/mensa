@@ -87,6 +87,7 @@ export function TreasuryPage() {
             <p className="subtle" style={{ marginTop: 12, maxWidth: 600 }}>
               The rules below are enforced by the treasury's wallet on the Cardano network, and everything on this page is read from the network, not from Mensa's records.
             </p>
+            {cfg.suppliers.length === 0 && <p style={{ marginTop: 10 }}><b>Payments are paused.</b> The wallet refuses every payment until the administrator resumes them.</p>}
             <p className="help mono" style={{ marginTop: 8, wordBreak: "break-all" }}>{l.record.wallet.address}</p>
           </div>
         </div>

@@ -28,7 +28,7 @@ export function supplierDiff(before: string[], after: string[]): SupplierDiff {
 /** The same desk with a different supplier list; nothing else changes. */
 export function withSuppliers(desk: Desk, suppliers: string[]): Desk {
   const unique = [...new Set(suppliers)];
-  if (unique.length === 0) throw new Error("a desk needs at least one supplier");
+  // An empty list is allowed: it pauses the desk, because nobody is then payable.
   if (unique.some((s) => !s.startsWith("addr"))) throw new Error("suppliers must be bech32 addresses");
   return buildDesk({ ...desk.config, suppliers: unique });
 }

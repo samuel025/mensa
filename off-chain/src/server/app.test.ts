@@ -191,7 +191,7 @@ describe("desk versions", () => {
       expect(list[0].limits.tokenMax).toBe(400_000_000);
       const good = v("11".repeat(28));
       for (const bad of [
-        { ...good, suppliers: [] },
+        { ...good, suppliers: Array.from({ length: 201 }, (_, i) => `addr_test1x${i}`) },
         { ...good, suppliers: ["not-an-address"] },
         { ...good, hashes: { ...good.hashes, tokenCap: "zz" } },
         { ...good, limits: { ...good.limits, tokenMax: -5 } },
@@ -202,6 +202,8 @@ describe("desk versions", () => {
       ]) {
         expect((await post(bad)).status).toBe(400);
       }
+      // A paused desk has no suppliers; that is a valid version.
+      expect((await post({ ...v("33".repeat(28)), suppliers: [] })).status).toBe(201);
     } finally {
       server.close();
     }

@@ -264,5 +264,24 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     let bigSigned = big;
     for (const s of [a1, a2]) bigSigned = await s.wallet.signTx(bigSigned, true);
     await waitForTx(provider, await a1.wallet.submitTx(bigSigned));
+
+    // Pause: the admin swaps the supplier list for an empty one. Nobody is payable, so
+    // even a payment to a supplier that was listed a moment ago is refused by the allow-list.
+    const listed = afterRaise.record.desk.config.suppliers;
+    const pausedChange = await applyChange(afterRaise.record, { suppliers: [] });
+    expect(pausedChange.planned.changed).toEqual(["recipients"]);
+    const pausedLive = resolveLiveDesk(record, [pausedChange.version, raised.version, lowered.version, version], await currentWalletUtxo(provider, record));
+    expect(pausedLive.verified).toBe(true);
+    expect(pausedLive.record.desk.config.suppliers).toEqual([]);
+    await expect(payAmount(pausedLive.record, 1)).rejects.toThrow(pausedLive.record.desk.hashes.recipients);
+    // Resume with the list that was in force before.
+    const resumed = await applyChange(pausedLive.record, { suppliers: listed });
+    const resumedLive = resolveLiveDesk(record, [resumed.version, pausedChange.version, raised.version, lowered.version, version], await currentWalletUtxo(provider, record));
+    expect(resumedLive.verified).toBe(true);
+    expect(resumedLive.record.desk.config.suppliers).toEqual(listed);
+    const afterResume = await payAmount(resumedLive.record, 1);
+    let afterResumeSigned = afterResume;
+    for (const s of [a1, a2]) afterResumeSigned = await s.wallet.signTx(afterResumeSigned, true);
+    await waitForTx(provider, await a1.wallet.submitTx(afterResumeSigned));
   }, 900_000);
 });

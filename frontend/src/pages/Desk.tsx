@@ -59,6 +59,14 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
         </div>
       </Reveal>
 
+      {live.value && live.value.record.desk.config.suppliers.length === 0 && (
+        <div style={{ marginBottom: 20 }}>
+          <Notice kind="warn" title="Payments are paused">
+            The desk's rules refuse every payment until the administrator resumes them. <Link to="/desk/settings">Open settings</Link>
+          </Notice>
+        </div>
+      )}
+
       {needMe.length > 0 && (
         <Reveal>
           <div className="card" style={{ marginBottom: 20, background: "#fff9e6", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>

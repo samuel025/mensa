@@ -103,6 +103,13 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
             </div>
           </div>
         </Reveal>
+        {suppliers.length === 0 && deployment && (
+          <div style={{ marginBottom: 16 }}>
+            <Notice kind="warn" title="Payments are paused">
+              The desk is not paying anyone right now. You can prepare a payment, but it will be refused until the administrator resumes payments in <Link to="/desk/settings">settings</Link>.
+            </Notice>
+          </div>
+        )}
         {!deskId && !firstDesk && (
           <div style={{ marginBottom: 16 }}>
             <Notice kind="warn">Set up your desk first, then add a payment.</Notice>

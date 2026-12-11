@@ -140,11 +140,10 @@ export function createApp(deps: AppDeps) {
         const list = body.suppliers;
         if (
           !Array.isArray(list) ||
-          list.length === 0 ||
           list.length > 200 ||
           !list.every((a) => typeof a === "string" && a.startsWith("addr") && a.length <= 120)
         ) {
-          throw new HttpError(400, "suppliers must be a list of 1 to 200 bech32 addresses");
+          throw new HttpError(400, "suppliers must be a list of up to 200 bech32 addresses (an empty list means the desk is paused)");
         }
         const lim = body.limits as Record<string, unknown> | undefined;
         const limits = { tokenMax: lim?.tokenMax, adaMax: lim?.adaMax, maxFee: lim?.maxFee };
