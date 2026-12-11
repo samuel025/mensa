@@ -2,6 +2,8 @@
 
 A stablecoin payment desk for organisations on Cardano. Suppliers are paid in USDCx from a smart wallet whose rules are enforced by the wallet's own scripts: M-of-N approvals, a supplier allow-list, an asset allow-list, a spending cap per period, a 0.5% fee to a treasury, and a ceiling on the network fee. A payment that breaks one of these is an invalid transaction, not a request someone can approve by mistake.
 
+**Try it:** https://mensapay.vercel.app. No wallet needed to look around: the [public treasury](https://mensapay.vercel.app/#/treasury) shows the live preprod desk, and [Proof of payment](https://mensapay.vercel.app/#/verify?tx=985fa9b410118737e1e6a3ca8225b83d5baae5fed40e463befa3cb665e2d1173) checks a real payment from the chain alone. Approving or sending a payment needs a CIP-30 wallet on preprod and the desk's approver keys. The first load can take up to a minute while the backend wakes (see [`docs/DEPLOY.md`](docs/DEPLOY.md)).
+
 Each payment also carries the SHA-256 of the invoice file, so anyone holding the file can later find the payment.
 
 Status: deployed and used on the Cardano preprod test network, and tested end to end on a local devnet. The USDCx on preprod is a **mock token** we mint ourselves (real USDCx was not found on preprod); see [Status](#status) and [Deployed on preprod](#deployed-on-preprod).
