@@ -5,7 +5,7 @@ services:
     name: mensa-backend
     runtime: node
     rootDir: off-chain
-    buildCommand: npm ci && npm run bundle-blueprint
+    buildCommand: npm install --no-audit --no-fund && npm run bundle-blueprint
     startCommand: npm run server
     envVars:
       - key: NODE_VERSION

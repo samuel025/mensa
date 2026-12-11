@@ -1,5 +1,5 @@
 {
-  "installCommand": "cd off-chain && npm ci && cd ../frontend && npm ci",
+  "installCommand": "cd off-chain && npm install --no-audit --no-fund && cd ../frontend && npm install --no-audit --no-fund",
   "buildCommand": "cd off-chain && npm run bundle-blueprint && cd ../frontend && npm run build",
   "outputDirectory": "frontend/dist",
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
