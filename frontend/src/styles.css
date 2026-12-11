@@ -2032,3 +2032,35 @@ details.more > div {
   background: #fde4e4;
   color: #b3262b;
 }
+
+.compare {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.compare th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--slate);
+  padding: 0 8px 8px 0;
+}
+.compare td {
+  padding: 10px 8px 10px 0;
+  border-top: 1px solid var(--cloud);
+  vertical-align: top;
+}
+.compare td:first-child {
+  color: var(--slate);
+}
+.compare td:last-child {
+  width: 24px;
+  font-weight: 700;
+  color: #1a6b2a;
+}
+.compare tr.bad td {
+  color: #b3262b;
+}
+.compare tr.bad td:last-child {
+  color: #b3262b;
+}

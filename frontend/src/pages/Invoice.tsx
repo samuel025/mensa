@@ -363,6 +363,36 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
             ]
           : []),
       ];
+  const asset = deployment?.asset.unit;
+  const supplierOuts = tx ? tx.outputs.filter((o) => o.address === inv.supplierAddress) : [];
+  const supplierOnlyAsset = supplierOuts.length > 0 && supplierOuts.every((o) => o.assets.length > 0 && o.assets.every((a) => a.unit === asset));
+  const paid = r && r.supplierPaid.length === 1 ? r.supplierPaid[0] : null;
+  const maxFee = deployment?.desk.config.maxFee;
+  const ada = (l: bigint) => `${(Number(l) / 1e6).toFixed(3)} ADA`;
+  const rows: { what: string; invoice: string; actual: string; same: boolean | null }[] =
+    tx && r
+      ? [
+          { what: "Supplier", invoice: supplier, actual: paid ? nameOf(paid.address) : "not one supplier", same: paid?.address === inv.supplierAddress },
+          { what: "Amount to supplier", invoice: `${units(inv.amount)} USDCx`, actual: paid ? `${units(paid.amount)} USDCx` : "-", same: paid ? paid.amount === BigInt(inv.amount) : false },
+          {
+            what: "Asset",
+            invoice: "USDCx",
+            actual: supplierOnlyAsset ? "USDCx" : "a different asset",
+            same: supplierOnlyAsset,
+          },
+          { what: "Mensa fee", invoice: `${units(fee)} USDCx`, actual: `${units(r.feePaid)} USDCx`, same: r.feePaid === fee },
+          {
+            what: "Network fee",
+            invoice: maxFee ? `up to ${ada(BigInt(maxFee))}` : "-",
+            actual: ada(tx.feeLovelace),
+            same: maxFee ? tx.feeLovelace <= BigInt(maxFee) : null,
+          },
+          ...(room && inv.status !== "paid"
+            ? [{ what: "Daily limit left after this", invoice: `${units(room.limit)} USDCx a day`, actual: `${units(room.left < 0n ? 0n : room.left)} USDCx`, same: room.left >= 0n }]
+            : []),
+        ]
+      : [];
+  const differs = rows.some((x) => x.same === false);
   return (
     <div className="card" style={{ display: "grid", gap: 18 }}>
       <div>
@@ -370,6 +400,33 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
         <p className="subtle">Mensa read the payment itself, in this browser, and compared it with the invoice.</p>
       </div>
       {decoded && "error" in decoded && <Notice kind="bad">{decoded.error}</Notice>}
+      {rows.length > 0 && (
+        <div>
+          <table className="compare">
+            <thead>
+              <tr>
+                <th></th>
+                <th>The invoice says</th>
+                <th>The payment does</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((x) => (
+                <tr key={x.what} className={x.same === false ? "bad" : ""}>
+                  <td>{x.what}</td>
+                  <td>{x.invoice}</td>
+                  <td>{x.actual}</td>
+                  <td>{x.same === null ? "" : x.same ? "✓" : "!"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="help" style={{ marginTop: 10 }}>
+            {differs ? "The payment differs from what was proposed. Do not approve it." : "The payment is the same as the one proposed: nothing has changed since the invoice was registered."}
+          </p>
+        </div>
+      )}
       <ul className="checks">
         {items.map((it, i) => (
           <motion.li key={i} className={it.state === "bad" ? "bad" : it.state === "wait" ? "wait" : ""} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.06 }}>
