@@ -290,7 +290,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                     <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired || outdated} onClick={() => void send()}>
                       {busy === "send" ? "Sending…" : inv.lines ? `Send ${money(inv.amount, inv.unit)} in ${inv.lines.length} payments` : `Send ${money(inv.amount, inv.unit)} to ${supplier}`} <Arrow />
                     </button>
-                    <span className="help">Everyone has approved. Anyone with a connected wallet can send it, and the desk's rules are checked once more as it goes.</span>
+                    <span className="help">Everyone has approved. Anyone on the desk can send it, and the desk's rules are checked once more as it goes.</span>
                   </div>
                 )}
                 {inv.status === "paid" && inv.txHash && (

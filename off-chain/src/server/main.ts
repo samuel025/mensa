@@ -30,6 +30,7 @@ const handler = createApp({
   chainToken: process.env.KOIOS_TOKEN || undefined,
   teamOf: teamReader(process.env.KOIOS_URL || undefined, process.env.KOIOS_TOKEN || undefined),
   demoRecord: demoRecord(),
+  signIn: true,
 });
 
 createServer((req, res) => void handler(req, res)).listen(port, () => {

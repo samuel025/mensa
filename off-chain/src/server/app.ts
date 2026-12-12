@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { adminKeyHashes, sharedAdminProblems } from "../adminPolicy.js";
 import { type BatchLine, MAX_BATCH_LINES, totalOf } from "../batch.js";
 import { loadDeployment, type DeploymentRecord } from "../deploy/record.js";
+import { challenges, type MessageVerifier, newToken, SESSION_MS, tokenHash, verifyMessage } from "./auth.js";
 import type { Desk, Invoice, Proposal, Store } from "./db.js";
 import { chainTarget, ProxyRefused } from "./chainProxy.js";
 import type { Signatures } from "./signatures.js";
@@ -35,6 +36,14 @@ export type AppDeps = {
   teamOf?: (record: DeploymentRecord) => Promise<{ members: string[]; threshold: number }>;
   /** The record of the desk that ships with the app, which nobody publishes. */
   demoRecord?: DeploymentRecord;
+  /**
+   * Require a wallet sign-in for every change, and membership of the desk
+   * changed. The server entry point always sets it; leaving it out is for tests
+   * of the routes themselves.
+   */
+  signIn?: boolean;
+  /** Injectable for tests. */
+  verify?: MessageVerifier;
 };
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -152,10 +161,83 @@ export function createApp(deps: AppDeps) {
     return r;
   }
 
-  async function route(method: string, path: string, query: URLSearchParams, body: Json): Promise<{ status: number; body: unknown }> {
+  const pending = challenges(now);
+
+  /**
+   * The keys that may change a desk's records: its administrators and its
+   * approvers. Null when no record is known for the wallet, so there is nobody
+   * to compare with.
+   */
+  async function peopleOf(wallet: string): Promise<string[] | null> {
+    const published = wallet ? await store.getDeployment(wallet) : undefined;
+    const demo = !wallet || deps.demoRecord?.wallet?.address === wallet ? deps.demoRecord : undefined;
+    const record = (published?.record as DeploymentRecord | undefined) ?? demo;
+    if (!record) return null;
+    // The team can change after the record was written; the desk rows follow the chain.
+    const desks = wallet ? await store.listDesks(wallet) : [];
+    const approvers = desks.length > 0 ? desks.flatMap((d) => d.approvers) : record.roles.approvers.map((a) => a.keyHash);
+    return [...adminKeyHashes(record.roles.admin), ...approvers];
+  }
+
+  /**
+   * Every change needs a sign-in, decided here in one place so that a new route
+   * is closed until it is listed. A signature on a transaction is its own proof,
+   * and re-reading the team takes nothing from the caller, so those stay open.
+   */
+  async function authorize(seg: string[], query: URLSearchParams, body: Json, token: string): Promise<void> {
+    if (seg[1] === "session") return;
+    if (seg[1] === "desks" && seg[2] === "team") return;
+    if ((seg[1] === "invoices" || seg[1] === "proposals") && seg[3] === "approvals") return;
+    const me = token ? await store.sessionKey(tokenHash(token), now()) : undefined;
+    if (!me) throw new HttpError(401, "Sign in with your wallet to make changes.");
+    const refuse = () => new HttpError(403, "Only this desk's administrators and approvers can change its records.");
+
+    if (seg[1] === "deployments") {
+      // Publishing: the signer must be one of the people the record names.
+      const record = checkRecord(body.record);
+      if (![...adminKeyHashes(record.roles.admin), ...record.roles.approvers.map((a) => a.keyHash)].includes(me)) throw refuse();
+      return;
+    }
+    let wallet: string | undefined;
+    if (seg[1] === "invoices") {
+      const deskId = seg[2] ? (await store.getInvoice(seg[2]))?.deskId : typeof body.deskId === "string" ? body.deskId : undefined;
+      wallet = deskId ? (await store.getDesk(deskId))?.wallet : undefined;
+    } else if (seg[1] === "desks" && seg[2]) {
+      wallet = (await store.getDesk(seg[2]))?.wallet;
+    } else if (seg[1] === "proposals" && seg[2]) {
+      wallet = (await store.getProposal(seg[2]))?.wallet;
+    } else {
+      wallet = walletOf(query, body);
+    }
+    // Something that does not exist is left for its route to refuse.
+    if (wallet === undefined) return;
+    const people = await peopleOf(wallet);
+    if (people && !people.includes(me)) throw refuse();
+  }
+
+  async function route(method: string, path: string, query: URLSearchParams, body: Json, token = ""): Promise<{ status: number; body: unknown }> {
     const ok = (b: unknown, status = 200) => ({ status, body: b });
     const seg = path.split("/").filter(Boolean); // ["api", "invoices", id, ...]
     if (seg[0] !== "api") throw new HttpError(404, "not found");
+    if (deps.signIn && method !== "GET") await authorize(seg, query, body, token);
+
+    // ------------------------------------------------------- sign-in
+    if (seg[1] === "session" && method === "POST") {
+      if (seg.length === 3 && seg[2] === "challenge") return ok(pending.issue());
+      if (seg.length === 2) {
+        const message = str(body, "message", 300);
+        const signature = str(body, "signature", 4000).toLowerCase();
+        const key = str(body, "key", 1000).toLowerCase();
+        if (!HEX.test(signature) || !HEX.test(key)) throw new HttpError(400, "signature and key must be hex");
+        if (!pending.take(message)) throw new HttpError(401, "That sign-in message is not one this server is waiting for. Try again.");
+        const keyHash = await (deps.verify ?? verifyMessage)(message, { signature, key });
+        if (!keyHash) throw new HttpError(401, "The wallet's signature could not be confirmed.");
+        const newSession = newToken();
+        const expiresAt = now() + SESSION_MS;
+        await store.insertSession(tokenHash(newSession), keyHash, expiresAt, now());
+        return ok({ token: newSession, keyHash, expiresAt }, 201);
+      }
+    }
 
     // -------------------------------------------------------- desks
     if (seg[1] === "desks") {
@@ -592,7 +674,7 @@ export function createApp(deps: AppDeps) {
     const cors = {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
-      "access-control-allow-headers": "content-type",
+      "access-control-allow-headers": "content-type, authorization",
     };
     let target: string;
     try {
@@ -638,7 +720,7 @@ export function createApp(deps: AppDeps) {
         // No cookies or ambient credentials are used, so open CORS is safe.
         "access-control-allow-origin": "*",
         "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
-        "access-control-allow-headers": "content-type",
+        "access-control-allow-headers": "content-type, authorization",
       });
       res.end(JSON.stringify(body));
     };
@@ -666,7 +748,8 @@ export function createApp(deps: AppDeps) {
           }
         }
       }
-      const out = await route(req.method ?? "GET", url.pathname, url.searchParams, body);
+      const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
+      const out = await route(req.method ?? "GET", url.pathname, url.searchParams, body, token);
       send(out.status, out.body);
     } catch (e) {
       if (e instanceof HttpError) return send(e.status, { error: e.message });

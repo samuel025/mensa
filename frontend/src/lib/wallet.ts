@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { setSigner } from "./session";
+
 // CIP-30 wallet access. The page talks to the wallet's standard API directly;
 // the chain-library bits (address -> key hash) load only when needed.
 
@@ -9,6 +11,8 @@ type Cip30 = {
   signTx(tx: string, partial?: boolean): Promise<string>;
   submitTx(tx: string): Promise<string>;
   getNetworkId(): Promise<number>;
+  /** CIP-30 message signing, used to sign in to the backend. */
+  signData(address: string, payload: string): Promise<{ signature: string; key: string }>;
 };
 
 type Injected = { name: string; icon?: string; enable(): Promise<Cip30> };
@@ -21,6 +25,8 @@ export type Wallet = {
   address: string;
   keyHash: string;
   networkId: number;
+  /** The address as the wallet gave it, which is what it signs messages for. */
+  addressHex: string;
 };
 
 export function installedWallets(): { id: string; name: string; icon?: string }[] {
@@ -31,6 +37,8 @@ export function installedWallets(): { id: string; name: string; icon?: string }[
 }
 
 const KEY = "mensa.wallet";
+
+const hexOf = (text: string) => Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, "0")).join("");
 
 async function connect(id: string): Promise<Wallet> {
   const injected = (window as unknown as { cardano?: Record<string, Injected> }).cardano?.[id];
@@ -43,7 +51,7 @@ async function connect(id: string): Promise<Wallet> {
   if (!parsed) throw new Error("The wallet returned an address this app cannot read.");
   const address = parsed.toBech32();
   const keyHash = resolvePaymentKeyHash(address);
-  return { id, name: injected.name, icon: injected.icon, api, address, keyHash, networkId: await api.getNetworkId() };
+  return { id, name: injected.name, icon: injected.icon, api, address, addressHex: hex, keyHash, networkId: await api.getNetworkId() };
 }
 
 export function useWallet() {
@@ -56,6 +64,8 @@ export function useWallet() {
     setError(null);
     try {
       const w = await connect(id);
+      // Before any screen sees the wallet, so its first change can already sign in.
+      setSigner({ keyHash: w.keyHash, sign: (message) => w.api.signData(w.addressHex, hexOf(message)) });
       setWallet(w);
       localStorage.setItem(KEY, id);
     } catch (e) {
@@ -72,6 +82,7 @@ export function useWallet() {
 
   const disconnect = useCallback(() => {
     localStorage.removeItem(KEY);
+    setSigner(null);
     setWallet(null);
   }, []);
 

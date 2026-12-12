@@ -133,6 +133,11 @@ CREATE TABLE IF NOT EXISTS deployments (
   member_keys TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  key_hash TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS proposals (
   id TEXT PRIMARY KEY,
   wallet TEXT NOT NULL,
@@ -370,6 +375,20 @@ export class Store {
 
   async listDesks(wallet = ""): Promise<Desk[]> {
     return (await this.db.all("SELECT * FROM desks WHERE wallet = ? ORDER BY created_at", [wallet])).map(deskOf);
+  }
+
+  // ---------------------------------------------------------- sessions
+
+  /** Only a hash of the token is kept, so the table cannot be used to act as anyone. */
+  async insertSession(tokenHash: string, keyHash: string, expiresAt: number, now: number): Promise<void> {
+    await this.db.run("DELETE FROM sessions WHERE expires_at < ?", [now]);
+    await this.db.run("INSERT INTO sessions (token_hash, key_hash, expires_at) VALUES (?, ?, ?)", [tokenHash, keyHash, expiresAt]);
+  }
+
+  /** The key hash signed in with this token, if the session has not run out. */
+  async sessionKey(tokenHash: string, now: number): Promise<string | undefined> {
+    const r = (await this.db.all("SELECT key_hash FROM sessions WHERE token_hash = ? AND expires_at >= ?", [tokenHash, now]))[0];
+    return r && String(r.key_hash);
   }
 
   // --------------------------------------------------------- proposals

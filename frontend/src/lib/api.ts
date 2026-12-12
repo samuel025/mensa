@@ -2,6 +2,7 @@ import type { DeskVersion } from "@mensa/deploy/versions";
 
 import { config } from "../config";
 import { deployment } from "./deployment";
+import { hasSigner, sessionToken, signIn } from "./session";
 
 // Client for the signature backend (off-chain/src/server/app.ts).
 
@@ -63,15 +64,28 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`${config.apiUrl}${path}`, {
-      method,
-      headers: body === undefined ? {} : { "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    throw new ApiError(0, `Cannot reach the Mensa backend at ${config.apiUrl}. Start it with: npm run server (in off-chain/).`);
+  const send = async (token: string | null): Promise<Response> => {
+    try {
+      return await fetch(`${config.apiUrl}${path}`, {
+        method,
+        headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(token && method !== "GET" ? { authorization: `Bearer ${token}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(0, `Cannot reach the Mensa backend at ${config.apiUrl}. Start it with: npm run server (in off-chain/).`);
+    }
+  };
+  let res = await send(sessionToken());
+  // A change the server will only take from someone signed in: ask the wallet, then try once more.
+  if (res.status === 401 && method !== "GET") {
+    if (!hasSigner()) throw new ApiError(401, "Connect your wallet first: only this desk's own people can change it.");
+    let token: string;
+    try {
+      token = await signIn();
+    } catch (e) {
+      throw new ApiError(401, e instanceof Error ? e.message : "Could not sign in.");
+    }
+    res = await send(token);
   }
   const json = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) throw new ApiError(res.status, json.error ?? `Request failed (${res.status})`);
