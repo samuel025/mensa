@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { committedDeployment } from "../lib/deployment";
 import { config } from "../config";
 import { go, Link } from "../lib/router";
 import { installedWallets, type Wallet } from "../lib/wallet";
@@ -203,7 +204,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
 const MARQUEE = [
   "M-of-N approvals",
   "Supplier allow-list",
-  "USDCx only",
+  "One asset only",
   "Spending cap per period",
   "0.5% fee to treasury",
   "Network fee ceiling",
@@ -257,6 +258,11 @@ export function Footer() {
             A stablecoin payment desk for organisations on Cardano. Built on the ContractsLibrary Smart Wallet (Apache-2.0); the
             spending cap, allow-lists, fee output, backend and this app are new work, listed in the README.
           </p>
+          {committedDeployment?.asset.mock && (
+            <p style={{ margin: "12px 0 0", lineHeight: 1.6 }}>
+              <b>Test network.</b> The USDCx shown here is a mock token that we mint on Cardano preprod. It is not Circle’s USDCx and has no value.
+            </p>
+          )}
         </div>
         <ul>
           <li>

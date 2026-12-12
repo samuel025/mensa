@@ -1,6 +1,6 @@
 # Open questions
 
-1. Is USDCx available on preprod (policy ID, asset name)? If not, mint a mock token of the same shape.
+1. ~~Is USDCx available on preprod?~~ Answered 2026-12-12: yes, Circle's token is policy `31dde3db98ad05feb688d4dbb146b3b6054e1246cbcef98c79b0bf66`, asset name `5553444378`, obtained through the xReserve bridge. The demo desk was made earlier and holds a mock of the same shape.
 2. Exact MeshJS names and signatures in `@contracts-library/meshjs` for the Smart Wallet, allow-list, fee cap and period-limit factories.
 3. How is a Settings instance deployed and referenced from the wallet?
 4. ~~State handling of `lovelace_spending_period_limit`~~ Answered 2026-12-10, see DECISIONS.md.

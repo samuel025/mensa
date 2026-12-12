@@ -4,11 +4,15 @@ import { useMemo, useState } from "react";
 import { checkAgainstInvoice, type DecodedTx, type InvoiceFacts, type PaymentContext } from "@mensa/rules";
 
 import { Check, GlowCard, Reveal } from "../components/ui";
+import { isDemoDesk } from "../lib/deployment";
 import { short, units } from "../lib/format";
+import { Link } from "../lib/router";
 
 // Sample data. The checks are the same function the approval screen runs on a
 // real transaction decoded from its CBOR; here the transaction is made up.
 
+// A payment on the demo desk, made from the web app with two approvers.
+const SAMPLE_TX = "985fa9b410118737e1e6a3ca8225b83d5baae5fed40e463befa3cb665e2d1173";
 const UNIT = "usdcx";
 const WALLET = "addr_test1wz9mensadesk000000000000000000000000000000000000wallet";
 const TREASURY = "addr_test1qz7mensatreasury0000000000000000000000000000000000fee";
@@ -178,6 +182,27 @@ export function TryBreak() {
             </GlowCard>
           </Reveal>
         </div>
+
+        <Reveal>
+          <div className="sec-head" style={{ marginTop: 40, marginBottom: 0, display: "block", maxWidth: 760 }}>
+            <p>
+              <b>That is the approver’s check, run on made-up data.</b> Separately, the wallet’s own scripts on chain refuse a spend that lacks enough
+              approvals, pays an unlisted address, moves another asset, goes over the period’s cap, skips the 0.5% fee or pays too high a network fee.
+              The chain does not know about invoices: matching the amount, the chosen supplier and the file is the app’s job.
+            </p>
+            <p>
+              {isDemoDesk() ? (
+                <Link to={`/verify?tx=${SAMPLE_TX}`} style={{ color: "#fff", textDecoration: "underline" }}>
+                  Check a real payment made on preprod
+                </Link>
+              ) : (
+                <a href={`https://preprod.cardanoscan.io/transaction/${SAMPLE_TX}`} target="_blank" rel="noreferrer" style={{ color: "#fff", textDecoration: "underline" }}>
+                  See a real payment made on preprod
+                </a>
+              )}
+            </p>
+          </div>
+        </Reveal>
       </div>
     </section>
   );

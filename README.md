@@ -6,7 +6,7 @@ A stablecoin payment desk for organisations on Cardano. Suppliers are paid in US
 
 Each payment also carries the SHA-256 of the invoice file, so anyone holding the file can later find the payment.
 
-Status: deployed and used on the Cardano preprod test network, and tested end to end on a local devnet. The USDCx on preprod is a **mock token** we mint ourselves (real USDCx was not found on preprod); see [Status](#status) and [Deployed on preprod](#deployed-on-preprod).
+Status: deployed and used on the Cardano preprod test network, and tested end to end on a local devnet. The USDCx on preprod is a **mock token** we mint ourselves. Circle’s real USDCx does exist on preprod (policy `31dde3db98ad05feb688d4dbb146b3b6054e1246cbcef98c79b0bf66`), but the demo desk was made before we found it; see [Status](#status) and [Deployed on preprod](#deployed-on-preprod).
 
 ## Team
 
@@ -124,7 +124,7 @@ npm run preprod:deploy     # token, Settings, six reference scripts, wallet, dep
 
 ## Deployed on preprod
 
-Everything below is on the Cardano **preprod** network, and is also in `deployments/preprod.json`. The payment token is a **mock USDCx** minted by our own native-script policy (we have not found the real USDCx policy on preprod); the record marks it `mock: true`.
+Everything below is on the Cardano **preprod** network, and is also in `deployments/preprod.json`. The payment token is a **mock USDCx** minted by our own native-script policy. Circle’s real USDCx does exist on preprod (policy `31dde3db98ad05feb688d4dbb146b3b6054e1246cbcef98c79b0bf66`), but the demo desk was made before we found it; the record marks it `mock: true`.
 
 | Contract | Script address | Script hash / policy id |
 |---|---|---|
@@ -152,7 +152,7 @@ Deployment transactions: token `bedcc7394426425e453957abc50876212e7cd5c498e38405
 
 ## Live on preprod
 
-The desk is deployed on the Cardano preprod network (`deployments/preprod.json` has every address, script hash and transaction). It holds a mock USDCx, not the real stablecoin, because we have not found its preprod policy id.
+The desk is deployed on the Cardano preprod network (`deployments/preprod.json` has every address, script hash and transaction). It holds a mock USDCx, not the real stablecoin. Circle’s real USDCx does exist on preprod (policy `31dde3db98ad05feb688d4dbb146b3b6054e1246cbcef98c79b0bf66`).
 
 | What happened | Result | Transaction |
 |---|---|---|

@@ -66,7 +66,7 @@ export function Landing() {
               animate={{ opacity: 1 }}
               transition={{ delay: 0.95, duration: 0.8 }}
             >
-              {["M-of-N approvals", "USDCx only", "Open source"].map((c) => (
+              {["M-of-N approvals", "Test USDCx (mock) on preprod", "Open source"].map((c) => (
                 <span className="cap" key={c}>
                   <span className="tile" />
                   {c}
@@ -84,9 +84,9 @@ export function Landing() {
       </section>
 
       <Marquee />
+      <TryBreak />
       <Roles />
       <Rules />
-      <TryBreak />
       <CapGauge />
       <AuditTeaser />
       <HowItWorks />

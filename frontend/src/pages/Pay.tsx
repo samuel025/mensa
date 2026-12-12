@@ -78,7 +78,7 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
                     <div><span>Network</span><span>Cardano test network (preprod)</span></div>
                   </div>
                   {state && state.received > 0n && <Notice kind="info">{units(state.received)} USDCx of this has already arrived.</Notice>}
-                  {!wallet && <Notice kind="info" title="Connect your wallet first">Use “Connect wallet” at the top of the page. It must be a Cardano wallet on the test network holding USDCx and a little test ADA.</Notice>}
+                  {!wallet && <Notice kind="info" title="Connect your wallet first">Use “Connect wallet” at the top of the page. It must be a Cardano wallet on the test network holding this demo’s mock USDCx and a little test ADA.</Notice>}
                   {err && <Notice kind="bad">{err}</Notice>}
                   {step === "waiting" && <Notice kind="info" title="Sent. Waiting for the network">This usually takes under a minute. You can leave this page open.</Notice>}
                   <div>

@@ -317,7 +317,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                   <span className="subtle">USDCx, you hold {units(tokenHeld)}</span>
                   {startAmount.trim() !== "" && (parseUnits(startAmount) ?? 0n) > tokenHeld && <span style={{ color: "#b3262b", fontSize: 13 }}>More than you hold.</span>}
                 </div>
-                <span className="help">You can also add money later from the home screen.</span>
+                <span className="help">On this test network USDCx is a mock token we mint, not Circle’s. You can also add money later from the home screen.</span>
               </div>
               <details>
                 <summary className="subtle" style={{ cursor: "pointer" }}>More settings</summary>
