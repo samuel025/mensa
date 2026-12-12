@@ -129,6 +129,13 @@ CREATE TABLE IF NOT EXISTS deployments (
   member_keys TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY,
+  wallet TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id @@SERIAL@@,
   at TEXT NOT NULL,
@@ -143,6 +150,27 @@ export type PaymentRequest = { id: string; wallet: string; customer: string; ref
 
 /** A desk's deployment record as published for others to join; untrusted until read against the chain. */
 export type PublishedDeployment = { wallet: string; record: unknown; adminKey: string; memberKeys: string[]; createdAt: string };
+
+/**
+ * An administrator transaction waiting for the other people who must sign it.
+ * `change` describes it for the screen; co-signers check the transaction itself
+ * against that description before signing.
+ */
+export type Proposal = {
+  id: string;
+  wallet: string;
+  kind: "rules" | "recover";
+  /** The rules change, for kind "rules"; null otherwise. */
+  change: Record<string, unknown> | null;
+  unsignedTx: string;
+  signers: string[];
+  /** Witness set per signer, as their wallet returned it. */
+  witnesses: Record<string, string>;
+  createdBy: string;
+  createdAt: string;
+  status: "open" | "submitted" | "cancelled";
+  txHash: string | null;
+};
 
 type Row = Record<string, unknown>;
 
@@ -314,6 +342,27 @@ export class Store {
 
   async listDesks(wallet = ""): Promise<Desk[]> {
     return (await this.db.all("SELECT * FROM desks WHERE wallet = ? ORDER BY created_at", [wallet])).map(deskOf);
+  }
+
+  // --------------------------------------------------------- proposals
+
+  async saveProposal(p: Proposal): Promise<void> {
+    await this.db.run(
+      "INSERT INTO proposals (id, wallet, payload, status, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET payload = excluded.payload, status = excluded.status",
+      [p.id, p.wallet, JSON.stringify(p), p.status, p.createdAt],
+    );
+  }
+
+  async getProposal(id: string): Promise<Proposal | undefined> {
+    const r = (await this.db.all("SELECT payload FROM proposals WHERE id = ?", [id]))[0];
+    return r ? (JSON.parse(String(r.payload)) as Proposal) : undefined;
+  }
+
+  /** Newest first. */
+  async listProposals(wallet: string, limit = 20): Promise<Proposal[]> {
+    return (await this.db.all("SELECT payload FROM proposals WHERE wallet = ? ORDER BY created_at DESC LIMIT ?", [wallet, limit])).map(
+      (r) => JSON.parse(String(r.payload)) as Proposal,
+    );
   }
 
   // ------------------------------------------------------- deployments

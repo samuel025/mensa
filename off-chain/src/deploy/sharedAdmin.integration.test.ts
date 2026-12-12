@@ -1,7 +1,7 @@
 // A desk whose administrator is shared, on a devnet: the creator sets it up alone,
 // and after the deadline no one person can change it, the creator included.
 import { walletUpdatePermissionsParts } from "@contracts-library/meshjs";
-import { guard, type SlotConfig, unixTimeToEnclosingSlot, withdrawal } from "@meshsdk/core";
+import { guard, type SlotConfig, spend, unixTimeToEnclosingSlot, withdrawal } from "@meshsdk/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { buildWith, chainNowMs, devnetSlotConfig, fundedAccount, makeProvider, REACHABLE, waitForTx } from "../../test-support/devnet.js";
@@ -10,9 +10,10 @@ import { deskDatum, INITIAL_DESK_STATE } from "../desk.js";
 import { currentWalletUtxo } from "./chain.js";
 import type { DeployState } from "./deploy.js";
 import { loadDeployment, type DeploymentRecord } from "./record.js";
-import { buildRecoverStorage, storageOutputs } from "./recover.js";
+import { buildRecoverStorage, checkRecoveryProposal, storageOutputs } from "./recover.js";
 import { deployDesk, type NewDeskForm, storageAddress } from "./selfServe.js";
-import { buildRulesChange, checkRulesProposal } from "./versions.js";
+import { rulesChangeParts } from "../supplierChange.js";
+import { buildRulesChange, checkRulesProposal, previewChange } from "./versions.js";
 
 const UNIT = 1_000_000;
 const SETUP_SLOTS = 150;
@@ -111,6 +112,21 @@ describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
       expect.arrayContaining(["The rules it leaves behind are not the ones described.", "It adds or removes different rules from the ones described."]),
     );
     expect(await check(change, approver.keyHash)).toContain("It does not ask for your signature.");
+    // A proposer who also spends the stored deposit under the same authority is caught.
+    const stored = (await storageOutputs(record, provider))[0];
+    const smuggled = await buildWith(provider, second, [
+      rulesChangeParts({
+        wallet: loaded.wallet,
+        oldDesk: loaded.desk,
+        newDesk: previewChange(record, change).newDesk,
+        walletUtxo,
+        currentState: INITIAL_DESK_STATE,
+        admin,
+        signing: { signers: [second.keyHash, third.keyHash] },
+      }),
+      spend.native({ utxo: stored, script: sharedAdminScript(admin.shared!) }),
+    ]);
+    expect(await check(change, third.keyHash, smuggled)).toContain("It also spends from another contract.");
     const signed = await third.wallet.signTx(await second.wallet.signTx(planned.tx, true), true);
     await waitForTx(provider, await second.wallet.submitTx(signed));
     const after = await currentWalletUtxo(provider, record);
@@ -120,6 +136,10 @@ describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
     expect((await storageOutputs(record, provider)).length).toBe(7);
     await expect(buildRecoverStorage({ record, provider, admin: await payer(), signing: { signers: [second.keyHash] } })).rejects.toThrow(/2 administrators/);
     const rec = await buildRecoverStorage({ record, provider, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] } });
+    const reviewed = await checkRecoveryProposal({ record, provider, tx: rec.tx, me: third.keyHash });
+    expect(reviewed.problems).toEqual([]);
+    expect(reviewed.recipient).toBe(second.address);
+    expect((await checkRecoveryProposal({ record, provider, tx: planned.tx, me: third.keyHash })).problems.length).toBeGreaterThan(0);
     await waitForTx(provider, await second.wallet.submitTx(await third.wallet.signTx(await second.wallet.signTx(rec.tx, true), true)));
     expect(rec.outputs).toBe(7);
   }, 900_000);

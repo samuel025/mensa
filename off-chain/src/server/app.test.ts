@@ -340,3 +340,58 @@ describe("several desks on one backend", () => {
     });
   });
 });
+
+describe("changes waiting for administrators", () => {
+  const WALLET = "addr_test1wrucyxr06e3adj3h3w7dmplfy5pv6rkfmvap5dneclqxyvqjqzeqw";
+  let server: Server;
+  let base: string;
+
+  beforeEach(async () => {
+    const store = Store.memory();
+    // Only the administrator fields matter here; publishing checks the rest of a record.
+    const shared = { threshold: 2, keyHashes: [K1, K2, K3], creator: K1, setupEndsSlot: "1000" };
+    await store.insertDeployment({ wallet: WALLET, record: { roles: { admin: { keyHash: K1, shared } } }, adminKey: K1, memberKeys: [K1, K2, K3], createdAt: "2026-12-12T00:00:00Z" });
+    const app = createApp({ store, signatures: fake });
+    server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(() => new Promise<void>((r) => server.close(() => r())));
+
+  async function call(method: string, path: string, body?: unknown) {
+    const res = await fetch(base + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as any };
+  }
+  const propose = (over: object = {}) =>
+    call("POST", `/api/proposals?wallet=${WALLET}`, { kind: "rules", change: { suppliers: [] }, unsignedTx: TX, signers: [K1, K2], createdBy: K1, ...over });
+
+  it("collects the asked signatures and then hands back the signed transaction", async () => {
+    const made = await propose();
+    expect(made.status).toBe(201);
+    const id = made.body.id as string;
+    const approve = (key: string) => call("POST", `/api/proposals/${id}/approvals`, { witness: witnessOf(TX, key) });
+
+    expect((await approve(K3)).status).toBe(403); // an administrator, but not one this transaction asks for
+    expect((await approve(K1)).body.signed).toEqual([K1]);
+    expect((await approve(K1)).status).toBe(409);
+    expect((await call("GET", `/api/proposals/${id}/signed`)).body.complete).toBe(false);
+    await approve(K2);
+    expect((await call("GET", `/api/proposals/${id}/signed`)).body.complete).toBe(true);
+    const listed = (await call("GET", `/api/proposals?wallet=${WALLET}`)).body;
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).not.toHaveProperty("witnesses");
+
+    expect((await call("POST", `/api/proposals/${id}/submitted`, { txHash: "ab".repeat(32) })).body.status).toBe("submitted");
+    expect((await call("POST", `/api/proposals/${id}/cancel`, {})).status).toBe(409);
+  });
+
+  it("refuses a proposal too few or the wrong people would sign", async () => {
+    expect((await propose({ signers: [K1] })).status).toBe(400);
+    expect((await propose({ signers: [K1, OUTSIDER] })).status).toBe(400);
+    expect((await propose({ createdBy: K3 })).status).toBe(400);
+    expect((await propose({ kind: "payment" })).status).toBe(400);
+    expect((await call("POST", "/api/proposals?wallet=addr_test1qqqqqqqqqqqqqqqqqqqqqqqq", {})).status).toBe(404);
+    for (let i = 0; i < 10; i++) expect((await propose()).status).toBe(201);
+    expect((await propose()).status).toBe(429);
+  });
+});

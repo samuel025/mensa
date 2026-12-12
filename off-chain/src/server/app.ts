@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { adminKeyHashes, sharedAdminProblems } from "../adminPolicy.js";
 import { loadDeployment, type DeploymentRecord } from "../deploy/record.js";
-import type { Desk, Invoice, Store } from "./db.js";
+import type { Desk, Invoice, Proposal, Store } from "./db.js";
 import { chainTarget, ProxyRefused } from "./chainProxy.js";
 import type { Signatures } from "./signatures.js";
 
@@ -39,6 +40,8 @@ const MAX_BODY = 256 * 1024;
 const WALLET = /^addr(_test)?1[0-9a-z]{20,200}$/;
 /** Most desks the public backend will publish, so it cannot be filled without limit. */
 const MAX_DEPLOYMENTS = 2000;
+/** Most administrator transactions one desk may have waiting at once. */
+const MAX_OPEN_PROPOSALS = 10;
 
 type Json = Record<string, unknown>;
 
@@ -119,6 +122,8 @@ export function createApp(deps: AppDeps) {
     if (typeof r.roles?.admin?.keyHash !== "string" || !KEY_HASH.test(r.roles.admin.keyHash)) throw fail();
     if (!Array.isArray(r.roles.approvers) || r.roles.approvers.length < 1 || r.roles.approvers.length > 12) throw fail();
     if (!r.roles.approvers.every((a) => typeof a?.keyHash === "string" && KEY_HASH.test(a.keyHash))) throw fail();
+    const shared = r.roles.admin.shared;
+    if (shared && (typeof shared !== "object" || !Array.isArray(shared.keyHashes) || sharedAdminProblems(shared).length > 0 || shared.creator !== r.roles.admin.keyHash)) throw fail();
     try {
       loadDeployment(r);
     } catch {
@@ -258,6 +263,101 @@ export function createApp(deps: AppDeps) {
       }
     }
 
+    // --------------------------------------------- administrator proposals
+    if (seg[1] === "proposals") {
+      /** The published desk a proposal is about, which must have a shared administrator. */
+      const sharedOf = async (wallet: string) => {
+        const d = await store.getDeployment(wallet);
+        const shared = (d?.record as DeploymentRecord | undefined)?.roles.admin.shared;
+        if (!shared) throw new HttpError(404, "no desk with a shared administrator is published for that wallet");
+        return shared;
+      };
+      const view = (p: Proposal) => ({ ...p, witnesses: undefined, signed: Object.keys(p.witnesses) });
+
+      if (seg.length === 2 && method === "GET") return ok((await store.listProposals(walletOf(query, body))).map(view));
+      if (seg.length === 2 && method === "POST") {
+        const wallet = walletOf(query, body);
+        const admin = await sharedOf(wallet);
+        const kind = body.kind;
+        if (kind !== "rules" && kind !== "recover") throw new HttpError(400, "kind must be rules or recover");
+        const change = body.change ?? null;
+        if (kind === "rules" && (typeof change !== "object" || change === null || Array.isArray(change))) throw new HttpError(400, "change must describe the rules change");
+        const unsignedTx = str(body, "unsignedTx", 64 * 1024).toLowerCase();
+        if (!HEX.test(unsignedTx)) throw new HttpError(400, "unsignedTx must be hex");
+        const signers = keyHashList(body, "signers");
+        if (signers.some((k) => !admin.keyHashes.includes(k))) throw new HttpError(400, "signers must all be administrators of this desk");
+        if (signers.length < admin.threshold) throw new HttpError(400, `at least ${admin.threshold} administrators must sign`);
+        const createdBy = str(body, "createdBy", 56);
+        if (!signers.includes(createdBy)) throw new HttpError(400, "createdBy must be one of the signers");
+        let existing: string[];
+        try {
+          existing = (await signatures.merge(unsignedTx, [])).signers;
+        } catch {
+          throw new HttpError(400, "unsignedTx is not a valid transaction");
+        }
+        if (existing.length > 0) throw new HttpError(400, "the proposed transaction must carry no signatures yet");
+        const open = (await store.listProposals(wallet, 100)).filter((p) => p.status === "open");
+        if (open.length >= MAX_OPEN_PROPOSALS) throw new HttpError(429, "too many changes are waiting already; cancel one first");
+        const p: Proposal = {
+          id: randomUUID(),
+          wallet,
+          kind,
+          change: kind === "rules" ? (change as Record<string, unknown>) : null,
+          unsignedTx,
+          signers,
+          witnesses: {},
+          createdBy,
+          createdAt: new Date(now()).toISOString(),
+          status: "open",
+          txHash: null,
+        };
+        await store.saveProposal(p);
+        await store.log(null, "change_proposed", `${kind} ${p.id}`);
+        return ok(view(p), 201);
+      }
+
+      const p = seg[2] ? await store.getProposal(seg[2]) : undefined;
+      if (!p) throw new HttpError(404, "no such proposal");
+      if (seg.length === 3 && method === "GET") return ok(view(p));
+      if (seg[3] === "approvals" && method === "POST") {
+        if (p.status !== "open") throw new HttpError(409, `this change is ${p.status}`);
+        const witness = str(body, "witness", 64 * 1024).toLowerCase();
+        if (!HEX.test(witness)) throw new HttpError(400, "witness must be hex");
+        let signed: string[];
+        try {
+          signed = (await signatures.merge(p.unsignedTx, [witness])).signers;
+        } catch {
+          throw new HttpError(400, "the witness does not verify against this transaction");
+        }
+        const added = signed.filter((k) => !p.witnesses[k]);
+        if (added.length === 0) throw new HttpError(409, "this witness adds no new signature");
+        if (added.some((k) => !p.signers.includes(k))) throw new HttpError(403, "the witness is signed by a key this change does not ask for");
+        for (const k of added) p.witnesses[k] = witness;
+        await store.saveProposal(p);
+        await store.log(null, "change_approved", `${p.id} ${added.join(",")}`);
+        return ok(view(p), 201);
+      }
+      if (seg[3] === "signed" && method === "GET") {
+        const merged = await signatures.merge(p.unsignedTx, [...new Set(Object.values(p.witnesses))]);
+        return ok({ tx: merged.tx, signers: merged.signers, complete: p.signers.every((k) => merged.signers.includes(k)) });
+      }
+      if (seg[3] === "submitted" && method === "POST") {
+        if (p.status !== "open") throw new HttpError(409, `this change is ${p.status}`);
+        const txHash = str(body, "txHash", 64).toLowerCase();
+        if (!HEX64.test(txHash)) throw new HttpError(400, "txHash must be 64 hex characters");
+        await store.saveProposal({ ...p, status: "submitted", txHash });
+        await store.log(null, "change_submitted", `${p.id} ${txHash}`);
+        return ok(view({ ...p, status: "submitted", txHash }));
+      }
+      if (seg[3] === "cancel" && method === "POST") {
+        if (p.status !== "open") throw new HttpError(409, `this change is ${p.status}`);
+        await store.saveProposal({ ...p, status: "cancelled" });
+        await store.log(null, "change_cancelled", p.id);
+        return ok(view({ ...p, status: "cancelled" }));
+      }
+      throw new HttpError(404, "not found");
+    }
+
     // ------------------------------------------------------ deployments
     if (seg[1] === "deployments") {
       if (method === "POST" && seg.length === 2) {
@@ -273,7 +373,7 @@ export function createApp(deps: AppDeps) {
           wallet,
           record,
           adminKey: record.roles.admin.keyHash,
-          memberKeys: record.roles.approvers.map((a) => a.keyHash),
+          memberKeys: [...new Set([...record.roles.approvers.map((a) => a.keyHash), ...adminKeyHashes(record.roles.admin)])],
           createdAt: new Date(now()).toISOString(),
         });
         await store.log(null, "desk_published", wallet);

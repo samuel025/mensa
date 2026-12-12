@@ -1,3 +1,4 @@
+import { recoveryProblems } from "../adminCheck.js";
 import { type Admin, adminScriptCbor, type AdminSigning } from "../adminPolicy.js";
 import { type IFetcher, type ISubmitter, MeshTxBuilder, type UTxO } from "@meshsdk/core";
 
@@ -72,4 +73,23 @@ export async function buildRecoverStorage(opts: {
   const tx = await builder.complete();
   const recovered = outputs.reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"), 0n);
   return { tx, recovered, outputs: outputs.length };
+}
+
+/** What co-signing a proposed recovery would do, and any reason not to. */
+export async function checkRecoveryProposal(input: {
+  record: DeploymentRecord;
+  provider: Reader & { fetchUTxOs(txHash: string): Promise<UTxO[]> };
+  tx: string;
+  me: string;
+}) {
+  const admin = input.record.roles.admin.shared;
+  if (!admin) throw new Error("This desk has a single administrator; there is nothing to co-sign.");
+  await assertDeskEmpty(input.record, input.provider as never);
+  return recoveryProblems({
+    tx: input.tx,
+    admin,
+    storage: await storageOutputs(input.record, input.provider),
+    me: input.me,
+    resolveInput: async (ref) => (await input.provider.fetchUTxOs(ref.txHash)).find((u) => u.input.outputIndex === ref.outputIndex),
+  });
 }
