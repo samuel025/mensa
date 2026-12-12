@@ -116,6 +116,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
       const found = formProblems(form).filter((p) => !/supplier|treasury/i.test(p) || suppliers.length > 0);
       setProblems(found);
       if (found.length > 0) return setErr(found[0]);
+      if (BigInt(form.depositUnits) > tokenHeld) return setErr(`You asked to put in ${units(BigInt(form.depositUnits))} USDCx but your wallet holds ${units(tokenHeld)}. Lower the amount, or leave it empty and add money later.`);
     }
     setStep((s) => s + 1);
   }
@@ -314,6 +315,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                   <input id="sa" className="input" inputMode="decimal" style={{ maxWidth: 180 }} placeholder="0" value={startAmount} onChange={(e) => setStartAmount(e.target.value)} />
                   <span className="subtle">USDCx, you hold {units(tokenHeld)}</span>
+                  {startAmount.trim() !== "" && (parseUnits(startAmount) ?? 0n) > tokenHeld && <span style={{ color: "#b3262b", fontSize: 13 }}>More than you hold.</span>}
                 </div>
                 <span className="help">You can also add money later from the home screen.</span>
               </div>
