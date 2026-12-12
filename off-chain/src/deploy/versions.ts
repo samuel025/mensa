@@ -1,7 +1,10 @@
+import { walletDatumToData } from "@contracts-library/meshjs";
 import type { PartEntry, UTxO } from "@meshsdk/core";
 
+import { rulesChangeProblems } from "../adminCheck.js";
+
 import type { AdminSigning } from "../adminPolicy.js";
-import { type Desk, type DeskState } from "../desk.js";
+import { deskDatum, type Desk, type DeskState } from "../desk.js";
 import { deployReferenceParts } from "../deskParts.js";
 import {
   changedRules,
@@ -12,6 +15,7 @@ import {
   ruleKeysOf,
   scriptOf,
   rulesChangeParts,
+  stateAfterChange,
   type RulesChange,
   supplierDiff,
   type SupplierDiff,
@@ -151,6 +155,40 @@ export async function buildRulesChange(input: RulesChangeInput): Promise<Planned
     networkId: record.networkId,
   });
   return { tx: await input.build(parts, input.admin), changed: preview.changed, newHashes: preview.newHashes, supplierDiff: preview.supplierDiff };
+}
+
+/**
+ * Problems with co-signing a proposed rules change, worked out from the record,
+ * the chain and the transaction's own bytes. Empty means it does what
+ * `previewChange` says and nothing else.
+ */
+export async function checkRulesProposal(input: {
+  record: DeploymentRecord;
+  provider: Reader & { fetchUTxOs(txHash: string): Promise<UTxO[]> };
+  change: RulesChange;
+  tx: string;
+  /** The key about to sign. */
+  me: string;
+}): Promise<string[]> {
+  const { record } = input;
+  const admin = record.roles.admin.shared;
+  if (!admin) return ["This desk has a single administrator; there is nothing to co-sign."];
+  const loaded = loadDeployment(record);
+  const { newDesk, changed } = previewChange(record, input.change);
+  if (changed.length === 0) return ["The described change changes nothing."];
+  const walletUtxo = await currentWalletUtxo(input.provider, record);
+  const current = readDeskState(loaded.desk, walletUtxo) as DeskState;
+  return rulesChangeProblems({
+    tx: input.tx,
+    admin,
+    networkId: record.networkId,
+    walletUtxo,
+    expectedDatum: walletDatumToData(deskDatum(newDesk, stateAfterChange(loaded.desk, newDesk, current))),
+    removed: changed.map((k) => loaded.desk.hashes[k]!),
+    added: changed.map((k) => newDesk.hashes[k]!),
+    me: input.me,
+    resolveInput: async (ref) => (await input.provider.fetchUTxOs(ref.txHash)).find((u) => u.input.outputIndex === ref.outputIndex),
+  });
 }
 
 /** Step 2: publish the changed scripts as reference outputs, one transaction, at the record's reference address. */

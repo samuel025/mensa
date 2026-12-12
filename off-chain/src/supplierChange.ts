@@ -162,6 +162,22 @@ export function changedRules(a: Desk, b: Desk): RuleKey[] {
   return ruleKeysOf(a).filter((k) => a.hashes[k] !== b.hashes[k]);
 }
 
+/** The period state the wallet datum carries once the changed rules are swapped in. */
+export function stateAfterChange(oldDesk: Desk, newDesk: Desk, currentState: DeskState): DeskState {
+  const changed = changedRules(oldDesk, newDesk);
+  // The new token cap names the one it replaces, so it is added with that script's
+  // exact count and nothing is given back. The ADA cap is a library script that can
+  // only be added with a fresh counter, so replacing it starts its count from zero.
+  const state: DeskState = {
+    token:
+      changed.includes("tokenCap") && !newDesk.config.tokenCap.previous ? INITIAL_DESK_STATE.token : currentState.token,
+    ada: changed.includes("adaCap") ? INITIAL_DESK_STATE.ada : currentState.ada,
+    // The second cap, like the first, carries its count into its replacement.
+    ...(newDesk.more.length > 0 ? { more: [tokenState(currentState, 1)] } : {}),
+  };
+  return state;
+}
+
 export type RulesChangeRequest = Omit<SupplierChangeRequest, "newDesk"> & { newDesk: Desk };
 
 /**
@@ -174,16 +190,7 @@ export function rulesChangeParts(req: RulesChangeRequest): PartEntry[] {
   for (const k of ["assets", "treasuryFee", "treasuryFee2"] as const) {
     if (changed.includes(k)) throw new Error(`the ${k} rule may not be changed here`);
   }
-  // The new token cap names the one it replaces, so it is added with that script's
-  // exact count and nothing is given back. The ADA cap is a library script that can
-  // only be added with a fresh counter, so replacing it starts its count from zero.
-  const state: DeskState = {
-    token:
-      changed.includes("tokenCap") && !req.newDesk.config.tokenCap.previous ? INITIAL_DESK_STATE.token : req.currentState.token,
-    ada: changed.includes("adaCap") ? INITIAL_DESK_STATE.ada : req.currentState.ada,
-    // The second cap, like the first, carries its count into its replacement.
-    ...(req.newDesk.more.length > 0 ? { more: [tokenState(req.currentState, 1)] } : {}),
-  };
+  const state = stateAfterChange(req.oldDesk, req.newDesk, req.currentState);
   return [
     walletUpdatePermissionsParts({
       script: req.wallet,

@@ -12,7 +12,7 @@ import type { DeployState } from "./deploy.js";
 import { loadDeployment, type DeploymentRecord } from "./record.js";
 import { buildRecoverStorage, storageOutputs } from "./recover.js";
 import { deployDesk, type NewDeskForm, storageAddress } from "./selfServe.js";
-import { buildRulesChange } from "./versions.js";
+import { buildRulesChange, checkRulesProposal } from "./versions.js";
 
 const UNIT = 1_000_000;
 const SETUP_SLOTS = 150;
@@ -103,6 +103,14 @@ describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
 
     // Two of them together can.
     const planned = await buildRulesChange({ record, provider, build, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] }, ...change });
+    // The co-signer's own check: the honest transaction passes, and it does not
+    // pass as a description of some other change, or for someone it does not ask.
+    const check = (described: typeof change, me: string, tx = planned.tx) => checkRulesProposal({ record, provider, change: described, tx, me });
+    expect(await check(change, third.keyHash)).toEqual([]);
+    expect(await check({ suppliers: [extra.address] }, third.keyHash)).toEqual(
+      expect.arrayContaining(["The rules it leaves behind are not the ones described.", "It adds or removes different rules from the ones described."]),
+    );
+    expect(await check(change, approver.keyHash)).toContain("It does not ask for your signature.");
     const signed = await third.wallet.signTx(await second.wallet.signTx(planned.tx, true), true);
     await waitForTx(provider, await second.wallet.submitTx(signed));
     const after = await currentWalletUtxo(provider, record);
