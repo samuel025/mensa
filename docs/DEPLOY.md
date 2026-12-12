@@ -16,5 +16,6 @@ root (the app imports shared code from `off-chain/`, so the root directory must 
 set to `frontend`). `vercel.json` has the install and build commands. Set one environment
 variable: `VITE_API_URL` = the backend's URL, without a trailing slash.
 
-Anyone with the backend URL can write names and invoices to it, because there are no
-accounts. Use it for a demo, not for a real treasury.
+Changes need a wallet sign-in by one of the desk's own people; reading is open to anyone
+who knows a desk's wallet address. It is a demo host, so do not use it for a real treasury
+(see [`SECURITY.md`](SECURITY.md)).
