@@ -213,4 +213,4 @@ docs/        DECISIONS.md, OPEN_QUESTIONS.md, SECURITY.md, DEPLOY.md, pitch/
 
 ## Licence
 
-Apache-2.0 for the borrowed parts as noted above. Add the licence for the new work before submitting.
+The borrowed parts are Apache-2.0, as noted above.
