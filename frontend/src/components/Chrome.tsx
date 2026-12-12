@@ -7,6 +7,7 @@ import { short } from "../lib/format";
 import { useDirectory } from "../lib/directory";
 import { Avatar } from "./people";
 import { DeskMenu } from "./DeskMenu";
+import { Caret } from "./Caret";
 import { Arrow, LogoMark } from "./ui";
 
 export function scrollToSection(id: string) {
@@ -50,18 +51,17 @@ function WalletButton({ w }: { w: WalletState }) {
     const role = roleOf(w.wallet.keyHash);
     return (
       <div style={{ position: "relative" }}>
-        <button className="chip" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
-          <Avatar name={name} size={28} />
-          <span className="chip-text">
-            <b>{name}</b>
-            <small>{role?.kind === "admin" ? (role.approver ? "Administrator and approver" : "Administrator") : role?.kind === "approver" ? "Approver" : "Not on this desk"}</small>
-          </span>
+        <button className="hbtn" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+          <Avatar name={name} size={22} />
+          <span className="hbtn-label">{name}</span>
+          <Caret />
         </button>
         {open && (
           <div className="card menu" role="menu">
             <div className="menu-head">
               <small>Connected wallet</small>
               <span className="mono">{short(w.wallet.address, 12, 8)}</span>
+              <span className="help">{role?.kind === "admin" ? (role.approver ? "Administrator and approver of this desk" : "Administrator of this desk") : role?.kind === "approver" ? "Approver on this desk" : "Not a member of this desk"}</span>
             </div>
             <button
               className="menu-item"
@@ -141,6 +141,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
           <LogoMark />
           Mensa
         </Link>
+        {inApp && !bare && <DeskMenu wallet={wallet.wallet} />}
         {bare ? null : inApp ? (
           <nav className="apptabs" aria-label="Desk">
             <Link to="/desk" aria-current={path === "/desk" ? "page" : undefined}>
@@ -185,8 +186,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
               GitHub
             </a>
           )}
-          {inApp && !bare && <DeskMenu wallet={wallet.wallet} />}
-          {inApp && <span className="pill pill-test" title="Payments here use test money on the Cardano test network">Testnet</span>}
+          {inApp && <span className="netflag" title="Payments here use test money on the Cardano test network">Testnet</span>}
           {inApp ? (
             <WalletButton w={wallet} />
           ) : (

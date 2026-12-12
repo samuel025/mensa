@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { api } from "../lib/api";
+import { Caret } from "./Caret";
 import { committedDeployment, deployment, isDemoDesk, readDeskMeta, saveDeskMeta, savedDesks, switchToDesk } from "../lib/deployment";
 import { go } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
@@ -37,12 +38,10 @@ export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
   }
 
   return (
-    <div style={{ position: "relative" }}>
-      <button className="chip plain" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Switch desk">
-        <span className="chip-text">
-          <small>Desk</small>
-          <b className="deskname">{label} ▾</b>
-        </span>
+    <div className="deskswitch">
+      <button className="hbtn quiet" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Switch desk">
+        <span className="hbtn-label deskname">{label}</span>
+        <Caret />
       </button>
       {open && (
         <div className="card menu left" role="menu">
