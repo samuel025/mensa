@@ -5,7 +5,7 @@ import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { api, type DeskRecord, type InvoiceView } from "../lib/api";
 import { friendlyError } from "../lib/applyChange";
-import { deployment } from "../lib/deployment";
+import { deployment, isDemoDesk } from "../lib/deployment";
 import { depositError, sendDeposit } from "../lib/depositFlow";
 import { useDirectory } from "../lib/directory";
 import { parseUnits, short, timeUntil, units } from "../lib/format";
@@ -66,6 +66,14 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
           )}
         </div>
       </Reveal>
+
+      {isDemoDesk() && (
+        <div style={{ marginBottom: 20 }}>
+          <Notice kind="info" title="You are looking at the demo desk">
+            It runs on test money so you can try everything. To run payments for your own team, <Link to="/start">make a desk of your own</Link>.
+          </Notice>
+        </div>
+      )}
 
       {paused && (
         <div style={{ marginBottom: 20 }}>
@@ -168,7 +176,7 @@ function Welcome() {
           </div>
         </div>
         <div className="subtle">
-          Just looking? <Link to="/treasury">See the public treasury page</Link> or <Link to="/verify">check a payment</Link>. Paying an invoice? Use the link you were sent.
+          Want your own? <Link to="/start">Make a desk</Link>. Just looking? <Link to="/treasury">See the public treasury page</Link> or <Link to="/verify">check a payment</Link>. Paying an invoice? Use the link you were sent.
         </div>
       </div>
     </Reveal>

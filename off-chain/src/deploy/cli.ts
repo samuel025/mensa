@@ -223,7 +223,7 @@ async function fund(address: string, units: number, adaAmount: number) {
   const tx = new MeshTxBuilder({ fetcher: p, submitter: p });
   tx.txOut(address, [
     { unit: "lovelace", quantity: String(adaAmount * 1_000_000) },
-    { unit: record.asset.unit, quantity: String(Math.round(units * 1_000_000)) },
+    ...(units > 0 ? [{ unit: record.asset.unit, quantity: String(Math.round(units * 1_000_000)) }] : []),
   ]);
   const built = await tx.changeAddress(acc.admin.address).selectUtxosFrom(await acc.admin.wallet.getUtxos()).complete();
   const hash = await acc.admin.wallet.submitTx(await acc.admin.wallet.signTx(built, true));

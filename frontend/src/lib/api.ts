@@ -1,12 +1,13 @@
 import type { DeskVersion } from "@mensa/deploy/versions";
 
 import { config } from "../config";
+import { deployment } from "./deployment";
 
 // Client for the signature backend (off-chain/src/server/app.ts).
 
 export type InvoiceStatus = "registered" | "awaiting_approval" | "ready" | "paid";
 
-export type DeskRecord = { id: string; name: string; approvers: string[]; threshold: number; createdAt: string };
+export type DeskRecord = { id: string; wallet?: string; name: string; approvers: string[]; threshold: number; createdAt: string };
 
 export type InvoiceView = {
   id: string;
@@ -27,7 +28,7 @@ export type InvoiceView = {
   log: { at: string; event: string; detail: string }[];
 };
 
-export type PaymentRequestView = { id: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
+export type PaymentRequestView = { id: string; wallet?: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
 
 export type DeskVersionView = DeskVersion & { createdAt: string };
 
@@ -56,16 +57,30 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return json as T;
 }
 
+/** Desk-specific calls name the desk they are about, so one backend can serve many. */
+const forDesk = (path: string) => `${path}?wallet=${encodeURIComponent(deployment?.wallet.address ?? "")}`;
+
+export type PublishedDesk = { wallet: string; record: import("@mensa/deploy/record").DeploymentRecord; name: string | null; createdAt: string };
+
 export const api = {
-  labels: () => call<Record<string, string>>("GET", "/api/labels"),
-  setLabel: (key: string, name: string) => call<{ key: string; name: string }>("PUT", "/api/labels", { key, name }),
-  requests: () => call<PaymentRequestView[]>("GET", "/api/requests"),
+  labels: () => call<Record<string, string>>("GET", forDesk("/api/labels")),
+  setLabel: (key: string, name: string) => call<{ key: string; name: string }>("PUT", forDesk("/api/labels"), { key, name }),
+  requests: () => call<PaymentRequestView[]>("GET", forDesk("/api/requests")),
   request: (id: string) => call<PaymentRequestView>("GET", `/api/requests/${id}`),
-  createRequest: (b: { customer: string; reference: string; amount: string; dueDate: string }) => call<PaymentRequestView>("POST", "/api/requests", b),
-  deskVersions: () => call<DeskVersionView[]>("GET", "/api/versions"),
-  addDeskVersion: (b: Omit<DeskVersionView, "createdAt">) => call<DeskVersionView>("POST", "/api/versions", b),
-  desks: () => call<DeskRecord[]>("GET", "/api/desks"),
-  createDesk: (b: { name: string; approvers: string[]; threshold: number }) => call<DeskRecord>("POST", "/api/desks", b),
+  createRequest: (b: { customer: string; reference: string; amount: string; dueDate: string }) => call<PaymentRequestView>("POST", forDesk("/api/requests"), b),
+  deskVersions: () => call<DeskVersionView[]>("GET", forDesk("/api/versions")),
+  addDeskVersion: (b: Omit<DeskVersionView, "createdAt">) => call<DeskVersionView>("POST", forDesk("/api/versions"), b),
+  desks: () => call<DeskRecord[]>("GET", forDesk("/api/desks")),
+  createDesk: (b: { name: string; approvers: string[]; threshold: number }) => call<DeskRecord>("POST", forDesk("/api/desks"), b),
+  /** Publish a desk's record so the people invited to it can open it. */
+  publishDesk: (record: import("@mensa/deploy/record").DeploymentRecord) => call<{ wallet: string }>("POST", "/api/deployments", { record }),
+  /** Desks that name this key as administrator or approver. */
+  desksFor: (keyHash: string) => call<PublishedDesk[]>("GET", `/api/deployments?member=${keyHash}`),
+  /** Publish the desk made in the app: its record, then the app-side desk with its name. */
+  createDeskFor: (wallet: string, b: { name: string; approvers: string[]; threshold: number }) =>
+    call<DeskRecord>("POST", `/api/desks?wallet=${encodeURIComponent(wallet)}`, b),
+  setLabelFor: (wallet: string, key: string, name: string) =>
+    call<{ key: string; name: string }>("PUT", `/api/labels?wallet=${encodeURIComponent(wallet)}`, { key, name }),
   invoices: (deskId?: string) => call<InvoiceView[]>("GET", `/api/invoices${deskId ? `?deskId=${deskId}` : ""}`),
   invoice: (id: string) => call<InvoiceView>("GET", `/api/invoices/${id}`),
   createInvoice: (b: {

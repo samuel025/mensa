@@ -1,0 +1,160 @@
+import { type PartEntry, output, serializeNativeScript, type UTxO } from "@meshsdk/core";
+
+import { type Account, type DeployContext, type DeployState, type Party, runDeploy, submit } from "./deploy.js";
+import type { DeploymentRecord } from "./record.js";
+
+// Deploying a desk for a customer from their own wallet.
+//
+// The same `runDeploy` that built the preprod desk does the work; what is new
+// here is everything a person at a keyboard needs around it: a form that is
+// checked before a single transaction is sent, a cost they can see first, and
+// a funder who is at once the administrator and the one paying, so the coins
+// meant for the two mints are set aside before anything is spent.
+
+/** The shape a person fills in. Amounts are in the smallest unit. */
+export type NewDeskForm = {
+  approvers: Party[];
+  threshold: number;
+  /** Who the desk may pay when it starts. */
+  suppliers: string[];
+  /** Where the on-chain fee goes. */
+  treasuryAddress: string;
+  asset: { policy: string; name: string };
+  tokenCapUnits: number;
+  adaCapLovelace: number;
+  maxFeeLovelace: number;
+  feeBps: number;
+  /** Payment token put into the desk at the start; 0 leaves it empty. */
+  depositUnits: number;
+};
+
+/** ADA the desk's wallet starts with, to cover network fees on payments. */
+export const FLOAT_LOVELACE = 15_000_000n;
+/** The two coins set aside to start the Settings output and the wallet. */
+export const SEED_LOVELACE = [12_000_000n, 13_000_000n] as const;
+/**
+ * What the funder needs before starting: about 97 ADA is locked in the stored
+ * scripts, plus the minimums on the Settings and wallet outputs, the float and
+ * the fees, with room over.
+ */
+export const REQUIRED_LOVELACE = 140_000_000n;
+
+/**
+ * An address no one can spend from: the script "any of nothing" can never be
+ * satisfied. The desk's scripts are stored there, so neither we nor the
+ * customer can lose them by spending the output by accident.
+ */
+export function unspendableAddress(networkId: 0 | 1): string {
+  return serializeNativeScript({ type: "any", scripts: [] }, undefined, networkId).address;
+}
+
+const ADDRESS = /^addr(_test)?1[0-9a-z]{50,}$/;
+
+/** Problems with a form, in plain words; empty when it is fine. */
+export function formProblems(f: NewDeskForm, networkId: 0 | 1 = 0): string[] {
+  const out: string[] = [];
+  const prefix = networkId === 0 ? "addr_test1" : "addr1";
+  const addr = (a: string) => ADDRESS.test(a) && a.startsWith(prefix);
+  if (f.approvers.length < 1 || f.approvers.length > 12) out.push("Add between 1 and 12 approvers.");
+  if (new Set(f.approvers.map((a) => a.keyHash)).size !== f.approvers.length) out.push("Each approver must be a different person.");
+  if (f.approvers.some((a) => !addr(a.address))) out.push("An approver's address is not a valid address on this network.");
+  if (!Number.isInteger(f.threshold) || f.threshold < 1 || f.threshold > f.approvers.length) {
+    out.push("The number of approvals needed must be between 1 and the number of approvers.");
+  }
+  if (f.suppliers.length < 1 || f.suppliers.length > 50) out.push("Add between 1 and 50 suppliers to start with; you can change the list later.");
+  if (new Set(f.suppliers).size !== f.suppliers.length) out.push("A supplier is listed twice.");
+  if (f.suppliers.some((a) => !addr(a))) out.push("A supplier's address is not a valid address on this network.");
+  if (!addr(f.treasuryAddress)) out.push("The treasury address is not a valid address on this network.");
+  if (!/^[0-9a-f]{56}$/.test(f.asset.policy) || !/^([0-9a-f]{2})*$/.test(f.asset.name) || f.asset.name.length > 64) {
+    out.push("The payment token is not a valid policy id and name.");
+  }
+  if (!Number.isSafeInteger(f.tokenCapUnits) || f.tokenCapUnits < 1) out.push("The daily spending limit must be more than zero.");
+  if (!Number.isSafeInteger(f.adaCapLovelace) || f.adaCapLovelace < 1_000_000) out.push("The daily ADA limit must be at least 1 ADA.");
+  if (!Number.isSafeInteger(f.maxFeeLovelace) || f.maxFeeLovelace < 500_000 || f.maxFeeLovelace > 20_000_000) {
+    out.push("The network-fee ceiling must be between 0.5 and 20 ADA.");
+  }
+  if (!Number.isInteger(f.feeBps) || f.feeBps < 1 || f.feeBps > 9_999) out.push("The Mensa fee must be between 0.01% and 99.99%.");
+  if (!Number.isSafeInteger(f.depositUnits) || f.depositUnits < 0) out.push("The starting deposit cannot be negative.");
+  return out;
+}
+
+const pureAda = (u: UTxO) => u.output.amount.every((a) => a.unit === "lovelace");
+const lovelaceOf = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+
+/** ADA the funder holds in coins that carry nothing else. */
+export function spendableLovelace(utxos: UTxO[]): bigint {
+  return utxos.filter(pureAda).reduce((n, u) => n + lovelaceOf(u), 0n);
+}
+
+export type SelfServeInput = Omit<DeployContext, "accounts" | "threshold" | "params" | "asset"> & {
+  /** The administrator, who also pays. */
+  owner: Account;
+  form: NewDeskForm;
+  /** Fewer coins than a deploy needs, in plain words. */
+  onProgress?: (step: string) => void;
+};
+
+/**
+ * Deploy a desk for `owner`. Resumable: pass the same `state` back after a failure and
+ * it carries on from the last confirmed transaction.
+ */
+export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecord> {
+  const { owner, form, state } = input;
+  const problems = formProblems(form, input.networkId);
+  if (problems.length > 0) throw new Error(problems.join(" "));
+
+  const ctx = input as unknown as DeployContext;
+  const note = (m: string) => {
+    input.log(m);
+    input.onProgress?.(m);
+  };
+
+  // Two coins of known size, so the Settings output and the wallet each have a seed
+  // that nothing else will spend.
+  if (!state.settingsSeed || !state.walletSeed) {
+    if (!state.prepTx) {
+      const have = spendableLovelace(await owner.wallet.getUtxos());
+      if (have < REQUIRED_LOVELACE) {
+        throw new Error(
+          `This wallet holds ${Number(have) / 1e6} test ADA in plain coins; a desk needs about ${Number(REQUIRED_LOVELACE) / 1e6}.`,
+        );
+      }
+      note("setting coins aside");
+      const parts: PartEntry[] = SEED_LOVELACE.map((v) => output({ address: owner.address, value: { lovelace: v } }));
+      state.prepTx = await submit(ctx, owner, await input.build(owner, parts));
+      await input.save(state);
+    }
+    const made = (await input.provider.fetchUTxOs(state.prepTx)).filter((u) => u.output.address === owner.address);
+    const find = (v: bigint) => made.find((u) => lovelaceOf(u) === v && pureAda(u));
+    const [a, b] = SEED_LOVELACE.map(find);
+    if (!a || !b) throw new Error("The coins set aside for the desk were not found; start again.");
+    state.settingsSeed = { txHash: a.input.txHash, outputIndex: a.input.outputIndex };
+    state.walletSeed = { txHash: b.input.txHash, outputIndex: b.input.outputIndex };
+    await input.save(state);
+  }
+
+  return runDeploy({
+    ...ctx,
+    accounts: {
+      admin: owner,
+      requester: owner,
+      approvers: form.approvers,
+      treasury: { address: form.treasuryAddress },
+      suppliers: form.suppliers.map((address) => ({ address })),
+      refHolder: { address: unspendableAddress(input.networkId) },
+    },
+    threshold: form.threshold,
+    asset: form.asset,
+    params: {
+      tokenCapUnits: form.tokenCapUnits,
+      tokenCapIntervalMs: 24 * 3_600_000,
+      adaCapLovelace: form.adaCapLovelace,
+      maxFeeLovelace: form.maxFeeLovelace,
+      feeBps: form.feeBps,
+      applyDelayMs: 3_600_000,
+      depositUnits: form.depositUnits,
+      depositLovelace: FLOAT_LOVELACE,
+    },
+    log: note,
+  });
+}

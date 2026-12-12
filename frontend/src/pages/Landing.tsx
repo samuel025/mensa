@@ -9,6 +9,7 @@ import { AuditTeaser } from "../sections/AuditTeaser";
 import { CapGauge } from "../sections/CapGauge";
 import { Edges } from "../sections/Edges";
 import { HowItWorks } from "../sections/HowItWorks";
+import { Roles } from "../sections/Roles";
 import { Rules } from "../sections/Rules";
 import { TryBreak } from "../sections/TryBreak";
 
@@ -49,9 +50,12 @@ export function Landing() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.7, duration: 0.7 }}
             >
-              <button className="btn btn-aqua" onClick={() => go("/desk")}>
-                Open the desk <Arrow />
+              <button className="btn btn-aqua" onClick={() => go("/start")}>
+                Make your own desk <Arrow />
               </button>
+              <Link to="/desk" className="btn btn-cloud">
+                Try the demo desk
+              </Link>
               <Link to="/audit" className="btn btn-cloud">
                 Audit a payment
               </Link>
@@ -80,6 +84,7 @@ export function Landing() {
       </section>
 
       <Marquee />
+      <Roles />
       <Rules />
       <TryBreak />
       <CapGauge />
@@ -98,8 +103,11 @@ export function Landing() {
                 The contracts, the backend and this app are open source. Read the specification, run the tests, or try a payment on your own devnet.
               </p>
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", position: "relative", zIndex: 1 }}>
-                <Link to="/desk" className="btn btn-aqua">
-                  Open the desk <Arrow />
+                <Link to="/start" className="btn btn-aqua">
+                  Make your own desk <Arrow />
+                </Link>
+                <Link to="/desk" className="btn btn-ghost-dark">
+                  Try the demo desk
                 </Link>
                 <a className="btn btn-ghost-dark" href={config.repoUrl} target="_blank" rel="noreferrer">
                   View the source

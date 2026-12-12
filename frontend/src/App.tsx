@@ -7,6 +7,8 @@ import { useWallet } from "./lib/wallet";
 import { AuditPage } from "./pages/Audit";
 import { DeskPage } from "./pages/Desk";
 import { InvoicePage } from "./pages/Invoice";
+import { JoinPage } from "./pages/Join";
+import { StartPage } from "./pages/Start";
 import { HomePage } from "./pages/Home";
 import { GetPaidPage } from "./pages/GetPaid";
 import { PayPage } from "./pages/Pay";
@@ -27,6 +29,8 @@ export function App() {
   const pay = /^\/pay\/([\w-]+)$/.exec(path);
   const inv = /^\/desk\/invoice\/([\w-]+)$/.exec(path);
   if (path === "/") page = <Landing />;
+  else if (path === "/start") page = <StartPage wallet={wallet.wallet} />;
+  else if (path.startsWith("/join/")) page = <JoinPage wallet={path.slice(6)} me={wallet.wallet} />;
   else if (path === "/desk") page = <HomePage wallet={wallet.wallet} />;
   else if (path === "/desk/payments") page = <DeskPage wallet={wallet.wallet} />;
   else if (path === "/desk/receive") page = <GetPaidPage />;

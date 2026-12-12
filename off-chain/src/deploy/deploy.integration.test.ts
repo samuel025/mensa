@@ -16,6 +16,7 @@ import {
 } from "../../test-support/devnet.js";
 import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
 import { type DeployState, runDeploy } from "./deploy.js";
+import { deployDesk, type NewDeskForm, unspendableAddress } from "./selfServe.js";
 import { readDeskState } from "./build.js";
 import {
   applyDeskVersion,
@@ -312,4 +313,84 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     for (const s of [a1, a2]) afterResumeSigned = await s.wallet.signTx(afterResumeSigned, true);
     await waitForTx(provider, await a1.wallet.submitTx(afterResumeSigned));
   }, 900_000);
+
+  it("a customer's desk: one wallet is administrator and payer, starting from a single coin", async () => {
+    // One coin of 400 ADA and nothing else: the common state of a fresh wallet.
+    const owner = await fundedAccount(provider, [400]);
+    const [a2, treasury, supplier] = [await fundedAccount(provider, [5]), await fundedAccount(provider, [5]), await fundedAccount(provider, [5])];
+    const token = { policy: "ab".repeat(28), name: "5553444378" };
+    const form: NewDeskForm = {
+      approvers: [
+        { address: owner.address, keyHash: owner.keyHash },
+        { address: a2.address, keyHash: a2.keyHash },
+      ],
+      threshold: 2,
+      suppliers: [supplier.address],
+      treasuryAddress: treasury.address,
+      asset: token,
+      tokenCapUnits: 500 * UNIT,
+      adaCapLovelace: 50_000_000,
+      maxFeeLovelace: 3_000_000,
+      feeBps: 50,
+      depositUnits: 0,
+    };
+    const state: DeployState = {};
+    const logs: string[] = [];
+    const record = await deployDesk({
+      network: "devnet",
+      networkId: 0,
+      provider,
+      build: (payer, parts, utxos) => buildWith(provider, payer, parts, utxos),
+      txServices: { fetcher: provider, submitter: provider },
+      state,
+      save: () => {},
+      log: (m) => logs.push(m),
+      owner,
+      form,
+    });
+    expect(record.roles.admin.address).toBe(owner.address);
+    expect(record.roles.refHolder.address).toBe(unspendableAddress(0));
+    expect(record.asset.mock).toBe(false);
+    expect(record.references.desk).toHaveLength(6);
+    // The record rebuilds the same scripts, and the wallet holds ADA only (no token to deposit).
+    const loaded = loadDeployment(JSON.parse(JSON.stringify(record)) as DeploymentRecord);
+    expect(loaded.walletAddress).toBe(record.wallet.address);
+    const walletUtxo = await currentWalletUtxo(provider, record);
+    expect(walletUtxo.output.amount.find((a) => a.unit === "lovelace")).toBeTruthy();
+    // The seeds were set aside before anything else and were not spent by the script uploads.
+    expect(state.prepTx).toBeTruthy();
+    expect(logs[0]).toMatch(/coins aside/);
+  }, 900_000);
+
+  it("refuses a wallet that cannot pay for a desk, before sending anything", async () => {
+    const poor = await fundedAccount(provider, [60]);
+    const state: DeployState = {};
+    await expect(
+      deployDesk({
+        network: "devnet",
+        networkId: 0,
+        provider,
+        build: (payer, parts, utxos) => buildWith(provider, payer, parts, utxos),
+        txServices: { fetcher: provider, submitter: provider },
+        state,
+        save: () => {},
+        log: () => {},
+        owner: poor,
+        form: {
+          approvers: [{ address: poor.address, keyHash: poor.keyHash }],
+          threshold: 1,
+          suppliers: [poor.address],
+          treasuryAddress: poor.address,
+          asset: { policy: "ab".repeat(28), name: "5553444378" },
+          tokenCapUnits: 1,
+          adaCapLovelace: 1_000_000,
+          maxFeeLovelace: 3_000_000,
+          feeBps: 50,
+          depositUnits: 0,
+        },
+      }),
+    ).rejects.toThrow(/holds 60 test ADA/);
+    expect(state.prepTx).toBeUndefined();
+  });
 });
+

@@ -6,6 +6,7 @@ import { installedWallets, type Wallet } from "../lib/wallet";
 import { short } from "../lib/format";
 import { useDirectory } from "../lib/directory";
 import { Avatar } from "./people";
+import { DeskMenu } from "./DeskMenu";
 import { Arrow, LogoMark } from "./ui";
 
 export function scrollToSection(id: string) {
@@ -129,7 +130,8 @@ function WalletButton({ w }: { w: WalletState }) {
 export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
   const onLanding = path === "/";
   const isPay = path.startsWith("/pay/");
-  const inApp = path.startsWith("/desk") || path === "/audit" || path === "/verify" || path === "/treasury" || isPay;
+  const bare = isPay || path === "/start" || path.startsWith("/join/");
+  const inApp = path.startsWith("/desk") || path === "/audit" || path === "/verify" || path === "/treasury" || bare;
   return (
     <header className="nav">
       <div className="wrap nav-inner">
@@ -137,7 +139,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
           <LogoMark />
           Mensa
         </Link>
-        {isPay ? null : inApp ? (
+        {bare ? null : inApp ? (
           <nav className="apptabs" aria-label="Desk">
             <Link to="/desk" aria-current={path === "/desk" ? "page" : undefined}>
               Home
@@ -181,12 +183,13 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
               GitHub
             </a>
           )}
+          {inApp && !bare && <DeskMenu wallet={wallet.wallet} />}
           {inApp && <span className="pill pill-test" title="Payments here use test money on the Cardano test network">Test network</span>}
           {inApp ? (
             <WalletButton w={wallet} />
           ) : (
-            <Link to="/desk" className="btn btn-graphite">
-              Open the desk
+            <Link to="/start" className="btn btn-graphite">
+              Make a desk
             </Link>
           )}
         </div>

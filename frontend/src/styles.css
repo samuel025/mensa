@@ -2114,3 +2114,92 @@ details.more > div {
   color: var(--slate);
   font-size: 13px;
 }
+
+.wizsteps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--slate);
+}
+.wizsteps span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--cloud);
+}
+.wizsteps .on {
+  background: var(--graphite);
+  color: #fff;
+}
+.wizsteps .past {
+  background: #dff7ef;
+  color: #0b5d46;
+}
+.linklike {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.roles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.role-card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 24px;
+  border-radius: 20px;
+  background: #fff;
+  border: 1px solid var(--line, #e4e4e7);
+}
+.role-card h3 {
+  margin: 0;
+  font-size: 20px;
+}
+.role-card p {
+  margin: 0;
+  color: var(--slate);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.role-card .tag {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slate);
+}
+
+/* Phones: the header wraps so nothing runs off the screen, and the section tabs
+   become a row that scrolls sideways instead of disappearing. */
+@media (max-width: 720px) {
+  body { overflow-x: clip; }
+  .nav-inner { height: auto; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; gap: 8px 10px; }
+  .nav-spacer { flex: 1 1 0; }
+  .nav-right { gap: 8px; min-width: 0; }
+  .apptabs {
+    display: flex;
+    order: 3;
+    flex: 0 0 100%;
+    margin-left: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .apptabs::-webkit-scrollbar { display: none; }
+  .pill-test { font-size: 0; padding: 7px; gap: 0; }
+  .chip { max-width: 46vw; padding-right: 10px; }
+  .chip-text { min-width: 0; }
+  .chip-text b, .chip-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip.plain { padding: 6px 12px; }
+  .menu.left { left: 0; right: auto; width: min(280px, 86vw); }
+  .app .wrap, .wrap { padding-left: 20px; padding-right: 20px; }
+  .table { display: block; overflow-x: auto; }
+}

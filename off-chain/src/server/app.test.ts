@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -261,5 +262,81 @@ describe("payment requests", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe("several desks on one backend", () => {
+  const record = JSON.parse(readFileSync(new URL("../../../deployments/preprod.json", import.meta.url), "utf8")) as {
+    wallet: { address: string };
+    roles: { admin: { keyHash: string }; approvers: { keyHash: string }[] };
+    desk: { hashes: Record<string, string> };
+  };
+  const OTHER = "addr_test1wpfdc02rkmfyvh5kzzwwwk4kr2l9a8qa3g7feehl3ga022qez7f2d";
+
+  async function withServer<T>(fn: (call: (m: string, p: string, b?: unknown) => Promise<{ status: number; body: any }>) => Promise<T>): Promise<T> {
+    const app = createApp({ store: new Store(), signatures: fake });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      return await fn(async (method, path, body) => {
+        const res = await fetch(base + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        return { status: res.status, body: await res.json() };
+      });
+    } finally {
+      server.close();
+    }
+  }
+
+  it("keeps each desk's requests, names, versions and desk record apart", async () => {
+    await withServer(async (call) => {
+      const mine = record.wallet.address;
+      await call("POST", "/api/requests", { wallet: mine, customer: "Acme", reference: "R-1", amount: "5", dueDate: "2026-12-31" });
+      await call("POST", "/api/requests", { wallet: OTHER, customer: "Globex", reference: "R-2", amount: "5", dueDate: "2026-12-31" });
+      expect((await call("GET", `/api/requests?wallet=${mine}`)).body.map((r: { customer: string }) => r.customer)).toEqual(["Acme"]);
+      expect((await call("GET", `/api/requests?wallet=${OTHER}`)).body.map((r: { customer: string }) => r.customer)).toEqual(["Globex"]);
+      expect((await call("GET", "/api/requests")).body).toEqual([]);
+
+      await call("PUT", `/api/labels?wallet=${mine}`, { key: K1, name: "Priya" });
+      expect((await call("GET", `/api/labels?wallet=${mine}`)).body).toEqual({ [K1]: "Priya" });
+      expect((await call("GET", `/api/labels?wallet=${OTHER}`)).body).toEqual({});
+
+      await call("POST", "/api/desks", { wallet: mine, name: "Mine", approvers: [K1], threshold: 1 });
+      expect((await call("GET", `/api/desks?wallet=${mine}`)).body).toHaveLength(1);
+      expect((await call("GET", `/api/desks?wallet=${OTHER}`)).body).toHaveLength(0);
+
+      // A request names the desk it belongs to, so a customer's link can find it.
+      const r = (await call("GET", `/api/requests?wallet=${mine}`)).body[0];
+      expect((await call("GET", `/api/requests/${r.id}`)).body.wallet).toBe(mine);
+      expect((await call("GET", "/api/requests?wallet=not-an-address")).status).toBe(400);
+    });
+  });
+
+  it("publishes a desk record once, serves it by wallet and by member, and refuses a bad one", async () => {
+    await withServer(async (call) => {
+      const made = await call("POST", "/api/deployments", { record });
+      expect(made.status).toBe(201);
+      expect((await call("POST", "/api/deployments", { record })).status).toBe(200); // same record again: fine
+      const got = (await call("GET", `/api/deployments/${record.wallet.address}`)).body;
+      expect(got.wallet).toBe(record.wallet.address);
+      expect(got.record.desk.hashes).toEqual(record.desk.hashes);
+      // Found by the administrator's key and by an approver's.
+      expect((await call("GET", `/api/deployments?member=${record.roles.admin.keyHash}`)).body).toHaveLength(1);
+      expect((await call("GET", `/api/deployments?member=${record.roles.approvers[1].keyHash}`)).body).toHaveLength(1);
+      expect((await call("GET", `/api/deployments?member=${"00".repeat(28)}`)).body).toHaveLength(0);
+      expect((await call("GET", "/api/deployments/addr_test1nope")).status).toBe(404);
+
+      // A different record for the same wallet, or one whose scripts do not match its parameters, is refused.
+      const edited = JSON.parse(JSON.stringify(record));
+      edited.createdAt = "2000-01-01T00:00:00.000Z";
+      expect((await call("POST", "/api/deployments", { record: edited })).status).toBe(409);
+      const forged = JSON.parse(JSON.stringify(record));
+      forged.wallet.address = OTHER;
+      expect((await call("POST", "/api/deployments", { record: forged })).status).toBe(400);
+      const lying = JSON.parse(JSON.stringify(record));
+      lying.desk.hashes.recipients = "00".repeat(28);
+      expect((await call("POST", "/api/deployments", { record: lying })).status).toBe(400);
+      expect((await call("POST", "/api/deployments", { record: { network: "mainnet" } })).status).toBe(400);
+    });
   });
 });

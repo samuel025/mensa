@@ -1,6 +1,7 @@
 // Runtime configuration. Everything is optional: a blank value turns the
 // matching screen into a "not configured" state instead of a failure.
 
+import { API_URL } from "./lib/apiBase";
 import { deployment } from "./lib/deployment";
 
 const env = import.meta.env;
@@ -10,7 +11,7 @@ const chainUrl = __INDEXER_URL__ || env.VITE_CHAIN_URL || "";
 const chainUrlFromDevnet = Boolean(__INDEXER_URL__);
 
 export const config = {
-  apiUrl: (env.VITE_API_URL || "http://localhost:8787").replace(/\/+$/, ""),
+  apiUrl: API_URL,
   chainUrl,
   chainUrlFromDevnet,
   walletAddress: env.VITE_WALLET_ADDRESS || deployment?.wallet.address || "",

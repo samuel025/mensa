@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Loading, Notice } from "../components/bits";
 import { Arrow, Reveal } from "../components/ui";
+import { deployment } from "../lib/deployment";
 import { api, type PaymentRequestView } from "../lib/api";
 import { loadDeposits, settled } from "../lib/deposits";
 import { parseUnits, units, when } from "../lib/format";
@@ -12,7 +13,8 @@ import { useAsync } from "../lib/useAsync";
 // a link into the desk's wallet; whether it was paid is read from the chain.
 
 export function payLink(id: string) {
-  return `${window.location.origin}${window.location.pathname}#/pay/${id}`;
+  const wallet = deployment?.wallet.address;
+  return `${window.location.origin}${window.location.pathname}#/pay/${id}${wallet ? `?d=${wallet}` : ""}`;
 }
 
 export function GetPaidPage() {

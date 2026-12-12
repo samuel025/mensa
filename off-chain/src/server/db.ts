@@ -11,6 +11,8 @@ const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof
 
 export type Desk = {
   id: string;
+  /** The desk's wallet address; blank for a desk made before desks were told apart. */
+  wallet: string;
   name: string;
   approvers: string[];
   threshold: number;
@@ -59,6 +61,7 @@ export type Approval = {
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS desks (
   id TEXT PRIMARY KEY,
+  wallet TEXT NOT NULL DEFAULT '',
   name TEXT NOT NULL,
   approvers TEXT NOT NULL,
   threshold INTEGER NOT NULL,
@@ -90,12 +93,14 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 CREATE TABLE IF NOT EXISTS desk_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  wallet TEXT NOT NULL DEFAULT '',
   fingerprint TEXT NOT NULL UNIQUE,
   payload TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY,
+  wallet TEXT NOT NULL DEFAULT '',
   customer TEXT NOT NULL,
   reference TEXT NOT NULL,
   amount TEXT NOT NULL,
@@ -106,6 +111,20 @@ CREATE TABLE IF NOT EXISTS labels (
   key TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS desk_labels (
+  wallet TEXT NOT NULL,
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (wallet, key)
+);
+CREATE TABLE IF NOT EXISTS deployments (
+  wallet TEXT PRIMARY KEY,
+  record TEXT NOT NULL,
+  admin_key TEXT NOT NULL,
+  member_keys TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,7 +137,10 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 type Row = Record<string, unknown>;
 
-export type PaymentRequest = { id: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
+export type PaymentRequest = { id: string; wallet: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
+
+/** A desk's deployment record as published for others to join; untrusted until read against the chain. */
+export type PublishedDeployment = { wallet: string; record: unknown; adminKey: string; memberKeys: string[]; createdAt: string };
 
 export class Store {
   readonly db: DatabaseSyncType;
@@ -127,6 +149,11 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
     this.db.exec(SCHEMA);
+    // A database made before desks were told apart gains the column; its rows keep a blank wallet.
+    for (const table of ["desks", "desk_versions", "requests"]) {
+      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+      if (!cols.some((c) => c.name === "wallet")) this.db.exec(`ALTER TABLE ${table} ADD COLUMN wallet TEXT NOT NULL DEFAULT ''`);
+    }
   }
 
   close(): void {
@@ -151,12 +178,12 @@ export class Store {
 
   insertRequest(r: PaymentRequest): void {
     this.db
-      .prepare("INSERT INTO requests (id, customer, reference, amount, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(r.id, r.customer, r.reference, r.amount, r.dueDate, r.createdAt);
+      .prepare("INSERT INTO requests (id, wallet, customer, reference, amount, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(r.id, r.wallet, r.customer, r.reference, r.amount, r.dueDate, r.createdAt);
   }
 
-  private requestOf(row: { id: string; customer: string; reference: string; amount: string; due_date: string; created_at: string }): PaymentRequest {
-    return { id: row.id, customer: row.customer, reference: row.reference, amount: row.amount, dueDate: row.due_date, createdAt: row.created_at };
+  private requestOf(row: { id: string; wallet: string; customer: string; reference: string; amount: string; due_date: string; created_at: string }): PaymentRequest {
+    return { id: row.id, wallet: row.wallet, customer: row.customer, reference: row.reference, amount: row.amount, dueDate: row.due_date, createdAt: row.created_at };
   }
 
   getRequest(id: string): PaymentRequest | undefined {
@@ -164,8 +191,8 @@ export class Store {
     return row ? this.requestOf(row) : undefined;
   }
 
-  listRequests(): PaymentRequest[] {
-    const rows = this.db.prepare("SELECT * FROM requests ORDER BY created_at DESC").all() as Parameters<Store["requestOf"]>[0][];
+  listRequests(wallet = ""): PaymentRequest[] {
+    const rows = this.db.prepare("SELECT * FROM requests WHERE wallet = ? ORDER BY created_at DESC").all(wallet) as Parameters<Store["requestOf"]>[0][];
     return rows.map((r) => this.requestOf(r));
   }
 
@@ -173,18 +200,20 @@ export class Store {
   // Display names for addresses and key hashes ("Acme Ltd", "Priya"). They only
   // make screens readable; nothing that moves money ever reads them.
 
-  setLabel(key: string, name: string, at: string): void {
+  setLabel(wallet: string, key: string, name: string, at: string): void {
     this.db
-      .prepare("INSERT INTO labels (key, name, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at")
-      .run(key, name, at);
+      .prepare(
+        "INSERT INTO desk_labels (wallet, key, name, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(wallet, key) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+      )
+      .run(wallet, key, name, at);
   }
 
-  deleteLabel(key: string): void {
-    this.db.prepare("DELETE FROM labels WHERE key = ?").run(key);
+  deleteLabel(wallet: string, key: string): void {
+    this.db.prepare("DELETE FROM desk_labels WHERE wallet = ? AND key = ?").run(wallet, key);
   }
 
-  labels(): Record<string, string> {
-    const rows = this.db.prepare("SELECT key, name FROM labels").all() as { key: string; name: string }[];
+  labels(wallet = ""): Record<string, string> {
+    const rows = this.db.prepare("SELECT key, name FROM desk_labels WHERE wallet = ?").all(wallet) as { key: string; name: string }[];
     return Object.fromEntries(rows.map((r) => [r.key, r.name]));
   }
 
@@ -194,15 +223,15 @@ export class Store {
   // the authority: readers check each version against the wallet's script hashes
   // before using it.
 
-  insertDeskVersion(fingerprint: string, v: DeskVersionRow): void {
+  insertDeskVersion(fingerprint: string, v: DeskVersionRow, wallet = ""): void {
     this.db
-      .prepare("INSERT OR IGNORE INTO desk_versions (fingerprint, payload, created_at) VALUES (?, ?, ?)")
-      .run(fingerprint, JSON.stringify(v), v.createdAt);
+      .prepare("INSERT OR IGNORE INTO desk_versions (wallet, fingerprint, payload, created_at) VALUES (?, ?, ?, ?)")
+      .run(wallet, fingerprint, JSON.stringify(v), v.createdAt);
   }
 
   /** Newest first. */
-  listDeskVersions(limit = 50): DeskVersionRow[] {
-    return (this.db.prepare("SELECT payload FROM desk_versions ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map(
+  listDeskVersions(limit = 50, wallet = ""): DeskVersionRow[] {
+    return (this.db.prepare("SELECT payload FROM desk_versions WHERE wallet = ? ORDER BY id DESC LIMIT ?").all(wallet, limit) as Row[]).map(
       (r) => JSON.parse(r.payload as string) as DeskVersionRow,
     );
   }
@@ -211,8 +240,8 @@ export class Store {
 
   insertDesk(d: Desk): void {
     this.db
-      .prepare("INSERT INTO desks (id, name, approvers, threshold, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(d.id, d.name, JSON.stringify(d.approvers), d.threshold, d.createdAt);
+      .prepare("INSERT INTO desks (id, wallet, name, approvers, threshold, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(d.id, d.wallet, d.name, JSON.stringify(d.approvers), d.threshold, d.createdAt);
   }
 
   getDesk(id: string): Desk | undefined {
@@ -220,8 +249,44 @@ export class Store {
     return r && deskOf(r);
   }
 
-  listDesks(): Desk[] {
-    return (this.db.prepare("SELECT * FROM desks ORDER BY created_at").all() as Row[]).map(deskOf);
+  listDesks(wallet = ""): Desk[] {
+    return (this.db.prepare("SELECT * FROM desks WHERE wallet = ? ORDER BY created_at").all(wallet) as Row[]).map(deskOf);
+  }
+
+  // ------------------------------------------------------- deployments
+  // The record of a desk someone made from the app, so the people they invite can open it.
+  // Public chain data only; the server checks it is consistent, never that it is genuine.
+
+  insertDeployment(d: PublishedDeployment): void {
+    this.db
+      .prepare("INSERT INTO deployments (wallet, record, admin_key, member_keys, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(d.wallet, JSON.stringify(d.record), d.adminKey, JSON.stringify(d.memberKeys), d.createdAt);
+  }
+
+  private deploymentOf(r: Row): PublishedDeployment {
+    return {
+      wallet: String(r.wallet),
+      record: JSON.parse(String(r.record)),
+      adminKey: String(r.admin_key),
+      memberKeys: JSON.parse(String(r.member_keys)) as string[],
+      createdAt: String(r.created_at),
+    };
+  }
+
+  getDeployment(wallet: string): PublishedDeployment | undefined {
+    const r = this.db.prepare("SELECT * FROM deployments WHERE wallet = ?").get(wallet) as Row | undefined;
+    return r && this.deploymentOf(r);
+  }
+
+  /** Desks that name this key as administrator or approver, newest first. */
+  deploymentsFor(keyHash: string): PublishedDeployment[] {
+    return (this.db.prepare("SELECT * FROM deployments ORDER BY created_at DESC").all() as Row[])
+      .map((r) => this.deploymentOf(r))
+      .filter((d) => d.adminKey === keyHash || d.memberKeys.includes(keyHash));
+  }
+
+  countDeployments(): number {
+    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM deployments").get() as Row).n);
   }
 
   // ---------------------------------------------------------- invoices
@@ -300,6 +365,7 @@ export class Store {
 function deskOf(r: Row): Desk {
   return {
     id: String(r.id),
+    wallet: String(r.wallet ?? ""),
     name: String(r.name),
     approvers: JSON.parse(String(r.approvers)) as string[],
     threshold: Number(r.threshold),

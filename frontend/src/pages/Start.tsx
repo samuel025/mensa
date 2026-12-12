@@ -1,0 +1,389 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { ErrorNotice, Loading, Notice } from "../components/bits";
+import { Arrow, Reveal } from "../components/ui";
+import { parseAddress } from "../lib/address";
+import { clearInProgress, DEPLOY_STEPS, type InProgress, loadInProgress, makeDesk, publishDesk, saveInProgress } from "../lib/browserDeploy";
+import { committedDeployment, rememberDesk, switchToDesk } from "../lib/deployment";
+import { friendlyError } from "../lib/applyChange";
+import { parseUnits, short, units } from "../lib/format";
+import { builderProvider } from "../lib/provider";
+import { Link } from "../lib/router";
+import { useAsync } from "../lib/useAsync";
+import type { Wallet } from "../lib/wallet";
+import type { DeploymentRecord } from "@mensa/deploy/record";
+import type { NewDeskForm } from "@mensa/deploy/selfServe";
+
+// Make a payment desk of your own, from your own wallet. Five short questions,
+// then the wallet is asked to confirm a handful of transactions that put the
+// desk on the network. The person who does this is the desk's administrator.
+
+const FAUCET = "https://docs.cardano.org/cardano-testnets/tools/faucet";
+/** What the wallet must hold, in test ADA, mirrors `REQUIRED_LOVELACE` in the deploy code. */
+const NEED_ADA = 140;
+
+type Person = { name: string; address: string; keyHash: string };
+
+export function StartPage({ wallet }: { wallet: Wallet | null }) {
+  const demo = committedDeployment;
+  const funds = useAsync(async () => {
+    if (!wallet || !demo) return null;
+    const provider = await builderProvider();
+    const utxos = await provider.fetchAddressUTxOs(wallet.address);
+    const plain = utxos.filter((u) => u.output.amount.every((a) => a.unit === "lovelace"));
+    return {
+      ada: plain.reduce((n, u) => n + BigInt(u.output.amount[0].quantity), 0n),
+      token: utxos.flatMap((u) => u.output.amount).filter((a) => a.unit === demo.asset.unit).reduce((n, a) => n + BigInt(a.quantity), 0n),
+    };
+  }, [wallet?.address], (v) => (!v || v.ada < BigInt(NEED_ADA) * 1_000_000n ? 8000 : null));
+
+  const [step, setStep] = useState(0);
+  const [name, setName] = useState("");
+  const [people, setPeople] = useState<Person[]>([]);
+  const [adding, setAdding] = useState({ name: "", address: "" });
+  const [threshold, setThreshold] = useState(2);
+  const [suppliers, setSuppliers] = useState<Person[]>([]);
+  const [supplier, setSupplier] = useState({ name: "", address: "" });
+  const [dailyLimit, setDailyLimit] = useState("500");
+  const [maxFee, setMaxFee] = useState("3");
+  const [adaLimit, setAdaLimit] = useState("50");
+  const [startAmount, setStartAmount] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+
+  const [phase, setPhase] = useState<"form" | "working" | "failed" | "done">("form");
+  const [current, setCurrent] = useState(-1);
+  const [made, setMade] = useState<DeploymentRecord | null>(null);
+  const [workErr, setWorkErr] = useState<string | null>(null);
+  const [resume, setResume] = useState<InProgress | null>(null);
+
+  // You are the administrator and the first approver.
+  useEffect(() => {
+    if (!wallet) return;
+    setPeople((p) => (p.some((x) => x.keyHash === wallet.keyHash) ? p : [{ name: "You", address: wallet.address, keyHash: wallet.keyHash }, ...p]));
+    setResume(loadInProgress(wallet.address));
+  }, [wallet?.address]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Until the person chooses, two approvals once there are two people; always within the number of approvers.
+  const [chose, setChose] = useState(false);
+  useEffect(() => setThreshold((t) => Math.min(Math.max(1, chose ? t : people.length >= 2 ? 2 : 1), Math.max(1, people.length))), [people.length, chose]);
+
+  const adaHeld = funds.value ? Number(funds.value.ada) / 1e6 : null;
+  const tokenHeld = funds.value?.token ?? 0n;
+
+  const form: NewDeskForm | null = useMemo(() => {
+    if (!demo) return null;
+    const cap = parseUnits(dailyLimit);
+    const start = startAmount.trim() === "" ? 0n : parseUnits(startAmount);
+    return {
+      approvers: people.map((p) => ({ address: p.address, keyHash: p.keyHash })),
+      threshold,
+      suppliers: suppliers.map((s) => s.address),
+      treasuryAddress: demo.roles.treasury.address,
+      asset: { policy: demo.asset.policy, name: demo.asset.name },
+      tokenCapUnits: cap ? Number(cap) : 0,
+      adaCapLovelace: Math.round(Number(adaLimit) * 1e6),
+      maxFeeLovelace: Math.round(Number(maxFee) * 1e6),
+      feeBps: demo.desk.config.feeBps,
+      depositUnits: start ? Number(start) : 0,
+    };
+  }, [demo, people, threshold, suppliers, dailyLimit, adaLimit, maxFee, startAmount]);
+
+  if (!demo) return <Shell><Notice kind="warn" title="Not available here">This copy of the app has no network configured, so it cannot make desks.</Notice></Shell>;
+
+  async function addPerson(kind: "approver" | "supplier") {
+    setErr(null);
+    const src = kind === "approver" ? adding : supplier;
+    try {
+      const p = await parseAddress(src.address);
+      const list = kind === "approver" ? people : suppliers;
+      if (list.some((x) => x.keyHash === p.keyHash)) return setErr(kind === "approver" ? "That person is already on the list." : "That supplier is already on the list.");
+      if (!p.address.startsWith("addr_test1")) return setErr("That address is for the real Cardano network. This test version works with test-network addresses only.");
+      const row = { name: src.name.trim() || short(p.address, 10, 4), ...p };
+      if (kind === "approver") (setPeople((x) => [...x, row]), setAdding({ name: "", address: "" }));
+      else (setSuppliers((x) => [...x, row]), setSupplier({ name: "", address: "" }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "That does not look like a Cardano wallet address.");
+    }
+  }
+
+  async function next() {
+    setErr(null);
+    if (step === 0 && !name.trim()) return setErr("Give the desk a name.");
+    if (step === 1 && people.length === 0) return setErr("Add at least one approver.");
+    if (step === 2 && suppliers.length === 0) return setErr("Add at least one supplier. You can change the list later.");
+    if (step === 3 && form) {
+      const { formProblems } = await import("@mensa/deploy/selfServe");
+      const found = formProblems(form).filter((p) => !/supplier|treasury/i.test(p) || suppliers.length > 0);
+      setProblems(found);
+      if (found.length > 0) return setErr(found[0]);
+    }
+    setStep((s) => s + 1);
+  }
+
+  const namesByAddress = () => Object.fromEntries([...people, ...suppliers].map((p) => [p.address, p.name]));
+
+  async function run(p: InProgress) {
+    if (!wallet) return;
+    setPhase("working");
+    setWorkErr(null);
+    setCurrent(0);
+    saveInProgress(p);
+    try {
+      const record = await makeDesk({ wallet, progress: p, onStep: setCurrent });
+      rememberDesk(record);
+      setCurrent(DEPLOY_STEPS.length);
+      await publishDesk(record, p).catch(() => {
+        throw new Error("Your desk is on the network, but we could not save it on the Mensa server. Press Try again to finish.");
+      });
+      setMade(record);
+      setPhase("done");
+    } catch (e) {
+      setWorkErr(friendlyError(e));
+      setPhase("failed");
+    }
+  }
+
+  function create() {
+    if (!wallet || !form) return;
+    void run({ funder: wallet.address, name: name.trim(), form, state: {}, names: namesByAddress() });
+  }
+
+  if (phase !== "form") {
+    const p = (wallet && loadInProgress(wallet.address)) || null;
+    return (
+      <Shell>
+        <Reveal>
+          <div className="eyebrow" style={{ marginBottom: 12 }}>{phase === "done" ? "Done" : "Creating your desk"}</div>
+          <h1 className="display" style={{ marginBottom: 12 }}>{phase === "done" ? "Your desk is ready." : "Putting your desk on the network."}</h1>
+          {phase === "working" && <p className="lede">Your wallet will ask you to confirm several times. Each confirmation is one step below. Keep this page open; if you close it, you can pick up where you stopped.</p>}
+        </Reveal>
+        <div className="card" style={{ display: "grid", gap: 16, marginTop: 24 }}>
+          <div className="checklist">
+            {DEPLOY_STEPS.map((label, i) => {
+              const done = phase === "done" || i < current;
+              const active = phase === "working" && i === current;
+              return (
+                <div key={label} className={`item ${done ? "done" : ""}`}>
+                  <span className="num">{done ? "✓" : i + 1}</span>
+                  <span>
+                    <b>{label}</b>
+                    {active && <small>Confirm in your wallet, then wait for the network. This takes about a minute.</small>}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {phase === "failed" && (
+            <>
+              <Notice kind="bad" title="Stopped">{workErr}</Notice>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button className="btn btn-aqua" onClick={() => p && void run(p)} disabled={!p}>Try again from where it stopped</button>
+                <button className="btn btn-cloud" onClick={() => (clearInProgress(), setPhase("form"), setStep(4))}>Back to the form</button>
+              </div>
+              <span className="help">Nothing is lost if it stops: the steps already confirmed stay on the network, and trying again carries on from there.</span>
+            </>
+          )}
+          {phase === "done" && made && (
+            <>
+              <Notice kind="good" title={name || "Your desk"}>
+                It lives at <span className="mono">{short(made.wallet.address, 16, 8)}</span> on the test network. You are its administrator.
+              </Notice>
+              <div className="field">
+                <label>Invite your approvers</label>
+                <span className="help">Send them this link. They connect their wallet and see the desk. They need to be on your approver list already (you added them in step 2).</span>
+                <span className="mono" style={{ wordBreak: "break-all", background: "var(--cloud)", padding: 12, borderRadius: 10 }}>{inviteLink(made.wallet.address)}</span>
+                <div><button className="btn btn-cloud btn-sm" onClick={() => void navigator.clipboard.writeText(inviteLink(made.wallet.address))}>Copy link</button></div>
+              </div>
+              <div><button className="btn btn-aqua btn-lg" onClick={() => switchToDesk(made)}>Open my desk <Arrow /></button></div>
+            </>
+          )}
+        </div>
+      </Shell>
+    );
+  }
+
+  const enough = adaHeld !== null && adaHeld >= NEED_ADA;
+
+  return (
+    <Shell>
+      <Reveal>
+        <div className="eyebrow" style={{ marginBottom: 12 }}>New desk</div>
+        <h1 className="display" style={{ marginBottom: 12 }}>Make a payment desk of your own.</h1>
+        <p className="lede" style={{ marginBottom: 24 }}>Five short questions. You decide who approves, who can be paid and how much can leave each day. Your wallet then puts the desk on the network, and the rules are enforced by it from then on.</p>
+      </Reveal>
+
+      {!wallet && (
+        <Notice kind="info" title="Connect your wallet first">
+          Use “Connect wallet” at the top right (Lace or Eternl, set to the Cardano test network). You will be the desk's administrator.
+        </Notice>
+      )}
+      {wallet && resume && (
+        <div style={{ marginBottom: 16 }}>
+          <Notice kind="info" title={`A desk named “${resume.name}” was started and not finished`}>
+            <span style={{ display: "flex", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
+              <button className="btn btn-aqua btn-sm" onClick={() => void run(resume)}>Carry on with it</button>
+              <button className="btn btn-cloud btn-sm" onClick={() => (clearInProgress(), setResume(null))}>Start a new one instead</button>
+            </span>
+          </Notice>
+        </div>
+      )}
+
+      {wallet && (
+        <div className="card form" style={{ gap: 22 }}>
+          <div className="wizsteps" aria-label="Progress">
+            {["Name", "Team", "Suppliers", "Limits", "Create"].map((l, i) => (
+              <span key={l} className={i === step ? "on" : i < step ? "past" : ""}>{i + 1}. {l}</span>
+            ))}
+          </div>
+
+          {step === 0 && (
+            <div className="field">
+              <label htmlFor="nm">What is your desk called?</label>
+              <input id="nm" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Accounts payable" autoFocus />
+              <span className="help">Use the name of the team or business it pays for. Only you and your approvers see it.</span>
+            </div>
+          )}
+
+          {step === 1 && (
+            <>
+              <div className="field">
+                <label>Who approves payments?</label>
+                <span className="help">You are the first. Add the other people by pasting their wallet address (they find it under “Receive” in their wallet, on the test network).</span>
+                <div className="rowlist">
+                  {people.map((r, i) => (
+                    <div className="rowitem" key={r.keyHash}>
+                      <input className="namefield" aria-label="Name" value={r.name} onChange={(e) => setPeople((x) => x.map((y, n) => (n === i ? { ...y, name: e.target.value } : y)))} />
+                      <span className="actions">
+                        <span className="help mono">{short(r.address, 10, 6)}</span>
+                        {r.keyHash !== wallet.keyHash && <button type="button" className="btn btn-cloud btn-sm" onClick={() => setPeople((x) => x.filter((_, n) => n !== i))}>Remove</button>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="row2" style={{ marginTop: 8 }}>
+                  <input className="input" placeholder="Name, for example Priya" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} aria-label="New approver name" />
+                  <input className="input" placeholder="Their wallet address" value={adding.address} onChange={(e) => setAdding({ ...adding, address: e.target.value })} aria-label="New approver address" spellCheck={false} />
+                </div>
+                <div><button type="button" className="btn btn-cloud btn-sm" disabled={!adding.address.trim()} onClick={() => void addPerson("approver")}>Add approver</button></div>
+              </div>
+              <div className="field">
+                <label htmlFor="th">How many must approve each payment?</label>
+                <select id="th" className="input" style={{ maxWidth: 220 }} value={threshold} onChange={(e) => (setChose(true), setThreshold(Number(e.target.value)))}>
+                  {Array.from({ length: people.length }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} of {people.length}</option>)}
+                </select>
+                <span className="help">More approvals is safer but slower. Two is a common choice once there are two or more people.</span>
+              </div>
+            </>
+          )}
+
+          {step === 2 && (
+            <div className="field">
+              <label>Who can the desk pay?</label>
+              <span className="help">The desk will refuse to pay anyone not on this list. You can add or remove suppliers later. Start with at least one.</span>
+              <div className="rowlist">
+                {suppliers.map((r, i) => (
+                  <div className="rowitem" key={r.keyHash}>
+                    <input className="namefield" aria-label="Name" value={r.name} onChange={(e) => setSuppliers((x) => x.map((y, n) => (n === i ? { ...y, name: e.target.value } : y)))} />
+                    <span className="actions">
+                      <span className="help mono">{short(r.address, 10, 6)}</span>
+                      <button type="button" className="btn btn-cloud btn-sm" onClick={() => setSuppliers((x) => x.filter((_, n) => n !== i))}>Remove</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="row2" style={{ marginTop: 8 }}>
+                <input className="input" placeholder="Name, for example Acme Ltd" value={supplier.name} onChange={(e) => setSupplier({ ...supplier, name: e.target.value })} aria-label="Supplier name" />
+                <input className="input" placeholder="Their wallet address" value={supplier.address} onChange={(e) => setSupplier({ ...supplier, address: e.target.value })} aria-label="Supplier address" spellCheck={false} />
+              </div>
+              <div><button type="button" className="btn btn-cloud btn-sm" disabled={!supplier.address.trim()} onClick={() => void addPerson("supplier")}>Add supplier</button></div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <>
+              <div className="field">
+                <label htmlFor="dl">The most the desk can pay out in a day</label>
+                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                  <input id="dl" className="input" inputMode="decimal" style={{ maxWidth: 180 }} value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />
+                  <span className="subtle">USDCx</span>
+                </div>
+                <span className="help">A day runs from midnight to midnight UTC. Even if every approver agreed, a larger payment would be refused.</span>
+              </div>
+              <div className="field">
+                <label htmlFor="sa">Put some USDCx in now (optional)</label>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <input id="sa" className="input" inputMode="decimal" style={{ maxWidth: 180 }} placeholder="0" value={startAmount} onChange={(e) => setStartAmount(e.target.value)} />
+                  <span className="subtle">USDCx, you hold {units(tokenHeld)}</span>
+                </div>
+                <span className="help">You can also add money later from the home screen.</span>
+              </div>
+              <details>
+                <summary className="subtle" style={{ cursor: "pointer" }}>More settings</summary>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label htmlFor="mf">Network-fee ceiling per payment</label>
+                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    <input id="mf" className="input" inputMode="decimal" style={{ maxWidth: 140 }} value={maxFee} onChange={(e) => setMaxFee(e.target.value)} />
+                    <span className="subtle">ADA</span>
+                  </div>
+                  <span className="help">Payments whose network fee is above this are refused. 3 is a sensible ceiling.</span>
+                </div>
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label htmlFor="al">Daily ADA limit</label>
+                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    <input id="al" className="input" inputMode="decimal" style={{ maxWidth: 140 }} value={adaLimit} onChange={(e) => setAdaLimit(e.target.value)} />
+                    <span className="subtle">ADA</span>
+                  </div>
+                  <span className="help">Caps the ADA that can leave the desk's wallet in a day, for network fees.</span>
+                </div>
+              </details>
+            </>
+          )}
+
+          {step === 4 && form && (
+            <>
+              <h2 className="section-title">Check and create</h2>
+              <div className="sumrows">
+                <div><span>Desk</span><span>{name}</span></div>
+                <div><span>Approvers</span><span>{threshold} of {people.length}: {people.map((p) => p.name).join(", ")}</span></div>
+                <div><span>Can pay</span><span>{suppliers.map((s) => s.name).join(", ")}</span></div>
+                <div><span>Daily limit</span><span>{dailyLimit} USDCx</span></div>
+                <div><span>Mensa fee</span><span>{(form.feeBps / 100).toFixed(2)}% of each payment, checked by the desk's rules</span></div>
+              </div>
+              <Notice kind="info" title={`What it costs: about ${NEED_ADA} test ADA`}>
+                Most of it stays in the network as storage for your desk's rules and cannot be taken back; a small part is the network fees. On the real network that is real money, so check before you start. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA in plain coins (coins with no tokens attached)`}.
+                {!enough && !funds.loading && <> Get test ADA free from <a href={FAUCET} target="_blank" rel="noreferrer">the Cardano test faucet</a>, sent to your wallet's address, then come back.</>}
+              </Notice>
+              <span className="help">Your wallet will ask you to confirm about seven times. We never hold your keys; the desk is yours.</span>
+              {funds.error && <ErrorNotice error={funds.error} />}
+            </>
+          )}
+
+          {err && <Notice kind="bad">{err}</Notice>}
+          {problems.length > 1 && <ul className="help">{problems.slice(1).map((p) => <li key={p}>{p}</li>)}</ul>}
+          <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
+            <span>{step > 0 ? <button type="button" className="btn btn-cloud" onClick={() => (setErr(null), setStep(step - 1))}>Back</button> : <Link to="/" className="btn btn-cloud">Cancel</Link>}</span>
+            {step < 4 ? (
+              <button type="button" className="btn btn-aqua" onClick={() => void next()}>Next <Arrow /></button>
+            ) : (
+              <button type="button" className="btn btn-aqua btn-lg" disabled={!enough || funds.loading} onClick={create}>Create my desk <Arrow /></button>
+            )}
+          </div>
+        </div>
+      )}
+      {funds.loading && wallet && <Loading />}
+      <p className="help" style={{ marginTop: 16 }}>
+        Just exploring? <button className="linklike" onClick={() => switchToDesk(null)}>Open the demo desk</button> instead.
+      </p>
+    </Shell>
+  );
+}
+
+export const inviteLink = (wallet: string) => `${window.location.origin}${window.location.pathname}#/join/${wallet}`;
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="app">
+      <div className="wrap" style={{ maxWidth: 760 }}>{children}</div>
+    </div>
+  );
+}

@@ -32,6 +32,16 @@ Approvals, supplier list, asset list, per-period cap (token and ADA), the 0.5% t
 
 None of the new Aiken code has had an independent review. The cap script has 48 unit tests and a devnet test, and one guard was mutation-checked, which is not a substitute for an audit.
 
+## Making desks from the app
+
+| # | Risk | What stops it, or why it is accepted |
+|---|---|---|
+| 18 | **About 100 ADA is locked per desk.** The scripts are stored at an unspendable address (the native script "any of nothing"). | Chosen on purpose: a spendable store could be emptied by a stray wallet spend, which would stop the desk paying. The screen states the cost before anything is sent, and the wallet must hold enough before the button works. |
+| 19 | **A half-made desk.** Seven transactions are signed one at a time; a closed tab leaves some on the network. | Progress is saved in the browser and the steps already confirmed stay on the network; starting again carries on from the last one. A desk that never gets its wallet is just locked storage; no funds of anyone else are involved. |
+| 20 | **The publishing server can lie about a desk.** It serves the record that people open from an invitation. | The invitation page rebuilds the scripts from the record and refuses one whose addresses or hashes do not match its own parameters; the app shows a desk as live only when the wallet's datum lists the record's hashes; a customer's deposit goes to the wallet address in the link they were sent. A server that served a different record for a wallet could make an approver's screen fail, not make the chain accept a payment the desk's rules refuse. |
+| 21 | **No accounts on the server.** Anyone who knows a desk's wallet address can change the names saved for it or add payment requests under it. | Names and requests are display data; what is paid and to whom is decided by signed transactions and the wallet's rules. Not fixed: the cost of fixing it is signed writes from the administrator's wallet. |
+| 22 | **The Mensa fee is a rule the administrator controls.** A customer's administrator holds the key that can swap the fee script, so the 0.5% is enforced by the desk's rules at each payment, not against a customer who changes them. | Stated in the pitch: the fee pays for the hosted service, audit page and support. Source is open, so anyone could deploy a desk with no fee. |
+
 ## Reporting
 
 Open an issue on the repository, or contact the maintainers privately for anything that puts funds at risk.

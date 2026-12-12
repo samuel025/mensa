@@ -30,7 +30,15 @@ import type { DeploymentRecord } from "./record.js";
 // know which network it is on: the caller passes the provider and the builder,
 // so the same code runs on a local devnet as a rehearsal and on preprod.
 
-export type Account = { wallet: MeshWallet; address: string; keyHash: string };
+/**
+ * What a deploy needs from a key holder: its UTxOs, and a way to sign and send.
+ * A `MeshWallet` fits, and so does a thin wrapper around a browser wallet.
+ */
+export type Signer = Pick<MeshWallet, "getUtxos" | "signTx" | "submitTx">;
+
+export type Account = { wallet: Signer; address: string; keyHash: string };
+/** A person the deploy only needs to name, never to sign for. */
+export type Party = { address: string; keyHash: string };
 
 export type DeployContext = {
   network: DeploymentRecord["network"];
@@ -45,7 +53,7 @@ export type DeployContext = {
   txServices: { fetcher: IFetcher; submitter: ISubmitter };
   accounts: {
     admin: Account;
-    approvers: Account[];
+    approvers: Party[];
     requester: Account;
     treasury: { address: string };
     suppliers: { address: string }[];
@@ -64,6 +72,8 @@ export type DeployContext = {
     depositUnits: number;
     depositLovelace: bigint;
   };
+  /** Pause after each confirmed transaction, so an indexer that lags does not offer spent outputs. */
+  settleMs?: number;
   /** Persisted between runs so a failed deploy resumes instead of repeating steps. */
   state: DeployState;
   save(state: DeployState): void | Promise<void>;
@@ -72,6 +82,8 @@ export type DeployContext = {
 
 export type DeployState = Partial<{
   token: { policy: string; name: string; tx?: string };
+  /** A self-serve deploy first splits the funder's coins into two seeds; this is that transaction. */
+  prepTx: string;
   settingsSeed: { txHash: string; outputIndex: number };
   settingsTx: string;
   walletSeed: { txHash: string; outputIndex: number };
@@ -97,9 +109,10 @@ export async function waitForTx(provider: DeployContext["provider"], txHash: str
   throw new Error(`transaction ${txHash} is not on chain after ${timeoutMs / 1000}s`);
 }
 
-async function submit(ctx: DeployContext, who: Account, tx: string): Promise<string> {
+export async function submit(ctx: DeployContext, who: Account, tx: string): Promise<string> {
   const hash = await who.wallet.submitTx(await who.wallet.signTx(tx, true));
   await waitForTx(ctx.provider, hash);
+  if (ctx.settleMs) await sleep(ctx.settleMs);
   return hash;
 }
 
@@ -122,6 +135,12 @@ async function mintMockToken(ctx: DeployContext, units: number) {
 }
 
 const ref = (u: UTxO) => ({ txHash: u.input.txHash, outputIndex: u.input.outputIndex });
+
+type OutRef = { txHash: string; outputIndex: number };
+/** `utxos` without the given outputs: the ones a transaction must not spend by accident. */
+function except(utxos: UTxO[], ...keep: (OutRef | undefined)[]): UTxO[] {
+  return utxos.filter((u) => !keep.some((k) => k && k.txHash === u.input.txHash && k.outputIndex === u.input.outputIndex));
+}
 
 export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
   const { admin, approvers, requester, treasury, suppliers, refHolder } = ctx.accounts;
@@ -174,6 +193,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
         applyAuth: { kind: "key", hash: admin.keyHash },
         minUtxoLovelace: 3_000_000n,
       }),
+      except(await admin.wallet.getUtxos(), state.walletSeed),
     );
     state.settingsTx = await submit(ctx, admin, tx);
     await save();
@@ -218,7 +238,9 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     const n = state.referenceTxs.length;
     log(`deploying reference scripts, batch ${n + 1} of ${batches.length}`);
     // The requester pays, so the admin's seed UTxOs are never spent by a deploy.
-    const tx = await ctx.build(requester, deployReferenceParts(batches[n], refHolder.address));
+    // Neither seed may be spent here, even when the requester and the admin are one wallet.
+    const spare = except(await requester.wallet.getUtxos(), state.settingsSeed, state.walletSeed);
+    const tx = await ctx.build(requester, deployReferenceParts(batches[n], refHolder.address), spare);
     state.referenceTxs.push(await submit(ctx, requester, tx));
     await save();
   }
@@ -264,7 +286,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
   if (!state.depositTx) {
     log("depositing into the wallet");
     const deposit: Asset[] = [
-      { unit, quantity: String(p.depositUnits) },
+      ...(p.depositUnits > 0 ? [{ unit, quantity: String(p.depositUnits) }] : []),
       { unit: "lovelace", quantity: p.depositLovelace.toString() },
     ];
     const tx = await ctx.build(admin, deskDepositParts({ refs, walletUtxo: minted, datum: initialDatum, deposit }));

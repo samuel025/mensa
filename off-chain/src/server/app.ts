@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { loadDeployment, type DeploymentRecord } from "../deploy/record.js";
 import type { Desk, Invoice, Store } from "./db.js";
 import { chainTarget, ProxyRefused } from "./chainProxy.js";
 import type { Signatures } from "./signatures.js";
@@ -35,6 +36,9 @@ const HEX = /^[0-9a-f]+$/;
 const KEY_HASH = /^[0-9a-f]{56}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_BODY = 256 * 1024;
+const WALLET = /^addr(_test)?1[0-9a-z]{20,200}$/;
+/** Most desks the public backend will publish, so it cannot be filled without limit. */
+const MAX_DEPLOYMENTS = 2000;
 
 type Json = Record<string, unknown>;
 
@@ -91,6 +95,30 @@ export function createApp(deps: AppDeps) {
     };
   }
 
+  /** Which desk a request is about: its wallet address, from the query or the body. Blank means the original, unnamed desk. */
+  function walletOf(query: URLSearchParams, body: Json): string {
+    const w = query.get("wallet") ?? (typeof body.wallet === "string" ? body.wallet : "");
+    if (w !== "" && !WALLET.test(w)) throw new HttpError(400, "wallet must be a bech32 address");
+    return w;
+  }
+
+  /** A record a person published: well formed, and describing one consistent desk. */
+  function checkRecord(raw: unknown): DeploymentRecord {
+    const r = raw as DeploymentRecord;
+    const fail = () => new HttpError(400, "that is not a consistent desk record");
+    if (!r || typeof r !== "object" || (r.network !== "preprod" && r.network !== "devnet")) throw fail();
+    if (typeof r.wallet?.address !== "string" || !WALLET.test(r.wallet.address)) throw fail();
+    if (typeof r.roles?.admin?.keyHash !== "string" || !KEY_HASH.test(r.roles.admin.keyHash)) throw fail();
+    if (!Array.isArray(r.roles.approvers) || r.roles.approvers.length < 1 || r.roles.approvers.length > 12) throw fail();
+    if (!r.roles.approvers.every((a) => typeof a?.keyHash === "string" && KEY_HASH.test(a.keyHash))) throw fail();
+    try {
+      loadDeployment(r);
+    } catch {
+      throw fail();
+    }
+    return r;
+  }
+
   async function route(method: string, path: string, query: URLSearchParams, body: Json): Promise<{ status: number; body: unknown }> {
     const ok = (b: unknown, status = 200) => ({ status, body: b });
     const seg = path.split("/").filter(Boolean); // ["api", "invoices", id, ...]
@@ -106,6 +134,7 @@ export function createApp(deps: AppDeps) {
         }
         const desk: Desk = {
           id: randomUUID(),
+          wallet: walletOf(query, body),
           name: str(body, "name", 80),
           approvers,
           threshold: threshold as number,
@@ -115,27 +144,28 @@ export function createApp(deps: AppDeps) {
         store.log(null, "desk_created", desk.id);
         return ok(desk, 201);
       }
-      if (method === "GET" && seg.length === 2) return ok(store.listDesks());
+      if (method === "GET" && seg.length === 2) return ok(store.listDesks(walletOf(query, body)));
       if (method === "GET" && seg.length === 3) return ok(deskOrFail(seg[2]));
     }
 
     // ------------------------------------------------------- labels
     if (seg[1] === "labels" && seg.length === 2) {
-      if (method === "GET") return ok(store.labels());
+      if (method === "GET") return ok(store.labels(walletOf(query, body)));
       if (method === "PUT") {
         const key = str(body, "key", 130);
         if (!/^(addr(_test)?1[0-9a-z]{20,}|[0-9a-f]{56})$/.test(key)) throw new HttpError(400, "key must be an address or a 56-character key hash");
         const name = typeof body.name === "string" ? body.name.trim() : "";
         if (name.length > 60) throw new HttpError(400, "name must be at most 60 characters");
-        if (name === "") store.deleteLabel(key);
-        else store.setLabel(key, name, new Date(now()).toISOString());
+        const wallet = walletOf(query, body);
+        if (name === "") store.deleteLabel(wallet, key);
+        else store.setLabel(wallet, key, name, new Date(now()).toISOString());
         return ok({ key, name });
       }
     }
 
     // ------------------------------------------------ payment requests
     if (seg[1] === "requests") {
-      if (seg.length === 2 && method === "GET") return ok(store.listRequests());
+      if (seg.length === 2 && method === "GET") return ok(store.listRequests(walletOf(query, body)));
       if (seg.length === 2 && method === "POST") {
         const customer = str(body, "customer", 80);
         const reference = str(body, "reference", 60);
@@ -143,7 +173,7 @@ export function createApp(deps: AppDeps) {
         if (!/^[1-9][0-9]{0,17}$/.test(amount)) throw new HttpError(400, "amount must be a positive whole number of the token's smallest unit");
         const dueDate = str(body, "dueDate", 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new HttpError(400, "dueDate must be YYYY-MM-DD");
-        const r = { id: randomUUID(), customer, reference, amount, dueDate, createdAt: new Date(now()).toISOString() };
+        const r = { id: randomUUID(), wallet: walletOf(query, body), customer, reference, amount, dueDate, createdAt: new Date(now()).toISOString() };
         store.insertRequest(r);
         return ok(r, 201);
       }
@@ -156,7 +186,7 @@ export function createApp(deps: AppDeps) {
 
     // -------------------------------------------------- desk versions
     if (seg[1] === "versions" && seg.length === 2) {
-      if (method === "GET") return ok(store.listDeskVersions());
+      if (method === "GET") return ok(store.listDeskVersions(50, walletOf(query, body)));
       if (method === "POST") {
         const list = body.suppliers;
         if (
@@ -198,9 +228,49 @@ export function createApp(deps: AppDeps) {
           refs,
           createdAt: new Date(now()).toISOString(),
         };
-        store.insertDeskVersion(RULES.map((k) => hashes[k]).join(""), row);
+        store.insertDeskVersion(RULES.map((k) => hashes[k]).join(""), row, walletOf(query, body));
         store.log(null, "desk_version", hashes.recipients);
         return ok(row, 201);
+      }
+    }
+
+    // ------------------------------------------------------ deployments
+    if (seg[1] === "deployments") {
+      if (method === "POST" && seg.length === 2) {
+        const record = checkRecord(body.record);
+        const wallet = record.wallet.address;
+        const existing = store.getDeployment(wallet);
+        if (existing) {
+          if (JSON.stringify(existing.record) !== JSON.stringify(record)) throw new HttpError(409, "a different record is already published for this wallet");
+          return ok({ wallet });
+        }
+        if (store.countDeployments() >= MAX_DEPLOYMENTS) throw new HttpError(503, "this server is not taking new desks right now");
+        store.insertDeployment({
+          wallet,
+          record,
+          adminKey: record.roles.admin.keyHash,
+          memberKeys: record.roles.approvers.map((a) => a.keyHash),
+          createdAt: new Date(now()).toISOString(),
+        });
+        store.log(null, "desk_published", wallet);
+        return ok({ wallet }, 201);
+      }
+      if (method === "GET" && seg.length === 2) {
+        const member = (query.get("member") ?? "").toLowerCase();
+        if (!KEY_HASH.test(member)) throw new HttpError(400, "member must be a 56-character key hash");
+        return ok(
+          store.deploymentsFor(member).map((d) => ({
+            wallet: d.wallet,
+            record: d.record,
+            name: store.listDesks(d.wallet)[0]?.name ?? null,
+            createdAt: d.createdAt,
+          })),
+        );
+      }
+      if (method === "GET" && seg.length === 3) {
+        const d = store.getDeployment(seg[2]);
+        if (!d) throw new HttpError(404, "no desk is published for that wallet");
+        return ok({ wallet: d.wallet, record: d.record, name: store.listDesks(d.wallet)[0]?.name ?? null, createdAt: d.createdAt });
       }
     }
 
