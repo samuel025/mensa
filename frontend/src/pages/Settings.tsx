@@ -8,6 +8,7 @@ import { applyRulesChange, CHANGE_STEPS, friendlyError, previewRulesChange, type
 import { useDirectory } from "../lib/directory";
 import { parseUnits, short, timeUntil, units, when } from "../lib/format";
 import { loadLiveDeskCached, type LiveDesk } from "../lib/liveDesk";
+import { builderProvider } from "../lib/provider";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
@@ -215,6 +216,10 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
         </Reveal>
 
         <Reveal delay={0.05}>
+          <CloseCard live={live} wallet={wallet} isAdmin={isAdmin} />
+        </Reveal>
+
+        <Reveal delay={0.05}>
           <div className="card" style={{ display: "grid", gap: 18 }}>
             <div>
               <h2 className="section-title">Change the limits</h2>
@@ -376,6 +381,72 @@ function PauseCard({ live, wallet, isAdmin, reload }: { live: LiveDesk; wallet: 
           {busy ? "Waiting for your wallet…" : paused ? "Resume payments" : "Pause payments"}
         </button>
       </div>
+    </div>
+  );
+}
+
+// Taking back the storage deposit. A desk made in the app keeps its scripts at an address only
+// its administrator can spend from; spending them returns the ADA and ends the desk.
+function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet | null; isAdmin: boolean }) {
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const held = useAsync(async () => {
+    const [{ storageOutputs }, provider] = await Promise.all([import("@mensa/deploy/recover"), builderProvider()]);
+    try {
+      const outs = await storageOutputs(live.record, provider as never);
+      return { ok: true as const, lovelace: outs.reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"), 0n), count: outs.length };
+    } catch (e) {
+      return { ok: false as const, why: e instanceof Error ? e.message : "Not available." };
+    }
+  }, [live.record.wallet.address]);
+
+  async function recover() {
+    if (!wallet) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const [{ buildRecoverStorage }, provider, mesh] = await Promise.all([import("@mensa/deploy/recover"), builderProvider(), import("@meshsdk/core")]);
+      const utxos = await provider.fetchAddressUTxOs(wallet.address);
+      const { tx } = await buildRecoverStorage({ record: live.record, provider: provider as never, admin: { address: wallet.address, utxos } });
+      const witness = await wallet.api.signTx(tx, true);
+      setDone(await wallet.api.submitTx(await mesh.addWitnesses(tx, witness)));
+    } catch (e) {
+      setErr(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const v = held.value;
+  const blocked = !wallet ? "Connect the administrator's wallet to do this." : !isAdmin ? "Only the administrator can close the desk." : null;
+  return (
+    <div className="card" style={{ display: "grid", gap: 14 }}>
+      <div>
+        <h2 className="section-title">Close the desk</h2>
+        <p className="subtle">
+          When a desk is no longer wanted, the administrator can take back the ADA that stores its rules on the network.{" "}
+          {v?.ok ? <b>About {(Number(v.lovelace) / 1e6).toFixed(1)} ADA comes back.</b> : null}{" "}
+          Afterwards the desk can no longer pay anyone. Move any money out first.
+        </p>
+      </div>
+      {v && !v.ok && <span className="help">{v.why}</span>}
+      {done && <Notice kind="good" title="Sent">The deposit is on its way back to your wallet once the network confirms it ({done.slice(0, 12)}…).</Notice>}
+      {err && <Notice kind="bad">{err}</Notice>}
+      {blocked && <span className="help">{blocked}</span>}
+      {v?.ok && v.count > 0 && !done && (
+        <>
+          <label className="help" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand this ends the desk and cannot be undone.
+          </label>
+          <div>
+            <button className="btn btn-lg" disabled={busy || !sure || Boolean(blocked)} onClick={() => void recover()}>
+              {busy ? "Waiting for your wallet…" : "Take back the deposit and close"}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

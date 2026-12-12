@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formProblems, type NewDeskForm, unspendableAddress } from "./selfServe.js";
+import { formProblems, type NewDeskForm, storageAddress } from "./selfServe.js";
 
 const addr = (n: number) => `addr_test1${"q".repeat(50)}${n.toString().padStart(4, "a")}`;
 const good: NewDeskForm = {
@@ -37,9 +37,11 @@ describe("formProblems", () => {
   });
 });
 
-describe("unspendableAddress", () => {
-  it("is a script address on each network and differs between them", () => {
-    expect(unspendableAddress(0)).toMatch(/^addr_test1w/);
-    expect(unspendableAddress(1)).toMatch(/^addr1w/);
+describe("storageAddress", () => {
+  it("is a script address on each network, differs between them, and depends on the administrator", () => {
+    const k = "11".repeat(28);
+    expect(storageAddress(0, k)).toMatch(/^addr_test1w/);
+    expect(storageAddress(1, k)).toMatch(/^addr1w/);
+    expect(storageAddress(0, k)).not.toBe(storageAddress(0, "22".repeat(28)));
   });
 });

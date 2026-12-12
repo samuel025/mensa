@@ -16,7 +16,8 @@ import {
 } from "../../test-support/devnet.js";
 import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
 import { type DeployState, runDeploy } from "./deploy.js";
-import { deployDesk, type NewDeskForm, unspendableAddress } from "./selfServe.js";
+import { buildRecoverStorage, storageOutputs } from "./recover.js";
+import { deployDesk, type NewDeskForm, storageAddress } from "./selfServe.js";
 import { readDeskState } from "./build.js";
 import {
   applyDeskVersion,
@@ -349,7 +350,7 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
       form,
     });
     expect(record.roles.admin.address).toBe(owner.address);
-    expect(record.roles.refHolder.address).toBe(unspendableAddress(0));
+    expect(record.roles.refHolder.address).toBe(storageAddress(0, owner.keyHash));
     expect(record.asset.mock).toBe(false);
     expect(record.references.desk).toHaveLength(6);
     // The record rebuilds the same scripts, and the wallet holds ADA only (no token to deposit).
@@ -360,6 +361,19 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     // The seeds were set aside before anything else and were not spent by the script uploads.
     expect(state.prepTx).toBeTruthy();
     expect(logs[0]).toMatch(/coins aside/);
+
+    // The administrator can take the storage deposit back. A stranger's wallet cannot build the spend.
+    const held = async () => (await owner.wallet.getUtxos()).reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"), 0n);
+    expect((await storageOutputs(record, provider)).length).toBe(7);
+    const before = await held();
+    const rec = await buildRecoverStorage({ record, provider, admin: { address: owner.address, utxos: await owner.wallet.getUtxos() } });
+    expect(rec.outputs).toBe(7);
+    expect(rec.recovered).toBeGreaterThan(80_000_000n);
+    const hash = await owner.wallet.submitTx(await owner.wallet.signTx(rec.tx, true));
+    await waitForTx(provider, hash);
+    expect((await held()) - before).toBeGreaterThan(rec.recovered - 2_000_000n);
+    // Spent outputs are gone, and a second recovery is refused.
+    await expect(buildRecoverStorage({ record, provider, admin: { address: owner.address, utxos: await owner.wallet.getUtxos() } })).rejects.toThrow();
   }, 900_000);
 
   it("refuses a wallet that cannot pay for a desk, before sending anything", async () => {

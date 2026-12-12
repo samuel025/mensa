@@ -33,19 +33,23 @@ export const FLOAT_LOVELACE = 15_000_000n;
 /** The two coins set aside to start the Settings output and the wallet. */
 export const SEED_LOVELACE = [12_000_000n, 13_000_000n] as const;
 /**
- * What the funder needs before starting: about 97 ADA is locked in the stored
- * scripts, plus the minimums on the Settings and wallet outputs, the float and
+ * What the funder needs before starting: about 97 ADA goes into the stored
+ * scripts (a deposit the administrator can take back), plus the minimums on the Settings and wallet outputs, the float and
  * the fees, with room over.
  */
 export const REQUIRED_LOVELACE = 140_000_000n;
 
 /**
- * An address no one can spend from: the script "any of nothing" can never be
- * satisfied. The desk's scripts are stored there, so neither we nor the
- * customer can lose them by spending the output by accident.
+ * Where a desk's scripts are stored: the native script "signed by the administrator".
+ * Wallets do not watch script addresses, so no ordinary spend can take these outputs by
+ * accident, yet the administrator can spend them on purpose and get the deposit back
+ * (see `recover.ts`).
  */
-export function unspendableAddress(networkId: 0 | 1): string {
-  return serializeNativeScript({ type: "any", scripts: [] }, undefined, networkId).address;
+export function storageScript(adminKeyHash: string) {
+  return { type: "sig", keyHash: adminKeyHash } as const;
+}
+export function storageAddress(networkId: 0 | 1, adminKeyHash: string): string {
+  return serializeNativeScript(storageScript(adminKeyHash), undefined, networkId).address;
 }
 
 const ADDRESS = /^addr(_test)?1[0-9a-z]{50,}$/;
@@ -141,7 +145,7 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
       approvers: form.approvers,
       treasury: { address: form.treasuryAddress },
       suppliers: form.suppliers.map((address) => ({ address })),
-      refHolder: { address: unspendableAddress(input.networkId) },
+      refHolder: { address: storageAddress(input.networkId, owner.keyHash) },
     },
     threshold: form.threshold,
     asset: form.asset,

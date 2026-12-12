@@ -352,7 +352,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                 <div><span>Mensa fee</span><span>{(form.feeBps / 100).toFixed(2)}% of each payment, checked by the desk's rules</span></div>
               </div>
               <Notice kind="info" title={`What it costs: about ${NEED_ADA} test ADA`}>
-                Most of it stays in the network as storage for your desk's rules and cannot be taken back; a small part is the network fees. On the real network that is real money, so check before you start. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA in plain coins (coins with no tokens attached)`}.
+                About 100 ADA of it is a deposit that stores your desk's rules on the network, and you get it back if you close the desk from Settings. The rest, about 25 ADA, is network fees, small minimums and the desk's fee float. Check before you start: on the real network this is real money. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA in plain coins (coins with no tokens attached)`}.
                 {!enough && !funds.loading && <> Get test ADA free from <a href={FAUCET} target="_blank" rel="noreferrer">the Cardano test faucet</a>, sent to your wallet's address, then come back.</>}
               </Notice>
               <span className="help">Your wallet will ask you to confirm about seven times. We never hold your keys; the desk is yours.</span>
