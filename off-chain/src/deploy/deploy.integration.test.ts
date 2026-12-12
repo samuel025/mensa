@@ -350,7 +350,7 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
       form,
     });
     expect(record.roles.admin.address).toBe(owner.address);
-    expect(record.roles.refHolder.address).toBe(storageAddress(0, owner.keyHash));
+    expect(record.roles.refHolder.address).toBe(storageAddress(0, { keyHash: owner.keyHash }));
     expect(record.asset.mock).toBe(false);
     expect(record.references.desk).toHaveLength(6);
     // The record rebuilds the same scripts, and the wallet holds ADA only (no token to deposit).

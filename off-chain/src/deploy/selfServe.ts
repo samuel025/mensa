@@ -1,3 +1,4 @@
+import { type Admin, adminScript, MAX_ADMINS } from "../adminPolicy.js";
 import { type PartEntry, output, serializeNativeScript, type UTxO } from "@meshsdk/core";
 
 import { type Account, type DeployContext, type DeployState, type Party, runDeploy, submit } from "./deploy.js";
@@ -26,6 +27,11 @@ export type NewDeskForm = {
   feeBps: number;
   /** Payment token put into the desk at the start; 0 leaves it empty. */
   depositUnits: number;
+  /**
+   * Share the administrator: `others` plus the person creating the desk, any
+   * `threshold` of whom must sign a later change. Omit for one administrator.
+   */
+  sharedAdmin?: { others: Party[]; threshold: number };
   /** A second currency for the same desk, with its own daily limit. */
   second?: { asset: { policy: string; name: string }; tokenCapUnits: number; depositUnits: number };
 };
@@ -44,16 +50,13 @@ export const REQUIRED_LOVELACE = 140_000_000n;
 export const SECOND_CURRENCY_LOVELACE = 30_000_000n;
 
 /**
- * Where a desk's scripts are stored: the native script "signed by the administrator".
- * Wallets do not watch script addresses, so no ordinary spend can take these outputs by
- * accident, yet the administrator can spend them on purpose and get the deposit back
- * (see `recover.ts`).
+ * Where a desk's scripts are stored: its administrator's native script. Wallets do not
+ * watch script addresses, so no ordinary spend can take these outputs by accident, yet
+ * the administrator (with a shared one, enough of its people) can spend them on purpose
+ * and get the deposit back (see `recover.ts`).
  */
-export function storageScript(adminKeyHash: string) {
-  return { type: "sig", keyHash: adminKeyHash } as const;
-}
-export function storageAddress(networkId: 0 | 1, adminKeyHash: string): string {
-  return serializeNativeScript(storageScript(adminKeyHash), undefined, networkId).address;
+export function storageAddress(networkId: 0 | 1, admin: Admin): string {
+  return serializeNativeScript(adminScript(admin), undefined, networkId).address;
 }
 
 const ADDRESS = /^addr(_test)?1[0-9a-z]{50,}$/;
@@ -68,6 +71,13 @@ export function formProblems(f: NewDeskForm, networkId: 0 | 1 = 0): string[] {
   if (f.approvers.some((a) => !addr(a.address))) out.push("An approver's address is not a valid address on this network.");
   if (!Number.isInteger(f.threshold) || f.threshold < 1 || f.threshold > f.approvers.length) {
     out.push("The number of approvals needed must be between 1 and the number of approvers.");
+  }
+  if (f.sharedAdmin) {
+    const others = f.sharedAdmin.others;
+    if (others.some((a) => !addr(a.address))) out.push("An administrator's address is not a valid address on this network.");
+    if (new Set(others.map((a) => a.keyHash)).size !== others.length) out.push("Each administrator must be a different person.");
+    if (others.length < 1 || others.length > MAX_ADMINS - 1) out.push(`A shared administrator needs between 1 and ${MAX_ADMINS - 1} other people.`);
+    if (f.sharedAdmin.threshold < 2 || f.sharedAdmin.threshold > others.length + 1) out.push("At least 2 people, and at most all of them, must agree on an administrator change.");
   }
   if (f.suppliers.length < 1 || f.suppliers.length > 50) out.push("Add between 1 and 50 suppliers to start with; you can change the list later.");
   if (new Set(f.suppliers).size !== f.suppliers.length) out.push("A supplier is listed twice.");
@@ -116,6 +126,10 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
   if (problems.length > 0) throw new Error(problems.join(" "));
 
   const ctx = input as unknown as DeployContext;
+  const shared = form.sharedAdmin
+    ? { threshold: form.sharedAdmin.threshold, keyHashes: [owner.keyHash, ...form.sharedAdmin.others.map((a) => a.keyHash)] }
+    : undefined;
+  if (shared && new Set(shared.keyHashes).size !== shared.keyHashes.length) throw new Error("You are already an administrator; add other people.");
   const note = (m: string) => {
     input.log(m);
     input.onProgress?.(m);
@@ -154,8 +168,9 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
       approvers: form.approvers,
       treasury: { address: form.treasuryAddress },
       suppliers: form.suppliers.map((address) => ({ address })),
-      refHolder: { address: storageAddress(input.networkId, owner.keyHash) },
+      refHolder: { address: storageAddress(input.networkId, { keyHash: owner.keyHash }) },
     },
+    ...(shared ? { sharedAdmin: shared } : {}),
     threshold: form.threshold,
     asset: form.asset,
     ...(form.second ? { moreCurrencies: [{ asset: form.second.asset, capUnits: form.second.tokenCapUnits, depositUnits: form.second.depositUnits }] } : {}),

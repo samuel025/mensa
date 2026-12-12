@@ -1,3 +1,4 @@
+import { type Admin, adminCredential } from "../adminPolicy.js";
 import {
   settingsScript,
   settingsScriptAddress,
@@ -49,7 +50,8 @@ export type DeploymentRecord = {
   /** Further currencies, in the order of `desk.config.moreCurrencies`; absent for a single-currency desk. */
   moreAssets?: RecordAsset[];
   roles: {
-    admin: { address: string; keyHash: string };
+    /** The person who created the desk; `shared` says when more than their key is needed. */
+    admin: { address: string } & Admin;
     approvers: { address: string; keyHash: string }[];
     treasury: { address: string };
     suppliers: { address: string }[];
@@ -90,7 +92,7 @@ export type LoadedDeployment = {
 
 /** Rebuild the scripts from a record and check they are the ones that were deployed. */
 export function loadDeployment(r: DeploymentRecord): LoadedDeployment {
-  const admin = { kind: "key" as const, hash: r.roles.admin.keyHash };
+  const admin = adminCredential(r.roles.admin);
   const settings = settingsScript({
     seedUtxo: r.settings.seed,
     proposeAuth: admin,

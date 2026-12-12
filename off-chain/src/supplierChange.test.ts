@@ -70,7 +70,7 @@ describe("supplierChangeParts", () => {
         newDesk: withSuppliers(desk, [A]),
         walletUtxo: { input: { txHash: "00".repeat(32), outputIndex: 0 }, output: { address: A, amount: [] } },
         currentState: INITIAL_DESK_STATE,
-        admin: { kind: "key", hash: "22".repeat(28) },
+        admin: { keyHash: "22".repeat(28) },
       }),
     ).toThrow(/unchanged/);
   });

@@ -1,5 +1,6 @@
 import type { PartEntry, UTxO } from "@meshsdk/core";
 
+import type { AdminSigning } from "../adminPolicy.js";
 import { type Desk, type DeskState } from "../desk.js";
 import { deployReferenceParts } from "../deskParts.js";
 import {
@@ -122,6 +123,8 @@ export type RulesChangeInput = {
   build: BuildTx;
   /** The admin's address and UTxOs: the admin key authorises the change and pays for it. */
   admin: { address: string; utxos: UTxO[] };
+  /** For a shared administrator: who will sign this change. */
+  signing?: AdminSigning;
 } & RulesChange;
 
 export type PlannedChange = {
@@ -143,7 +146,9 @@ export async function buildRulesChange(input: RulesChangeInput): Promise<Planned
     newDesk: preview.newDesk,
     walletUtxo,
     currentState: readDeskState(loaded.desk, walletUtxo) as DeskState,
-    admin: { kind: "key", hash: record.roles.admin.keyHash },
+    admin: record.roles.admin,
+    signing: input.signing,
+    networkId: record.networkId,
   });
   return { tx: await input.build(parts, input.admin), changed: preview.changed, newHashes: preview.newHashes, supplierDiff: preview.supplierDiff };
 }

@@ -10,6 +10,7 @@ import {
 } from "@contracts-library/meshjs";
 import {
   type Asset,
+  certificate,
   ForgeScript,
   type IFetcher,
   type ISubmitter,
@@ -20,6 +21,7 @@ import {
   type UTxO,
 } from "@meshsdk/core";
 
+import { type Admin, adminAuthorizer, adminCredential, adminParts, adminRewardAddress, SETUP_SLOTS } from "../adminPolicy.js";
 import { buildDesk, deskDatum, type DeskConfig, INITIAL_DESK_STATE } from "../desk.js";
 import { deployReferenceParts, deskDepositParts, deskMintParts, type DeskRefs, refScriptOf } from "../deskParts.js";
 import type { DeploymentRecord } from "./record.js";
@@ -60,6 +62,13 @@ export type DeployContext = {
     refHolder: { address: string };
   };
   threshold: number;
+  /**
+   * Make the administrator shared: any `threshold` of these keys, one of them the
+   * deploying admin's. Omit for a single administrator key.
+   */
+  sharedAdmin?: { keyHashes: string[]; threshold: number; setupSlots?: number };
+  /** The chain's current slot; needed with `sharedAdmin`, to set the setup deadline. */
+  currentSlot?: () => Promise<number>;
   /** An existing payment token; omit to mint a mock one of the same shape. */
   asset?: { policy: string; name: string };
   /** Further currencies for the same desk, each with its own cap; omit `asset` to mint a mock one under `mockName`. */
@@ -94,6 +103,9 @@ export type DeployState = Partial<{
   settingsTx: string;
   walletSeed: { txHash: string; outputIndex: number };
   referenceTxs: string[];
+  /** For a shared administrator: the setup deadline, and the registration of its script. */
+  adminSetupEndsSlot: string;
+  adminRegisterTx: string;
   mintTx: string;
   depositTx: string;
 }>;
@@ -195,6 +207,33 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
   }
   const moreTokens = state.moreTokens.slice(0, extras.length);
 
+  // The administrator: one key, or a script several people satisfy.
+  let identity: Admin = { keyHash: admin.keyHash };
+  if (ctx.sharedAdmin) {
+    if (!state.adminSetupEndsSlot) {
+      if (!ctx.currentSlot) throw new Error("a shared administrator needs the current slot");
+      state.adminSetupEndsSlot = String((await ctx.currentSlot()) + (ctx.sharedAdmin.setupSlots ?? SETUP_SLOTS));
+      await save();
+    }
+    identity = {
+      keyHash: admin.keyHash,
+      shared: { threshold: ctx.sharedAdmin.threshold, keyHashes: ctx.sharedAdmin.keyHashes, creator: admin.keyHash, setupEndsSlot: state.adminSetupEndsSlot },
+    };
+  }
+  const authority = adminCredential(identity);
+  const authorizer = adminAuthorizer(identity);
+  const asSetup = adminParts(identity, { setup: true }, ctx.networkId);
+  if (identity.shared && !state.adminRegisterTx) {
+    log("registering the shared administrator");
+    const tx = await ctx.build(
+      admin,
+      [certificate.legacyStakeRegistration({ stake: adminRewardAddress(identity.shared, ctx.networkId) })],
+      except(await admin.wallet.getUtxos(), state.settingsSeed, state.walletSeed),
+    );
+    state.adminRegisterTx = await submit(ctx, admin, tx);
+    await save();
+  }
+
   // 2. Settings: the approver set and threshold.
   if (!state.settingsSeed) {
     state.settingsSeed = ref((await admin.wallet.getUtxos())[0]);
@@ -202,8 +241,8 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
   }
   const settings = settingsScript({
     seedUtxo: state.settingsSeed,
-    proposeAuth: { kind: "key", hash: admin.keyHash },
-    applyAuth: { kind: "key", hash: admin.keyHash },
+    proposeAuth: authority,
+    applyAuth: authority,
     applyDelay: p.applyDelayMs,
     settingsTokenName: SETTINGS_TOKEN_NAME,
   });
@@ -221,13 +260,17 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     };
     const tx = await ctx.build(
       admin,
-      launchParts({
-        script: settings,
-        seedUtxo,
-        datum,
-        applyAuth: { kind: "key", hash: admin.keyHash },
-        minUtxoLovelace: 3_000_000n,
-      }),
+      [
+        launchParts({
+          script: settings,
+          seedUtxo,
+          datum,
+          applyAuth: authority,
+          authorizer,
+          minUtxoLovelace: 3_000_000n,
+        }),
+        asSetup,
+      ],
       except(await admin.wallet.getUtxos(), state.walletSeed),
     );
     state.settingsTx = await submit(ctx, admin, tx);
@@ -246,7 +289,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     settingsPolicy: resolveScriptHash(settings.code, settings.version),
     settingsTokenName: SETTINGS_TOKEN_NAME,
     walletTokenName: WALLET_TOKEN_NAME,
-    admin: { kind: "key", hash: admin.keyHash },
+    admin: authority,
   });
   const walletAddress = smartWalletScriptAddress(wallet, ctx.networkId);
   const walletHash = resolveScriptHash(wallet.code, wallet.version);
@@ -304,16 +347,20 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     if (!seedUtxo) throw new Error("the wallet seed UTxO is gone; delete the deploy state and start again");
     const tx = await ctx.build(
       admin,
-      deskMintParts({
-        wallet,
-        walletTokenName: WALLET_TOKEN_NAME,
-        seedUtxo,
-        datum: initialDatum,
-        admin: { kind: "key", hash: admin.keyHash },
-        refs,
-        walletLovelace: 3_000_000n,
-        networkId: ctx.networkId,
-      }),
+      [
+        deskMintParts({
+          wallet,
+          walletTokenName: WALLET_TOKEN_NAME,
+          seedUtxo,
+          datum: initialDatum,
+          admin: authority,
+          authorizer,
+          refs,
+          walletLovelace: 3_000_000n,
+          networkId: ctx.networkId,
+        }),
+        asSetup,
+      ],
     );
     state.mintTx = await submit(ctx, admin, tx);
     await save();
@@ -342,7 +389,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
       ? { moreAssets: moreTokens.map((t, i) => ({ policy: t.policy, name: t.name, unit: t.policy + t.name, mock: !extras[i].asset, decimals: 6 })) }
       : {}),
     roles: {
-      admin: { address: admin.address, keyHash: admin.keyHash },
+      admin: { address: admin.address, ...identity },
       approvers: approvers.map((a) => ({ address: a.address, keyHash: a.keyHash })),
       treasury: { address: treasury.address },
       suppliers: suppliers.map((s) => ({ address: s.address })),

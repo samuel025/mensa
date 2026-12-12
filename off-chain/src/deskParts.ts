@@ -76,6 +76,8 @@ export type DeskMintParams = {
   seedUtxo: UTxO;
   datum: WalletDatum;
   admin: Credential;
+  /** `{ manual: true }` when the administrator is a script and the caller adds its parts. */
+  authorizer?: { manual: true };
   refs: DeskRefs;
   /** ADA (lovelace) the new wallet output holds. */
   walletLovelace: bigint;
@@ -91,7 +93,7 @@ export function deskMintParts(p: DeskMintParams): PartEntry[] {
     }
   }
   return [
-    authorizationParts(p.admin, undefined),
+    authorizationParts(p.admin, p.authorizer),
     p.refs.desk.map((r) =>
       certificate.stakeRegistration({
         stake: stake(r),

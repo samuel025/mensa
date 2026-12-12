@@ -423,7 +423,7 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
         newDesk: next,
         walletUtxo,
         currentState: state,
-        admin: { kind: "key", hash: admin.keyHash },
+        admin: { keyHash: admin.keyHash },
       });
       const tx = await buildWith(provider, admin, parts);
       const hash = await admin.wallet.submitTx(await admin.wallet.signTx(tx, true));

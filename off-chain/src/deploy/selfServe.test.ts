@@ -40,8 +40,8 @@ describe("formProblems", () => {
 describe("storageAddress", () => {
   it("is a script address on each network, differs between them, and depends on the administrator", () => {
     const k = "11".repeat(28);
-    expect(storageAddress(0, k)).toMatch(/^addr_test1w/);
-    expect(storageAddress(1, k)).toMatch(/^addr1w/);
-    expect(storageAddress(0, k)).not.toBe(storageAddress(0, "22".repeat(28)));
+    expect(storageAddress(0, { keyHash: k })).toMatch(/^addr_test1w/);
+    expect(storageAddress(1, { keyHash: k })).toMatch(/^addr1w/);
+    expect(storageAddress(0, { keyHash: k })).not.toBe(storageAddress(0, { keyHash: "22".repeat(28) }));
   });
 });

@@ -1,6 +1,7 @@
 import { walletUpdatePermissionsParts, type Credential } from "@contracts-library/meshjs";
 import type { PartEntry, PlutusScript, UTxO } from "@meshsdk/core";
 
+import { type Admin, adminAuthorizer, adminCredential, adminParts, type AdminSigning } from "./adminPolicy.js";
 import { buildDesk, currencyRuleKeys, type Desk, deskDatum, type DeskState, INITIAL_DESK_STATE, tokenState } from "./desk.js";
 
 // Changing the supplier list. The list is baked into the recipient allow-list
@@ -41,8 +42,16 @@ export type SupplierChangeRequest = {
   walletUtxo: UTxO;
   /** The period state held in the wallet datum now; it carries over unchanged. */
   currentState: DeskState;
-  admin: Credential;
+  admin: Admin;
+  /** Who will sign, when the administrator is shared. */
+  signing?: AdminSigning;
+  networkId?: 0 | 1;
 };
+
+/** A shared administrator's withdrawal and required signers; nothing for a single key. */
+function signingParts(req: Pick<SupplierChangeRequest, "admin" | "signing" | "networkId">): PartEntry[] {
+  return adminParts(req.admin, req.signing ?? { signers: [] }, req.networkId ?? 0);
+}
 
 /**
  * Parts for the admin's `UpdatePermissions`: unregister the old recipient
@@ -62,10 +71,12 @@ export function supplierChangeParts(req: SupplierChangeRequest): PartEntry[] {
       script: req.wallet,
       walletUtxo: req.walletUtxo,
       newDatum: deskDatum(newDesk, req.currentState),
-      admin: req.admin,
+      admin: adminCredential(req.admin),
+      authorizer: adminAuthorizer(req.admin),
       registerScripts: [newDesk.scripts.recipients],
       deregisterScripts: [oldDesk.scripts.recipients],
     }),
+    signingParts(req),
   ];
 }
 
@@ -178,9 +189,11 @@ export function rulesChangeParts(req: RulesChangeRequest): PartEntry[] {
       script: req.wallet,
       walletUtxo: req.walletUtxo,
       newDatum: deskDatum(req.newDesk, state),
-      admin: req.admin,
+      admin: adminCredential(req.admin),
+      authorizer: adminAuthorizer(req.admin),
       registerScripts: changed.map((k) => scriptOf(req.newDesk, k)),
       deregisterScripts: changed.map((k) => scriptOf(req.oldDesk, k)),
     }),
+    signingParts(req),
   ];
 }
