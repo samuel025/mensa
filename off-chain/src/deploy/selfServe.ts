@@ -160,6 +160,10 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
     await input.save(state);
   }
 
+  // The creator's own authority ends at the deadline, and the wallet cannot be made without it.
+  if (shared && state.adminSetupEndsSlot && !state.mintTx && input.currentSlot && (await input.currentSlot()) >= Number(state.adminSetupEndsSlot)) {
+    throw new Error("The two hours for setting up a shared desk have passed. Start a new desk.");
+  }
   // The stored scripts are held by the administrator itself, so a shared one needs
   // the same people to take the deposit back.
   const identity = await adminIdentity({ accounts: { admin: owner } as DeployContext["accounts"], sharedAdmin: shared, currentSlot: input.currentSlot, state, save: input.save });

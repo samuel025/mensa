@@ -1,3 +1,4 @@
+import { adminKeys } from "../lib/admins";
 import { useState } from "react";
 
 import { ErrorNotice, Loading, Notice } from "../components/bits";
@@ -103,16 +104,18 @@ export function TeamPage({ wallet }: { wallet: Wallet | null }) {
           <div className="card" style={{ display: "grid", gap: 4 }}>
             <h2 className="section-title">Other roles</h2>
             <div className="rowlist">
-              <div className="rowitem">
-                <span className="person">
-                  <Avatar name="Admin" size={40} />
-                  <span className="person-text">
-                    <NameEditor id={deployment.roles.admin.keyHash} you={wallet?.keyHash === deployment.roles.admin.keyHash} />
-                    <small>{short(deployment.roles.admin.address, 14, 6)}</small>
+              {adminKeys(deployment).map((k) => (
+                <div className="rowitem" key={k}>
+                  <span className="person">
+                    <Avatar name={nameOf(k)} size={40} />
+                    <span className="person-text">
+                      <NameEditor id={k} you={wallet?.keyHash === k} />
+                      {!deployment!.roles.admin.shared && <small>{short(deployment!.roles.admin.address, 14, 6)}</small>}
+                    </span>
                   </span>
-                </span>
-                <span className="pill">Administrator</span>
-              </div>
+                  <span className="pill">Administrator</span>
+                </div>
+              ))}
               <div className="rowitem">
                 <span className="person">
                   <Avatar name="Mensa treasury" size={40} />
@@ -125,7 +128,7 @@ export function TeamPage({ wallet }: { wallet: Wallet | null }) {
               </div>
             </div>
             <p className="help" style={{ marginTop: 8 }}>
-              The administrator can change the list of suppliers. Approvers cannot. The treasury receives Mensa's fee on every payment.
+              {deployment.roles.admin.shared ? `Changing the suppliers or limits takes ${deployment.roles.admin.shared.threshold} of the administrators.` : "The administrator can change the list of suppliers. Approvers cannot."} The treasury receives Mensa's fee on every payment.
             </p>
           </div>
         </Reveal>

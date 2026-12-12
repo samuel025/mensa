@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { ErrorNotice, Loading, Notice } from "../components/bits";
+import { PendingChanges } from "../components/PendingChanges";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { CurrencyFigures } from "../components/CurrencyFigures";
@@ -53,7 +54,7 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
         <div className="app-head">
           <div>
             <div className="eyebrow" style={{ marginBottom: 12 }}>
-              {who === "admin" ? "You are the administrator" : who === "approver" ? "You are an approver" : "Welcome"}
+              {who === "admin" ? live.value?.record.roles.admin.shared ? "You are an administrator" : "You are the administrator" : who === "approver" ? "You are an approver" : "Welcome"}
             </div>
             <h1>{desk.name}</h1>
             <p className="subtle" style={{ marginTop: 10, maxWidth: 600 }}>
@@ -84,6 +85,12 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
           <Notice kind="warn" title="Payments are paused">
             The desk's rules refuse every payment until the administrator resumes them. <Link to="/desk/settings">Open settings</Link>
           </Notice>
+        </div>
+      )}
+
+      {live.value?.record.roles.admin.shared && (
+        <div style={{ marginBottom: 20 }}>
+          <PendingChanges live={live.value} wallet={wallet} onDone={live.reload} />
         </div>
       )}
 

@@ -29,23 +29,28 @@ export const saveInProgress = (p: InProgress) => localStorage.setItem(KEY, JSON.
 export const clearInProgress = () => localStorage.removeItem(KEY);
 
 /** The steps a person sees, in order; `stepOf` maps what the deploy reports onto them. */
-export const DEPLOY_STEPS = [
-  "Setting coins aside for the desk",
-  "Creating the approver list",
-  "Storing the desk's rules (1 of 3)",
-  "Storing the desk's rules (2 of 3)",
-  "Storing the desk's rules (3 of 3)",
-  "Creating the desk's wallet",
-  "Adding the starting funds",
-] as const;
+export function deploySteps(form?: Pick<NewDeskForm, "sharedAdmin">): string[] {
+  return [
+    "Setting coins aside for the desk",
+    ...(form?.sharedAdmin ? ["Setting up the shared administrator"] : []),
+    "Creating the approver list",
+    "Storing the desk's rules (1 of 3)",
+    "Storing the desk's rules (2 of 3)",
+    "Storing the desk's rules (3 of 3)",
+    "Creating the desk's wallet",
+    "Adding the starting funds",
+  ];
+}
 
-export function stepOf(message: string): number | null {
+export function stepOf(message: string, shared = false): number | null {
   if (/coins aside/.test(message)) return 0;
-  if (/Settings output/.test(message)) return 1;
+  if (/shared administrator/.test(message)) return 1;
+  const extra = shared ? 1 : 0;
+  if (/Settings output/.test(message)) return 1 + extra;
   const batch = /batch (\d) of/.exec(message);
-  if (batch) return 1 + Number(batch[1]);
-  if (/minting the wallet/.test(message)) return 5;
-  if (/depositing/.test(message)) return 6;
+  if (batch) return 1 + extra + Number(batch[1]);
+  if (/minting the wallet/.test(message)) return 5 + extra;
+  if (/depositing/.test(message)) return 6 + extra;
   return null;
 }
 
@@ -88,10 +93,11 @@ export async function makeDesk(opts: {
     },
     txServices: { fetcher: provider, submitter: provider } as never,
     settleMs: 15_000,
+    currentSlot: async () => mesh.unixTimeToEnclosingSlot(Date.now(), mesh.SLOT_CONFIG_NETWORK.preprod),
     state: progress.state,
     save: (s) => saveInProgress({ ...progress, state: s }),
     log: (m) => {
-      const i = stepOf(m);
+      const i = stepOf(m, Boolean(progress.form.sharedAdmin));
       if (i !== null) onStep(i);
     },
     owner: owner as never,

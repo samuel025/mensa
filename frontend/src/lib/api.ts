@@ -33,6 +33,21 @@ export type PaymentRequestView = { id: string; wallet?: string; customer: string
 
 export type DeskVersionView = DeskVersion & { createdAt: string };
 
+/** An administrator transaction waiting for the other people who must sign it. */
+export type ProposalView = {
+  id: string;
+  wallet: string;
+  kind: "rules" | "recover";
+  change: import("@mensa/deploy/versions").RulesChange | null;
+  unsignedTx: string;
+  signers: string[];
+  signed: string[];
+  createdBy: string;
+  createdAt: string;
+  status: "open" | "submitted" | "cancelled";
+  txHash: string | null;
+};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -71,6 +86,12 @@ export const api = {
   createRequest: (b: { customer: string; reference: string; amount: string; unit?: string; dueDate: string }) => call<PaymentRequestView>("POST", forDesk("/api/requests"), b),
   deskVersions: () => call<DeskVersionView[]>("GET", forDesk("/api/versions")),
   addDeskVersion: (b: Omit<DeskVersionView, "createdAt">) => call<DeskVersionView>("POST", forDesk("/api/versions"), b),
+  proposals: () => call<ProposalView[]>("GET", forDesk("/api/proposals")),
+  propose: (b: Pick<ProposalView, "kind" | "change" | "unsignedTx" | "signers" | "createdBy">) => call<ProposalView>("POST", forDesk("/api/proposals"), b),
+  signProposal: (id: string, witness: string) => call<ProposalView>("POST", `/api/proposals/${id}/approvals`, { witness }),
+  signedProposal: (id: string) => call<{ tx: string; signers: string[]; complete: boolean }>("GET", `/api/proposals/${id}/signed`),
+  proposalSubmitted: (id: string, txHash: string) => call<ProposalView>("POST", `/api/proposals/${id}/submitted`, { txHash }),
+  cancelProposal: (id: string) => call<ProposalView>("POST", `/api/proposals/${id}/cancel`, {}),
   desks: () => call<DeskRecord[]>("GET", forDesk("/api/desks")),
   renameDesk: (id: string, name: string) => call<DeskRecord>("PUT", `/api/desks/${id}`, { name }),
   createDesk: (b: { name: string; approvers: string[]; threshold: number }) => call<DeskRecord>("POST", forDesk("/api/desks"), b),

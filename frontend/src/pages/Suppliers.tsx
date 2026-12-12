@@ -1,3 +1,6 @@
+import { CoSigners } from "../components/CoSigners";
+import { PendingChanges } from "../components/PendingChanges";
+import { defaultCoSigners, isAdminKey } from "../lib/admins";
 import { useEffect, useState } from "react";
 
 import { Loading, Notice } from "../components/bits";
@@ -5,7 +8,7 @@ import { Person } from "../components/people";
 import { useDirectory } from "../lib/directory";
 import { Arrow, Reveal } from "../components/ui";
 import { api } from "../lib/api";
-import { applyRulesChange, CHANGE_STEPS, friendlyError, previewRulesChange, type Step } from "../lib/applyChange";
+import { applyRulesChange, friendlyError, previewRulesChange, stepsFor, type Step } from "../lib/applyChange";
 import { loadLiveDesk, type LiveDesk } from "../lib/liveDesk";
 import { short, when } from "../lib/format";
 import { Link } from "../lib/router";
@@ -65,7 +68,11 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   }, [draft, live]);
   const noop = preview !== null && preview.changed.length === 0;
   const resumable = Boolean(preview?.resumable);
-  const isAdmin = Boolean(wallet && wallet.keyHash === record.roles.admin.keyHash);
+  const isAdmin = isAdminKey(record, wallet?.keyHash);
+  const shared = record.roles.admin.shared;
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const coSigners = picked ?? defaultCoSigners(record, wallet?.keyHash ?? "");
+  const [proposed, setProposed] = useState(false);
   const added = addresses.filter((a) => !current.includes(a));
   const removed = current.filter((a) => !addresses.includes(a));
   const changed = added.length > 0 || removed.length > 0;
@@ -82,6 +89,8 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
             ? "The desk needs at least one supplier."
             : !changed
               ? "No changes to save."
+              : shared && !resumable && coSigners.length < shared.threshold - 1
+                ? "Pick who else will sign."
               : noop
                 ? "These suppliers are already payable, so there is nothing to save."
                 : preview === null
@@ -92,15 +101,19 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
     if (!wallet) return;
     setBusy(true);
     setErr(null);
-    setSteps(CHANGE_STEPS.map((label) => ({ label, state: "todo" })));
+    setProposed(false);
+    setSteps(stepsFor(live, resumable).map((label) => ({ label, state: "todo" })));
     try {
-      await applyRulesChange({
+      const outcome = await applyRulesChange({
         wallet,
         live,
         change: { suppliers: draft },
+        coSigners,
         mark: (i, state, detail) => setSteps((s) => s && s.map((x, n) => (n === i ? { ...x, state, detail } : x))),
       });
-      await reload();
+      // A proposal is not on the network yet, so the list here stays as typed.
+      if (outcome === "proposed") setProposed(true);
+      else await reload();
     } catch (e) {
       setErr(friendlyError(e));
     } finally {
@@ -145,6 +158,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
       </Reveal>
 
       <div style={{ display: "grid", gap: 24 }}>
+        <PendingChanges live={live} wallet={wallet} onDone={reload} />
         <Reveal>
           <div className="card" style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -232,9 +246,13 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                   The first part already went through. Saving will pick up where it stopped.
                 </Notice>
               )}
-              <Notice kind="warn" title="Only the administrator can do this">
-                Approvers do not approve a change to this list. The administrator's wallet will be asked to confirm twice. Real organisations should use an administrator that needs several people.
-              </Notice>
+              {shared ? (
+                isAdmin && !resumable && <CoSigners record={record} me={wallet!.keyHash} value={coSigners} onChange={setPicked} />
+              ) : (
+                <Notice kind="warn" title="Only the administrator can do this">
+                  Approvers do not approve a change to this list. The administrator's wallet will be asked to confirm twice.
+                </Notice>
+              )}
               {steps && (
                 <ol className="checks" style={{ margin: 0 }}>
                   {steps.map((st, i) => (
@@ -249,7 +267,12 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                 </ol>
               )}
               {err && <Notice kind="bad">{err}</Notice>}
-              {done && (
+              {done && proposed && (
+                <Notice kind="good" title="Waiting for the others">
+                  Nothing changes until everyone you picked has signed. Tell them to open this page; you can send it once they have.
+                </Notice>
+              )}
+              {done && !proposed && (
                 <Notice kind="good" title="Supplier list updated">
                   New payments now use the new list.
                 </Notice>

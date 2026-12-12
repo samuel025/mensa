@@ -1,3 +1,4 @@
+import { isAdminKey } from "./admins";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api } from "./api";
@@ -66,7 +67,7 @@ export function DirectoryProvider({ children }: { children: ReactNode }) {
       roleOf: (keyHash) => {
         if (!keyHash || !deployment) return null;
         const i = deployment.roles.approvers.findIndex((a) => a.keyHash === keyHash);
-        if (deployment.roles.admin.keyHash === keyHash) return { kind: "admin", approver: i >= 0 };
+        if (isAdminKey(deployment, keyHash)) return { kind: "admin", approver: i >= 0 };
         return i >= 0 ? { kind: "approver", index: i } : null;
       },
     }),

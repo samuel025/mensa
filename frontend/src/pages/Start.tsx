@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Arrow, Reveal } from "../components/ui";
 import { parseAddress } from "../lib/address";
-import { clearInProgress, DEPLOY_STEPS, type InProgress, loadInProgress, makeDesk, publishDesk, saveInProgress } from "../lib/browserDeploy";
+import { clearInProgress, deploySteps, type InProgress, loadInProgress, makeDesk, publishDesk, saveInProgress } from "../lib/browserDeploy";
 import { committedDeployment, rememberDesk, switchToDesk } from "../lib/deployment";
 import { friendlyError } from "../lib/applyChange";
 import { parseUnits, short, units } from "../lib/format";
@@ -54,6 +54,12 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [adding, setAdding] = useState({ name: "", address: "" });
   const [threshold, setThreshold] = useState(2);
+  // Who may change the rules: everyone on the approver list together, or only the creator.
+  const [shared, setShared] = useState(true);
+  const [adminNeeded, setAdminNeeded] = useState(2);
+  const canShare = people.length >= 2;
+  const sharing = shared && canShare;
+  const adminThreshold = Math.min(Math.max(2, adminNeeded), Math.max(2, people.length));
   const [suppliers, setSuppliers] = useState<Person[]>([]);
   const [supplier, setSupplier] = useState({ name: "", address: "" });
   const [dailyLimit, setDailyLimit] = useState("500");
@@ -108,11 +114,14 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
       maxFeeLovelace: Math.round(Number(maxFee) * 1e6),
       feeBps: demo.desk.config.feeBps,
       depositUnits: start ? Number(start) : 0,
+      ...(sharing
+        ? { sharedAdmin: { others: people.filter((p) => p.keyHash !== wallet?.keyHash).map((p) => ({ address: p.address, keyHash: p.keyHash })), threshold: adminThreshold } }
+        : {}),
       ...(second
         ? { second: { asset: second, tokenCapUnits: Number(parseUnits(secondLimit) ?? 0n), depositUnits: Number(secondStart.trim() === "" ? 0n : (parseUnits(secondStart) ?? 0n)) } }
         : {}),
     };
-  }, [demo, people, threshold, suppliers, dailyLimit, adaLimit, maxFee, startAmount, secondText, secondLimit, secondStart]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [demo, people, threshold, suppliers, dailyLimit, adaLimit, maxFee, startAmount, secondText, secondLimit, secondStart, sharing, adminThreshold]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!demo) return <Shell><Notice kind="warn" title="Not available here">This copy of the app has no network configured, so it cannot make desks.</Notice></Shell>;
 
@@ -160,7 +169,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
     try {
       const record = await makeDesk({ wallet, progress: p, onStep: setCurrent });
       rememberDesk(record);
-      setCurrent(DEPLOY_STEPS.length);
+      setCurrent(deploySteps(p.form).length);
       await publishDesk(record, p).catch(() => {
         throw new Error("Your desk is on the network, but we could not save it on the Mensa server. Press Try again to finish.");
       });
@@ -188,7 +197,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
         </Reveal>
         <div className="card" style={{ display: "grid", gap: 16, marginTop: 24 }}>
           <div className="checklist">
-            {DEPLOY_STEPS.map((label, i) => {
+            {deploySteps(p?.form ?? form ?? undefined).map((label, i) => {
               const done = phase === "done" || i < current;
               const active = phase === "working" && i === current;
               return (
@@ -215,7 +224,10 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
           {phase === "done" && made && (
             <>
               <Notice kind="good" title={name || "Your desk"}>
-                It lives at <span className="mono">{short(made.wallet.address, 16, 8)}</span> on the test network. You are its administrator.
+                It lives at <span className="mono">{short(made.wallet.address, 16, 8)}</span> on the test network.{" "}
+                {made.roles.admin.shared
+                  ? `Changing its rules takes ${made.roles.admin.shared.threshold} of ${made.roles.admin.shared.keyHashes.length} administrators. For the next two hours you can still change them alone; after that nobody can.`
+                  : "You are its administrator."}
               </Notice>
               <div className="field">
                 <label>Invite your approvers</label>
@@ -301,6 +313,31 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                   {Array.from({ length: people.length }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} of {people.length}</option>)}
                 </select>
                 <span className="help">More approvals is safer but slower. Two is a common choice once there are two or more people.</span>
+              </div>
+              <div className="field">
+                <label htmlFor="ad">Who can change the rules or close the desk?</label>
+                <select
+                  id="ad"
+                  className="input"
+                  style={{ maxWidth: 420 }}
+                  disabled={!canShare}
+                  value={sharing ? String(adminThreshold) : "1"}
+                  onChange={(e) => (Number(e.target.value) === 1 ? setShared(false) : (setShared(true), setAdminNeeded(Number(e.target.value))))}
+                >
+                  {Array.from({ length: Math.max(0, people.length - 1) }, (_, i) => i + 2).map((n) => (
+                    <option key={n} value={n}>
+                      {n} of the {people.length} people above, together
+                    </option>
+                  ))}
+                  <option value="1">Only me</option>
+                </select>
+                <span className="help">
+                  {!canShare
+                    ? "Add a second person to share this. With only you, one stolen key could change the rules and empty the desk."
+                    : sharing
+                      ? "Safer: no single person can change the suppliers or limits, or close the desk."
+                      : "Not advised: you alone could change the suppliers or limits, or close the desk and take the money."}
+                </span>
               </div>
             </>
           )}
@@ -409,6 +446,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
               <div className="sumrows">
                 <div><span>Desk</span><span>{name}</span></div>
                 <div><span>Approvers</span><span>{threshold} of {people.length}: {people.map((p) => p.name).join(", ")}</span></div>
+                <div><span>Rule changes</span><span>{sharing ? `need ${adminThreshold} of ${people.length} people` : "you alone"}</span></div>
                 <div><span>Can pay</span><span>{suppliers.map((s) => s.name).join(", ")}</span></div>
                 <div><span>Daily limit</span><span>{dailyLimit} USDCx</span></div>
                 {second && <div><span>Second currency</span><span>{secondSymbol}, {secondLimit} a day</span></div>}

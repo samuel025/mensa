@@ -173,6 +173,12 @@ export async function checkRulesProposal(input: {
   const { record } = input;
   const admin = record.roles.admin.shared;
   if (!admin) return ["This desk has a single administrator; there is nothing to co-sign."];
+  // Only what the screen can describe. Other fields of a change pick which script
+  // a new cap takes its count from, which could give the day's spending back.
+  const describable = (o: object, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
+  if (!describable(input.change, ["suppliers", "limits"]) || !describable(input.change.limits ?? {}, ["tokenMax", "tokenMax2", "adaMax", "maxFee"])) {
+    return ["The change sets something this screen cannot show you."];
+  }
   const loaded = loadDeployment(record);
   const { newDesk, changed } = previewChange(record, input.change);
   if (changed.length === 0) return ["The described change changes nothing."];

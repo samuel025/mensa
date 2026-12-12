@@ -1,3 +1,4 @@
+import { isAdminKey } from "../lib/admins";
 import { useState } from "react";
 
 import { ErrorNotice, Loading, Notice } from "../components/bits";
@@ -27,7 +28,7 @@ export function JoinPage({ wallet: address, me }: { wallet: string; me: Wallet |
   }, [address]);
 
   const d = found.value;
-  const role = !me || !d ? null : d.record.roles.admin.keyHash === me.keyHash ? "administrator" : d.record.roles.approvers.some((a) => a.keyHash === me.keyHash) ? "approver" : "not listed";
+  const role = !me || !d ? null : isAdminKey(d.record, me.keyHash) ? "administrator" : d.record.roles.approvers.some((a) => a.keyHash === me.keyHash) ? "approver" : "not listed";
 
   return (
     <div className="app">

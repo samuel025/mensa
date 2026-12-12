@@ -1,10 +1,15 @@
+import { CoSigners } from "../components/CoSigners";
+import { PendingChanges } from "../components/PendingChanges";
+import { creatorAloneUntil, defaultCoSigners, isAdminKey } from "../lib/admins";
+import { api } from "../lib/api";
+import { announceProposals } from "../lib/applyChange";
 import { useEffect, useMemo, useState } from "react";
 
 import { Loading, Notice } from "../components/bits";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { config } from "../config";
-import { applyRulesChange, CHANGE_STEPS, friendlyError, previewRulesChange, type Step } from "../lib/applyChange";
+import { applyRulesChange, friendlyError, previewRulesChange, stepsFor, type Step } from "../lib/applyChange";
 import { currencies, currencyOf, money, multiCurrency } from "../lib/currency";
 import { useDirectory } from "../lib/directory";
 import { parseUnits, short, timeUntil, units, when } from "../lib/format";
@@ -95,7 +100,12 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
     };
   }, [entered?.tokenMax, entered?.tokenMax2, entered?.adaMax, entered?.maxFee, differs, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isAdmin = Boolean(wallet && wallet.keyHash === record.roles.admin.keyHash);
+  const isAdmin = isAdminKey(record, wallet?.keyHash);
+  const shared = record.roles.admin.shared;
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const coSigners = picked ?? defaultCoSigners(record, wallet?.keyHash ?? "");
+  const [proposed, setProposed] = useState(false);
+  const aloneUntil = creatorAloneUntil(record);
   const why = !wallet
     ? "Connect the administrator's wallet to save changes."
     : !isAdmin
@@ -106,6 +116,8 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
           ? "Enter each limit as a number, for example 500 or 1,000.50."
           : !differs
             ? "No changes to save."
+            : shared && !preview?.resumable && coSigners.length < shared.threshold - 1
+              ? "Pick who else will sign."
             : preview === null
               ? "Checking…"
               : null;
@@ -115,16 +127,19 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
     setBusy(true);
     setErr(null);
     setDone(false);
-    setSteps(CHANGE_STEPS.map((label) => ({ label, state: "todo" })));
+    setProposed(false);
+    setSteps(stepsFor(live, preview?.resumable).map((label) => ({ label, state: "todo" })));
     try {
-      await applyRulesChange({
+      const outcome = await applyRulesChange({
         wallet,
         live,
         change: { limits: entered },
+        coSigners,
         mark: (i, state, detail) => setSteps((s) => s && s.map((x, n) => (n === i ? { ...x, state, detail } : x))),
       });
       setDone(true);
-      await reload();
+      if (outcome === "proposed") setProposed(true);
+      else await reload();
     } catch (e) {
       setErr(friendlyError(e));
     } finally {
@@ -172,6 +187,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
       </Reveal>
 
       <div style={{ display: "grid", gap: 24 }}>
+        <PendingChanges live={live} wallet={wallet} onDone={reload} />
         <Reveal>
           <div className="card" style={{ display: "grid", gap: 4 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -212,9 +228,15 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
               <Rule title="Network funds limit" value={`${ada(cfg.adaCap.maxSpend)} ADA a day`} note="A cap on the ADA the wallet can spend, so a mistake cannot drain it." />
               <Rule title="Network fee ceiling" value={`${ada(cfg.maxFee)} ADA`} note="The most the desk allows a single payment to pay in network fees." />
               <Rule
-                title="Administrator"
-                value={<Person id={record.roles.admin.keyHash} size={32} />}
-                note="Can change the limits and the supplier list. Approvers cannot."
+                title={shared ? "Administrators" : "Administrator"}
+                value={shared ? `${shared.threshold} of ${shared.keyHashes.length}` : <Person id={record.roles.admin.keyHash} size={32} />}
+                note={
+                  shared
+                    ? `Changing the limits or suppliers, or closing the desk, takes ${shared.threshold} of: ${shared.keyHashes.map((k) => nameOf(k)).join(", ")}.${
+                        aloneUntil ? ` Until ${when(aloneUntil)} ${nameOf(shared.creator)}, who created the desk, can still do so alone.` : ""
+                      }`
+                    : "Can change the limits and the supplier list, and close the desk, without anyone else. Approvers cannot."
+                }
               />
             </div>
           </div>
@@ -266,11 +288,14 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                 The first part already went through. Saving will pick up where it stopped.
               </Notice>
             )}
-            {differs && (
-              <Notice kind="warn" title="Only the administrator can do this">
-                The administrator's wallet will be asked to confirm twice. Real organisations should use an administrator that needs several people.
-              </Notice>
-            )}
+            {differs &&
+              (shared ? (
+                isAdmin && !preview?.resumable && <CoSigners record={record} me={wallet!.keyHash} value={coSigners} onChange={setPicked} />
+              ) : (
+                <Notice kind="warn" title="Only the administrator can do this">
+                  The administrator's wallet will be asked to confirm twice.
+                </Notice>
+              ))}
             {steps && (
               <ol className="checks" style={{ margin: 0 }}>
                 {steps.map((st, i) => (
@@ -285,7 +310,8 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
               </ol>
             )}
             {err && <Notice kind="bad">{err}</Notice>}
-            {done && <Notice kind="good" title="Settings updated">New payments now follow the new limits.</Notice>}
+            {done && !proposed && <Notice kind="good" title="Settings updated">New payments now follow the new limits.</Notice>}
+            {done && proposed && <Notice kind="good" title="Waiting for the others">Nothing changes until everyone you picked has signed. They will find it at the top of this page.</Notice>}
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void save()}>
                 {busy ? "Working…" : "Save changes"} <Arrow />
@@ -348,6 +374,9 @@ function PauseCard({ live, wallet, isAdmin, reload }: { live: LiveDesk; wallet: 
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const shared = live.record.roles.admin.shared;
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const coSigners = picked ?? defaultCoSigners(live.record, wallet?.keyHash ?? "");
   // What to restore: the newest list that was not empty, from the history, else the one first deployed.
   const before = useMemo(() => live.versions.find((v) => v.createdAt && v.suppliers.length > 0)?.suppliers ?? live.baseline.suppliers, [live]);
 
@@ -355,15 +384,16 @@ function PauseCard({ live, wallet, isAdmin, reload }: { live: LiveDesk; wallet: 
     if (!wallet) return;
     setBusy(true);
     setErr(null);
-    setSteps(CHANGE_STEPS.map((label) => ({ label, state: "todo" })));
+    setSteps(stepsFor(live).map((label) => ({ label, state: "todo" })));
     try {
-      await applyRulesChange({
+      const outcome = await applyRulesChange({
         wallet,
         live,
         change: { suppliers: paused ? before : [] },
+        coSigners,
         mark: (i, state, detail) => setSteps((s) => s && s.map((x, n) => (n === i ? { ...x, state, detail } : x))),
       });
-      await reload();
+      if (outcome === "applied") await reload();
     } catch (e) {
       setErr(friendlyError(e));
     } finally {
@@ -394,8 +424,9 @@ function PauseCard({ live, wallet, isAdmin, reload }: { live: LiveDesk; wallet: 
       )}
       {err && <Notice kind="bad">{err}</Notice>}
       {blocked && <span className="help">{blocked}</span>}
+      {shared && !blocked && <CoSigners record={live.record} me={wallet!.keyHash} value={coSigners} onChange={setPicked} />}
       <div>
-        <button className={paused ? "btn btn-aqua btn-lg" : "btn btn-lg"} disabled={busy || Boolean(blocked) || (paused && before.length === 0)} onClick={() => void go()}>
+        <button className={paused ? "btn btn-aqua btn-lg" : "btn btn-lg"} disabled={busy || Boolean(blocked) || (paused && before.length === 0) || Boolean(shared && coSigners.length < shared.threshold - 1)} onClick={() => void go()}>
           {busy ? "Waiting for your wallet…" : paused ? "Resume payments" : "Pause payments"}
         </button>
       </div>
@@ -410,6 +441,10 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const shared = live.record.roles.admin.shared;
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const coSigners = picked ?? defaultCoSigners(live.record, wallet?.keyHash ?? "");
+  const [proposed, setProposed] = useState(false);
   const held = useAsync(async () => {
     const [{ storageOutputs }, provider] = await Promise.all([import("@mensa/deploy/recover"), builderProvider()]);
     try {
@@ -427,8 +462,16 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
     try {
       const [{ buildRecoverStorage }, provider, mesh] = await Promise.all([import("@mensa/deploy/recover"), builderProvider(), import("@meshsdk/core")]);
       const utxos = await provider.fetchAddressUTxOs(wallet.address);
-      const { tx } = await buildRecoverStorage({ record: live.record, provider: provider as never, admin: { address: wallet.address, utxos } });
+      const signers = shared ? [wallet.keyHash, ...coSigners] : undefined;
+      const { tx } = await buildRecoverStorage({ record: live.record, provider: provider as never, admin: { address: wallet.address, utxos }, ...(signers ? { signing: { signers } } : {}) });
       const witness = await wallet.api.signTx(tx, true);
+      if (signers) {
+        const p = await api.propose({ kind: "recover", change: null, unsignedTx: tx, signers, createdBy: wallet.keyHash });
+        await api.signProposal(p.id, witness);
+        setProposed(true);
+        announceProposals();
+        return;
+      }
       setDone(await wallet.api.submitTx(await mesh.addWitnesses(tx, witness)));
     } catch (e) {
       setErr(friendlyError(e));
@@ -461,13 +504,15 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
       {done && <Notice kind="good" title="Sent">The deposit is on its way back to your wallet once the network confirms it ({done.slice(0, 12)}…).</Notice>}
       {err && <Notice kind="bad">{err}</Notice>}
       {blocked && <span className="help">{blocked}</span>}
-      {v?.ok && v.count > 0 && !done && (
+      {proposed && <Notice kind="good" title="Waiting for the others">The desk stays open until they sign and it is sent. You will find it at the top of this page.</Notice>}
+      {shared && !blocked && !proposed && v?.ok && v.count > 0 && <CoSigners record={live.record} me={wallet!.keyHash} value={coSigners} onChange={setPicked} />}
+      {v?.ok && v.count > 0 && !done && !proposed && (
         <>
           <label className="help" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand this ends the desk and cannot be undone.
           </label>
           <div>
-            <button className="btn btn-lg" disabled={busy || !sure || blocked !== null} onClick={() => void recover()}>
+            <button className="btn btn-lg" disabled={busy || !sure || blocked !== null || Boolean(shared && coSigners.length < shared.threshold - 1)} onClick={() => void recover()}>
               {busy ? "Waiting for your wallet…" : "Take back the deposit and close"}
             </button>
           </div>

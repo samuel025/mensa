@@ -1,3 +1,4 @@
+import { defaultCoSigners } from "./admins";
 import { api } from "./api";
 import { short } from "./format";
 import type { LiveDesk } from "./liveDesk";
@@ -21,6 +22,10 @@ export const CHANGE_STEPS = [
   "Save the new settings",
 ];
 
+/** On a desk with a shared administrator, saving only starts the change. */
+export const PROPOSE_STEPS = ["Prepare the change", "Sign in your wallet", "Ask the others to sign"];
+export const stepsFor = (live: LiveDesk, resumable = false) => (live.record.roles.admin.shared && !resumable ? PROPOSE_STEPS : CHANGE_STEPS);
+
 export type Mark = (i: number, state: Step["state"], detail?: string) => void;
 
 /** What the change would do, or why it cannot be done. Pure; no chain access. */
@@ -32,7 +37,7 @@ export async function previewRulesChange(live: LiveDesk, change: RulesChange) {
   return { ...p, resumable };
 }
 
-export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; change: RulesChange; mark: Mark }): Promise<void> {
+export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; change: RulesChange; mark: Mark; coSigners?: string[] }): Promise<"applied" | "proposed"> {
   const { wallet, live, change, mark } = opts;
   const record = live.record;
   const [lib, provider, mesh] = await Promise.all([import("@mensa/deploy/versions"), builderProvider(), import("@meshsdk/core")]);
@@ -64,6 +69,30 @@ export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; c
   if (preview.changed.length === 0) throw new Error("Nothing changes.");
   const swapped = preview.changed.every((k) => live.datumHashes.includes(preview.newHashes[k]));
   let at = 0;
+  // A shared administrator: build and sign it here, and leave it for the others.
+  // Once the swap is on chain, publishing the new scripts needs only one of them.
+  if (record.roles.admin.shared && !swapped) {
+    try {
+      mark(0, "doing");
+      const signers = [wallet.keyHash, ...(opts.coSigners ?? defaultCoSigners(record, wallet.keyHash))];
+      const planned = await lib.buildRulesChange({ record, build, admin: await admin(), provider, signing: { signers }, ...change });
+      mark(0, "done");
+      at = 1;
+      mark(1, "doing", "check your wallet");
+      const witness = await wallet.api.signTx(planned.tx, true);
+      mark(1, "done");
+      at = 2;
+      mark(2, "doing");
+      const proposal = await api.propose({ kind: "rules", change, unsignedTx: planned.tx, signers, createdBy: wallet.keyHash });
+      await api.signProposal(proposal.id, witness);
+      mark(2, "done", "waiting for them");
+      announceProposals();
+      return "proposed";
+    } catch (e) {
+      mark(at, "failed", e instanceof Error ? e.message.slice(0, 200) : "failed");
+      throw e;
+    }
+  }
   try {
     mark(0, "doing");
     const input = { record, build, admin: await admin(), ...change };
@@ -104,6 +133,7 @@ export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; c
     // Other screens share a short-lived read of the desk; make them see the new one.
     await (await import("./liveDesk")).loadLiveDeskCached(true).catch(() => undefined);
     mark(5, "done");
+    return "applied";
   } catch (e) {
     mark(at, "failed", e instanceof Error ? e.message.slice(0, 200) : "failed");
     throw e;
@@ -117,3 +147,7 @@ export function friendlyError(e: unknown, fallback = "The change did not complet
   if (/declin|cancel|reject|denied/i.test(`${m} ${info}`)) return "You cancelled in your wallet. Nothing was changed; you can save again when ready.";
   return m || fallback;
 }
+
+/** Tells the list of waiting changes to read again. */
+export const PROPOSALS_CHANGED = "mensa:proposals";
+export const announceProposals = () => window.dispatchEvent(new Event(PROPOSALS_CHANGED));
