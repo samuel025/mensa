@@ -563,17 +563,23 @@ export function createApp(deps: AppDeps) {
         chunks.push(c as Buffer);
       }
     }
-    const up = await fetch(target, {
-      method: req.method,
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json",
-        ...(deps.chainToken ? { authorization: `Bearer ${deps.chainToken}` } : {}),
-      },
-      body: req.method === "POST" ? Buffer.concat(chunks) : undefined,
-    });
-    res.writeHead(up.status, { "content-type": up.headers.get("content-type") ?? "application/json", ...cors });
-    res.end(Buffer.from(await up.arrayBuffer()));
+    const read = async () => {
+      const up = await fetch(target, {
+        method: req.method,
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          ...(deps.chainToken ? { authorization: `Bearer ${deps.chainToken}` } : {}),
+        },
+        body: req.method === "POST" ? Buffer.concat(chunks) : undefined,
+      });
+      return { status: up.status, type: up.headers.get("content-type") ?? "application/json", data: Buffer.from(await up.arrayBuffer()) };
+    };
+    // Public providers drop a connection now and then. Only reads pass through
+    // here, so asking once more is safe.
+    const up = await read().catch(() => read());
+    res.writeHead(up.status, { "content-type": up.type, ...cors });
+    res.end(up.data);
   }
 
   return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {

@@ -17,6 +17,7 @@ import { loadLiveDeskCached, type LiveDesk } from "../lib/liveDesk";
 import { builderProvider } from "../lib/provider";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
+import { useFollow } from "../lib/useFollow";
 import type { Wallet } from "../lib/wallet";
 
 // The desk's protections in plain words, and the limits the administrator can
@@ -72,6 +73,9 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   // A second currency has its own limit; `second` is undefined on a one-currency desk.
   const second = cfg.moreCurrencies?.[0];
   const [daily2, setDaily2] = useState(second ? units(second.tokenCap.maxSpend) : "");
+  useFollow(units(cfg.tokenCap.maxSpend), setDaily);
+  useFollow(ada(cfg.maxFee), setFeeCeil);
+  useFollow(second ? units(second.tokenCap.maxSpend) : "", setDaily2);
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

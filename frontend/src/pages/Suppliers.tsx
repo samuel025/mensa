@@ -13,6 +13,7 @@ import { loadLiveDesk, type LiveDesk } from "../lib/liveDesk";
 import { short, when } from "../lib/format";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
+import { useFollow } from "../lib/useFollow";
 import type { Wallet } from "../lib/wallet";
 
 // The supplier allow-list: the addresses the desk is allowed to pay. Changing it
@@ -43,6 +44,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   const current = record.desk.config.suppliers;
   const { nameOf, rename } = useDirectory();
   const [draft, setDraft] = useState<string[]>(current);
+  useFollow(current, setDraft);
   const [newName, setNewName] = useState("");
   const [newAddress, setNewAddress] = useState("");
   const [addErr, setAddErr] = useState<string | null>(null);

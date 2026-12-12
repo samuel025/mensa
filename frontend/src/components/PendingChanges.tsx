@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { isAdminKey } from "../lib/admins";
 import { api, type ProposalView } from "../lib/api";
@@ -15,31 +15,49 @@ import { Notice } from "./bits";
 // shared. What a person is shown before signing is checked against the
 // transaction itself and the chain, not taken from the server.
 
+type Sent = "confirming" | "unpublished";
+/** How long a sent change is waited for before it is taken to have been dropped. */
+const RECENT_MS = 3_600_000;
+
 const ada = (lovelace: number | bigint) => (Number(lovelace) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 });
 
 export function PendingChanges({ live, wallet, onDone }: { live: LiveDesk; wallet: Wallet | null; onDone?: () => Promise<void> | void }) {
   const shared = live.record.roles.admin.shared;
   const [list, setList] = useState<ProposalView[]>([]);
-  const [unfinished, setUnfinished] = useState<string[]>([]);
+  // A sent change stays listed until the desk reflects it: first while the network
+  // confirms it, then, if publishing was interrupted, until that is finished.
+  const [sent, setSent] = useState<Record<string, Sent>>({});
   const [error, setError] = useState<string | null>(null);
+
+  // What was listed last time, so the page is read again when a change takes effect,
+  // whoever sent it.
+  const listed = useRef<string[]>([]);
+  const done = useRef(onDone);
+  done.current = onDone;
 
   const read = useCallback(async () => {
     if (!shared) return;
     try {
       const all = await api.proposals();
-      // A change that reached the chain still needs its new rules published.
-      const left: string[] = [];
-      for (const p of all.filter((x) => x.status === "submitted" && x.kind === "rules").slice(0, 1)) {
-        const preview = await previewRulesChange(live, p.change!).catch(() => null);
-        if (preview?.resumable) left.push(p.id);
+      const now: Record<string, Sent> = {};
+      const last = all.find((x) => x.status === "submitted" && x.kind === "rules");
+      if (last) {
+        const fresh = await loadLiveDeskCached(true);
+        const preview = fresh && (await previewRulesChange(fresh, last.change!).catch(() => null));
+        if (preview?.resumable) now[last.id] = "unpublished";
+        else if (preview && preview.changed.length > 0 && Date.now() - Date.parse(last.createdAt) < RECENT_MS) now[last.id] = "confirming";
       }
-      setUnfinished(left);
-      setList(all.filter((p) => p.status === "open" || left.includes(p.id)));
+      setSent(now);
+      const showing = all.filter((p) => p.status === "open" || p.id in now);
+      setList(showing);
+      const applied = all.some((p) => p.status === "submitted" && listed.current.includes(p.id) && !showing.some((x) => x.id === p.id));
+      listed.current = showing.map((p) => p.id);
+      if (applied) void done.current?.();
       setError(null);
     } catch (e) {
       setError(friendlyError(e, "Could not read the waiting changes."));
     }
-  }, [live, shared]);
+  }, [shared]);
 
   useEffect(() => {
     void read();
@@ -62,13 +80,13 @@ export function PendingChanges({ live, wallet, onDone }: { live: LiveDesk; walle
       </div>
       {error && <Notice kind="warn">{error}</Notice>}
       {list.map((p) => (
-        <Waiting key={p.id} p={p} live={live} wallet={wallet} unfinished={unfinished.includes(p.id)} reload={async () => (await read(), await onDone?.())} />
+        <Waiting key={p.id} p={p} live={live} wallet={wallet} sent={sent[p.id]} reload={read} />
       ))}
     </div>
   );
 }
 
-function Waiting({ p, live, wallet, unfinished, reload }: { p: ProposalView; live: LiveDesk; wallet: Wallet | null; unfinished: boolean; reload: () => Promise<void> }) {
+function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: LiveDesk; wallet: Wallet | null; sent?: Sent; reload: () => Promise<void> }) {
   const { nameOf } = useDirectory();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +96,15 @@ function Waiting({ p, live, wallet, unfinished, reload }: { p: ProposalView; liv
   const admin = isAdminKey(live.record, me);
   const mine = Boolean(me && p.signers.includes(me) && !p.signed.includes(me));
   const complete = p.signers.every((k) => p.signed.includes(k));
+  const unfinished = sent === "unpublished";
+
+  // Leaving half way costs a second round of publishing.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   async function run(label: string, f: () => Promise<void>) {
     setBusy(label);
@@ -159,9 +186,10 @@ function Waiting({ p, live, wallet, unfinished, reload }: { p: ProposalView; liv
       )}
       {error && <Notice kind="bad">{error}</Notice>}
       {busy && <span className="help">{busy}</span>}
-      {unfinished && <span className="help">The change is on the network. Its new rules still need publishing before payments work again.</span>}
+      {sent === "confirming" && !busy && <span className="help">Sent. Waiting for the network to confirm it.</span>}
+      {unfinished && !busy && <span className="help">The change is on the network. Its new rules still need publishing before payments work again.</span>}
       {!admin && <span className="help">Connect an administrator's wallet to act on this.</span>}
-      {admin && !busy && (
+      {admin && !busy && sent !== "confirming" && (
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {unfinished && <button className="btn btn-aqua" onClick={() => void run("Publishing…", async () => (await publish(), announceProposals(), await reload()))}>Finish publishing</button>}
           {!unfinished && mine && !review && <button className="btn btn-aqua" onClick={() => void check()}>Review</button>}
