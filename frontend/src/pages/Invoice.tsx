@@ -20,7 +20,8 @@ import { eventWord, REFUSAL, STAGES, stageOf, STATUS_HINT, STATUS_WORD } from ".
 
 export function InvoicePage({ id, wallet }: { id: string; wallet: Wallet | null }) {
   const inv = useAsync(() => api.invoice(id), [id], (v) => (v && (v.status === "awaiting_approval" || v.status === "ready") ? 4000 : null));
-  const desks = useAsync(() => api.desks(), []);
+  // Reading the chain first lets the server hear of a team change before the list is read.
+  const desks = useAsync(async () => (await loadLiveDeskCached().catch(() => null), api.desks()), []);
   const desk = desks.value?.find((d) => d.id === inv.value?.deskId);
 
   if (inv.loading || desks.loading) return <Shell><Loading /></Shell>;
@@ -108,6 +109,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
   const iAmRequired = Boolean(mine && inv.requiredSigners.includes(mine));
   const iSigned = Boolean(mine && inv.progress.signed.includes(mine));
   const expired = inv.validUntil !== null && inv.validUntil <= Date.now();
+  const outdated = useOutdated(inv);
   const supplier = nameOf(inv.supplierAddress);
   const fee = (BigInt(inv.amount) * BigInt(config.feeBps)) / 10_000n;
 
@@ -139,7 +141,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
       await api.paid(inv.id, hash);
     });
 
-  const canSign = Boolean(check?.ok) && iAmRequired && !iSigned && !expired && inv.status === "awaiting_approval";
+  const canSign = Boolean(check?.ok) && iAmRequired && !iSigned && !expired && !outdated && inv.status === "awaiting_approval";
   const whyNot = !wallet
     ? "Connect your wallet to approve."
     : !deskConfigured
@@ -154,6 +156,8 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
               ? "You have already approved this payment."
               : expired
                 ? "The time to approve this payment has run out."
+                : outdated
+                  ? "The desk's team changed after this was prepared, so it can no longer be sent. Start it again."
                 : null;
 
   return (
@@ -276,7 +280,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 )}
                 {inv.status === "ready" && (
                   <div style={{ display: "grid", gap: 8 }}>
-                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired} onClick={() => void send()}>
+                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired || outdated} onClick={() => void send()}>
                       {busy === "send" ? "Sending…" : `Send ${money(inv.amount, inv.unit)} to ${supplier}`} <Arrow />
                     </button>
                     <span className="help">Everyone has approved. Anyone with a connected wallet can send it, and the desk's rules are checked once more as it goes.</span>
@@ -292,7 +296,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                     </Link>
                   </div>
                 )}
-                {inv.status !== "paid" && (expired || inv.status === "ready") && (
+                {inv.status !== "paid" && (expired || outdated || inv.status === "ready") && (
                   <button className="btn btn-cloud btn-sm" onClick={() => void act("reset", () => api.reset(inv.id))} disabled={busy !== null}>
                     Withdraw this request and start again
                   </button>
@@ -495,6 +499,22 @@ const WINDOWS = [
   { h: 4, label: "4 hours" },
   { h: 24, label: "1 day" },
 ];
+
+/** Whether the prepared payment reads desk settings that have since been replaced. */
+function useOutdated(inv: InvoiceView): boolean {
+  const [outdated, setOutdated] = useState(false);
+  useEffect(() => {
+    setOutdated(false);
+    if (!inv.unsignedTx || inv.status === "paid") return;
+    void Promise.all([loadLiveDeskCached(), import("@meshsdk/core-cst")])
+      .then(([live, cst]) => {
+        const refs = cst.deserializeTx(inv.unsignedTx!).body().referenceInputs()?.values() ?? [];
+        if (live) setOutdated(!refs.some((r) => `${r.transactionId()}#${r.index()}` === live.settingsRef));
+      })
+      .catch(() => undefined);
+  }, [inv.unsignedTx, inv.status]);
+  return outdated;
+}
 
 function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRecord; wallet: Wallet | null; reload: () => Promise<void> }) {
   const { roleOf } = useDirectory();

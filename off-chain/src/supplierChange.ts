@@ -117,6 +117,11 @@ export type RulesChange = {
   suppliers?: string[];
   limits?: Partial<Limits>;
   /**
+   * The approvers' addresses, which the desk lets a payment return change to.
+   * It changes with the team; anyone listed can be sent money by the desk.
+   */
+  payers?: string[];
+  /**
    * The cap script the new one replaces. Normally worked out: replacing the cap
    * names the live cap script, so its spending count carries over. Given
    * explicitly only when rebuilding a desk from a recorded version.
@@ -128,7 +133,8 @@ export type RulesChange = {
 
 /** The same desk with the supplier list and/or limits changed; nothing else moves. */
 export function withChanges(desk: Desk, change: RulesChange): Desk {
-  const base = change.suppliers ? withSuppliers(desk, change.suppliers) : desk;
+  const listed = change.suppliers ? withSuppliers(desk, change.suppliers) : desk;
+  const base = change.payers ? buildDesk({ ...listed.config, payerAddresses: [...new Set(change.payers)] }) : listed;
   const l = { ...limitsOfConfig(base.config), ...change.limits };
   for (const [name, v] of Object.entries(l)) {
     if (!Number.isSafeInteger(v) || v <= 0) throw new Error(`${name} must be a positive whole number`);

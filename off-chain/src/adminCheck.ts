@@ -86,6 +86,55 @@ async function inputProblems(out: string[], tx: CheckedTx, c: Signing, allowedSc
   }
 }
 
+type ContractCheck = Signing & {
+  tx: string;
+  admin: SharedAdmin;
+  networkId: 0 | 1;
+  /** The contract outputs the transaction replaces, as the chain holds them now. */
+  contracts: Replaced[];
+  /** Certificates the change needs, as "register:hash" and "unregister:hash". */
+  certificates: string[];
+};
+
+type Replaced = { utxo: UTxO; expectedDatum: Data; words: { moved: string; once: string; value: string; datum: string } };
+
+/** What every administrator change to one contract must satisfy, whichever contract it is. */
+async function contractProblems(c: ContractCheck): Promise<string[]> {
+  const out: string[] = [];
+  let tx: CheckedTx;
+  try {
+    tx = readAdminTx(c.tx);
+  } catch {
+    return ["This is not a transaction that can be read."];
+  }
+  // The administrator's withdrawal authorises every contract in the transaction
+  // that answers to it, so only the ones being changed may be spent: another
+  // could change something else or take the stored scripts' deposit.
+  await inputProblems(out, tx, c, c.contracts.map((x) => x.utxo.input));
+  for (const { utxo, expectedDatum, words } of c.contracts) {
+    if (!tx.inputs.some((i) => i.txHash === utxo.input.txHash && i.outputIndex === utxo.input.outputIndex)) out.push(words.moved);
+    const back = tx.outputs.filter((o) => o.address === utxo.output.address);
+    if (back.length !== 1) out.push(words.once);
+    else {
+      const held = new Map(utxo.output.amount.map((a) => [a.unit, BigInt(a.quantity)]));
+      const kept = new Map<string, bigint>([["lovelace", back[0].lovelace], ...Object.entries(back[0].assets)]);
+      if (held.size !== kept.size || [...held].some(([u, q]) => kept.get(u) !== q)) out.push(words.value);
+      if (!back[0].datum || !sameData(back[0].datum, expectedDatum)) out.push(words.datum);
+    }
+  }
+  if (tx.mints) out.push("It creates or destroys tokens, which a change like this never does.");
+  if (tx.governance) out.push("It contains a vote or a donation.");
+  const reward = adminRewardAddress(c.admin, c.networkId);
+  if (tx.withdrawals.length !== 1 || tx.withdrawals[0].rewardAddress !== reward || tx.withdrawals[0].amount !== 0n) {
+    out.push("It withdraws from somewhere other than the desk's administrator script.");
+  }
+  const got = tx.certificates.map((x) => `${x.kind}:${x.hash}`).sort();
+  if (JSON.stringify([...c.certificates].sort()) !== JSON.stringify(got)) out.push("It adds or removes different rules from the ones described.");
+  if (tx.requiredSigners.some((k) => !c.admin.keyHashes.includes(k))) out.push("It asks for a signature from someone who is not an administrator.");
+  if (!tx.requiredSigners.includes(c.me)) out.push("It does not ask for your signature.");
+  return out;
+}
+
 export type RulesCheck = {
   tx: string;
   admin: SharedAdmin;
@@ -102,43 +151,50 @@ export type RulesCheck = {
   resolveInput(ref: { txHash: string; outputIndex: number }): Promise<UTxO | undefined>;
 };
 
+const walletWords = {
+  moved: "The desk has moved since this change was prepared (a payment or deposit was made). Prepare it again.",
+  once: "It does not put the desk back exactly once.",
+  value: "It changes the money the desk holds.",
+  datum: "The rules it leaves behind are not the ones described.",
+};
+const certificatesFor = (removed: string[], added: string[]) => [...removed.map((h) => `unregister:${h}`), ...added.map((h) => `register:${h}`)];
+
 /** Problems with signing a rules change, in plain words; empty when it does only what it says. */
-export async function rulesChangeProblems(c: RulesCheck): Promise<string[]> {
-  const out: string[] = [];
-  let tx: CheckedTx;
-  try {
-    tx = readAdminTx(c.tx);
-  } catch {
-    return ["This is not a transaction that can be read."];
-  }
-  const wallet = c.walletUtxo;
-  if (!tx.inputs.some((i) => i.txHash === wallet.input.txHash && i.outputIndex === wallet.input.outputIndex)) {
-    out.push("The desk has moved since this change was prepared (a payment or deposit was made). Prepare it again.");
-  }
-  // The administrator's withdrawal authorises every contract in the transaction
-  // that answers to it, so the desk's wallet must be the only one spent: a second
-  // could change the approvers or take the stored scripts' deposit.
-  await inputProblems(out, tx, c, [wallet.input]);
-  const toDesk = tx.outputs.filter((o) => o.address === wallet.output.address);
-  if (toDesk.length !== 1) out.push("It does not put the desk back exactly once.");
-  else {
-    const held = new Map(wallet.output.amount.map((a) => [a.unit, BigInt(a.quantity)]));
-    const kept = new Map<string, bigint>([["lovelace", toDesk[0].lovelace], ...Object.entries(toDesk[0].assets)]);
-    if (held.size !== kept.size || [...held].some(([u, q]) => kept.get(u) !== q)) out.push("It changes the money the desk holds.");
-    if (!toDesk[0].datum || !sameData(toDesk[0].datum, c.expectedDatum)) out.push("The rules it leaves behind are not the ones described.");
-  }
-  if (tx.mints) out.push("It creates or destroys tokens, which a rule change never does.");
-  if (tx.governance) out.push("It contains a vote or a donation.");
-  const reward = adminRewardAddress(c.admin, c.networkId);
-  if (tx.withdrawals.length !== 1 || tx.withdrawals[0].rewardAddress !== reward || tx.withdrawals[0].amount !== 0n) {
-    out.push("It withdraws from somewhere other than the desk's administrator script.");
-  }
-  const want = [...c.removed.map((h) => `unregister:${h}`), ...c.added.map((h) => `register:${h}`)].sort();
-  const got = tx.certificates.map((x) => `${x.kind}:${x.hash}`).sort();
-  if (JSON.stringify(want) !== JSON.stringify(got)) out.push("It adds or removes different rules from the ones described.");
-  if (tx.requiredSigners.some((k) => !c.admin.keyHashes.includes(k))) out.push("It asks for a signature from someone who is not an administrator.");
-  if (!tx.requiredSigners.includes(c.me)) out.push("It does not ask for your signature.");
-  return out;
+export function rulesChangeProblems(c: RulesCheck): Promise<string[]> {
+  return contractProblems({
+    ...c,
+    contracts: [{ utxo: c.walletUtxo, expectedDatum: c.expectedDatum, words: walletWords }],
+    certificates: certificatesFor(c.removed, c.added),
+  });
+}
+
+export type TeamCheck = Signing & {
+  tx: string;
+  admin: SharedAdmin;
+  networkId: 0 | 1;
+  settingsUtxo: UTxO;
+  expectedDatum: Data;
+  /** When the same transaction also changes who may take change from the desk. */
+  wallet?: Pick<RulesCheck, "walletUtxo" | "expectedDatum" | "removed" | "added">;
+};
+
+/** Problems with signing a change of who approves payments. */
+export function teamProblemsIn(c: TeamCheck): Promise<string[]> {
+  const settings: Replaced = {
+    utxo: c.settingsUtxo,
+    expectedDatum: c.expectedDatum,
+    words: {
+      moved: "The team has been changed since this was prepared. Prepare it again.",
+      once: "It does not put the desk's settings back exactly once.",
+      value: "It moves money held with the desk's settings.",
+      datum: "The team it leaves behind is not the one described.",
+    },
+  };
+  return contractProblems({
+    ...c,
+    contracts: c.wallet ? [settings, { utxo: c.wallet.walletUtxo, expectedDatum: c.wallet.expectedDatum, words: walletWords }] : [settings],
+    certificates: c.wallet ? certificatesFor(c.wallet.removed, c.wallet.added) : [],
+  });
 }
 
 export type RecoveryCheck = Signing & {

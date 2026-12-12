@@ -45,6 +45,7 @@ export type Invoice = {
 
 /** A change to the desk's rules, kept as the complete state after it. Untrusted: readers check it against the chain. */
 export type DeskVersionRow = {
+  payers?: string[];
   suppliers: string[];
   limits: { tokenMax: number; adaMax: number; maxFee: number; tokenMax2?: number };
   tokenPrevious?: string;
@@ -159,7 +160,7 @@ export type PublishedDeployment = { wallet: string; record: unknown; adminKey: s
 export type Proposal = {
   id: string;
   wallet: string;
-  kind: "rules" | "recover";
+  kind: "rules" | "team" | "team-apply" | "recover";
   /** The rules change, for kind "rules"; null otherwise. */
   change: Record<string, unknown> | null;
   unsignedTx: string;
@@ -310,7 +311,17 @@ export class Store {
   // the authority: readers check each version against the wallet's script hashes
   // before using it.
 
+  /**
+   * One row per set of rule scripts. The same scripts can be saved again with the
+   * addresses labelled differently (a former supplier becomes an approver), and
+   * then the later labelling wins; the references of a saved row never change.
+   */
   async insertDeskVersion(fingerprint: string, v: DeskVersionRow, wallet = ""): Promise<void> {
+    const [old] = await this.db.all("SELECT payload FROM desk_versions WHERE fingerprint = ? AND wallet = ?", [fingerprint, wallet]);
+    const refs = (x: DeskVersionRow) => JSON.stringify(Object.entries(x.refs ?? {}).sort().map(([k, r]) => [k, r.txHash, r.outputIndex]));
+    if (old && refs(JSON.parse(old.payload as string) as DeskVersionRow) === refs(v)) {
+      await this.db.run("DELETE FROM desk_versions WHERE fingerprint = ? AND wallet = ?", [fingerprint, wallet]);
+    }
     await this.db.run("INSERT INTO desk_versions (wallet, fingerprint, payload, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (fingerprint) DO NOTHING", [
       wallet, fingerprint, JSON.stringify(v), v.createdAt,
     ]);
@@ -333,6 +344,15 @@ export class Store {
 
   async renameDesk(id: string, name: string): Promise<void> {
     await this.db.run("UPDATE desks SET name = ? WHERE id = ?", [name, id]);
+  }
+
+  /** The approvers of every app-side desk for a wallet, after they changed on chain. */
+  async setDeskTeam(wallet: string, approvers: string[], threshold: number): Promise<void> {
+    await this.db.run("UPDATE desks SET approvers = ?, threshold = ? WHERE wallet = ?", [JSON.stringify(approvers), threshold, wallet]);
+  }
+
+  async setDeploymentMembers(wallet: string, memberKeys: string[]): Promise<void> {
+    await this.db.run("UPDATE deployments SET member_keys = ? WHERE wallet = ?", [JSON.stringify(memberKeys), wallet]);
   }
 
   async getDesk(id: string): Promise<Desk | undefined> {

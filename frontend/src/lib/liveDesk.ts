@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { adoptTeam, announcedTeam, deployment, saveTeam } from "./deployment";
 import { builderProvider } from "./provider";
 
 // The desk as it stands on chain: the deployment record with the newest supplier
@@ -6,20 +7,27 @@ import { builderProvider } from "./provider";
 // only candidates; each is checked against the wallet datum before use.
 
 export async function loadLiveDesk() {
-  const { deployment } = await import("./deployment");
   if (!deployment) return null;
-  const [chain, suppliers, provider, versions] = await Promise.all([
+  const [team, chain, suppliers, provider, versions] = await Promise.all([
+    import("@mensa/deploy/team"),
     import("@mensa/deploy/chain"),
     import("@mensa/deploy/versions"),
     builderProvider(),
     api.deskVersions().catch(() => []),
   ]);
-  const walletUtxo = await chain.currentWalletUtxo(provider, deployment);
+  const [walletUtxo, settings] = await Promise.all([chain.currentWalletUtxo(provider, deployment), team.readTeam(provider, deployment)]);
   const { datumScriptHashes, readDeskState } = await import("@mensa/deploy/build");
   const { loadDeployment } = await import("@mensa/deploy/record");
-  const resolved = suppliers.resolveLiveDesk(deployment, versions, walletUtxo);
+  const listed = suppliers.resolveLiveDesk(deployment, versions, walletUtxo);
+  // Who approves comes from the Settings output; their addresses from the rules.
+  const resolved = { ...listed, record: team.withTeam(listed.record, settings.current, listed.record.desk.config.payerAddresses) };
+  if (adoptTeam(resolved.record)) await api.syncTeam().then(() => saveTeam(resolved.record), () => undefined);
   return {
     ...resolved,
+    /** The Settings output payments must read now; it moves when the team changes. */
+    settingsRef: `${settings.utxo.input.txHash}#${settings.utxo.input.outputIndex}`,
+    /** A change of team announced and not yet applied. */
+    nextTeam: nextTeamOf(settings, [...listed.record.desk.config.payerAddresses, ...(announcedTeam(deployment.wallet.address)?.addresses ?? [])], team.keyHashOf),
     /** The desk as first deployed, for describing what each later change did. */
     baseline: { suppliers: deployment.desk.config.suppliers, limits: suppliers.limitsOf(deployment) },
     versions,
@@ -28,6 +36,17 @@ export async function loadLiveDesk() {
     walletUtxo,
     status: deskStatus(resolved.record, walletUtxo, loadDeployment, readDeskState),
   };
+}
+
+function nextTeamOf(settings: { next: { members: string[]; threshold: number } | null; nextApply: number | null }, known: string[], keyHashOf: (address: string) => string) {
+  if (!settings.next || settings.nextApply === null) return null;
+  return { ...settings.next, from: settings.nextApply, addresses: settings.next.members.map((k) => known.find((a) => keyHashOf(a) === k) ?? "") };
+}
+
+/** Whether the desk's saved version already lets exactly these addresses take change. */
+export function recordsPayers(live: { verified: boolean; record: { desk: { config: { payerAddresses: string[] } } } }, addresses: string[]): boolean {
+  const saved = live.record.desk.config.payerAddresses;
+  return live.verified && saved.length === addresses.length && addresses.every((a) => saved.includes(a));
 }
 
 /** What a person wants on the dashboard: the balance and how much of today's limit is used. */

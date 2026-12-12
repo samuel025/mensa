@@ -3,6 +3,7 @@ import { buildRewardAddress, CredentialType } from "@meshsdk/core-cst";
 
 import { currenciesOf, type DeploymentRecord } from "./deploy/record.js";
 import { datumScriptHashes } from "./deploy/build.js";
+import { decodeSettings, settingsFromData } from "./deploy/settingsDatum.js";
 
 // An independent check of a payment, from a transaction id.
 //
@@ -22,8 +23,11 @@ export type VerifyContext = {
   /** Every currency of the desk, the main one first, with the name to show for it. */
   currencies?: { unit: string; symbol: string }[];
   feeBps: number;
+  /** The team when the desk was made; the one a payment actually read is taken from the transaction. */
   approvers: string[];
   threshold: number;
+  /** Where the desk's Settings live, to read that team. */
+  settings?: { address: string; unit: string };
   /** Rule script hash -> name, for describing the rules that ran. Unknown hashes are still checked. */
   ruleNames: Record<string, string>;
   /** Suppliers the desk is recorded as paying; a payee outside it is reported, not failed (the list can change). */
@@ -53,6 +57,7 @@ export function contextFromRecord(record: DeploymentRecord, receiptLabel = 7770)
     feeBps: record.desk.config.feeBps,
     approvers: record.roles.approvers.map((a) => a.keyHash),
     threshold: record.settings.threshold,
+    settings: { address: record.settings.address, unit: record.settings.policy + record.settings.tokenName },
     ruleNames: Object.fromEntries(Object.entries(record.desk.hashes).map(([k, h]) => [h, RULE_LABELS[k] ?? k])),
     knownSuppliers: record.desk.config.suppliers,
     receiptLabel,
@@ -86,7 +91,7 @@ type Io = {
   tx_hash?: string;
   tx_index?: number;
   asset_list?: { policy_id: string; asset_name: string; quantity: string }[];
-  inline_datum?: { bytes?: string | null } | null;
+  inline_datum?: { bytes?: string | null; value?: unknown } | null;
   datum_hash?: string | null;
 };
 type KoiosTx = {
@@ -95,6 +100,7 @@ type KoiosTx = {
   tx_timestamp: number;
   inputs: Io[];
   outputs: Io[];
+  reference_inputs?: Io[] | null;
   withdrawals?: { stake_addr: string; amount: string }[] | null;
   plutus_contracts?: { script_hash: string; valid_contract: boolean }[] | null;
   metadata?: Record<string, { id?: string; hash?: string }> | null;
@@ -108,6 +114,18 @@ export type VerifyOptions = {
   /** If given, the receipt's invoice fingerprint must match this one (the SHA-256 of the invoice file). */
   expectInvoiceHash?: string;
 };
+
+/** The approvers in force for `tx`, from its Settings reference input; the desk's first team if it cannot be read. */
+function teamIn(tx: KoiosTx, ctx: VerifyContext): { approvers: string[]; threshold: number } {
+  const s = ctx.settings;
+  const used = s && (tx.reference_inputs ?? []).find((i) => addr(i) === s.address && qty(i, s.unit) === 1n);
+  const datum = used ? used.inline_datum : undefined;
+  if (datum?.value || datum?.bytes) {
+    const { current } = datum.value ? settingsFromData(datum.value) : decodeSettings(datum.bytes!);
+    return { approvers: current.members, threshold: current.threshold };
+  }
+  return { approvers: ctx.approvers, threshold: ctx.threshold };
+}
 
 const addr = (x: Io) => x.payment_addr?.bech32 ?? "";
 const qty = (x: Io, unit: string) =>
@@ -231,13 +249,16 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
     const [row] = await post<{ cbor: string }[]>("/tx_cbor", { _tx_hashes: [txHash] });
     if (!row?.cbor) throw new Error("no transaction bytes");
     const signed = await signedKeyHashes(row.cbor);
-    approvedBy = ctx.approvers.filter((k) => signed.includes(k));
-    const ok = approvedBy.length >= ctx.threshold;
+    // The team can have changed since, so read the one this transaction was checked
+    // against: the Settings output it referenced.
+    const { approvers, threshold } = teamIn(tx, ctx);
+    approvedBy = approvers.filter((k) => signed.includes(k));
+    const ok = approvedBy.length >= threshold;
     add(
       "approvals",
       ok
-        ? `Approved by ${approvedBy.length} of the ${ctx.approvers.length} approvers`
-        : `Only ${approvedBy.length} of the ${ctx.approvers.length} approvers signed; ${ctx.threshold} are needed`,
+        ? `Approved by ${approvedBy.length} of the ${approvers.length} approvers`
+        : `Only ${approvedBy.length} of the ${approvers.length} approvers signed; ${threshold} are needed`,
       ok ? "pass" : "fail",
     );
   } catch (e) {

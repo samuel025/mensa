@@ -30,6 +30,10 @@ export type AppDeps = {
   chainToken?: string;
   /** Clock in POSIX ms; injectable for tests. */
   now?: () => number;
+  /** Reads a desk's approvers from the chain. */
+  teamOf?: (record: DeploymentRecord) => Promise<{ members: string[]; threshold: number }>;
+  /** The record of the desk that ships with the app, which nobody publishes. */
+  demoRecord?: DeploymentRecord;
 };
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -139,6 +143,25 @@ export function createApp(deps: AppDeps) {
 
     // -------------------------------------------------------- desks
     if (seg[1] === "desks") {
+      // Re-read who approves from the chain, after a team change. The request says
+      // which desk; the answer comes from the chain alone.
+      if (method === "POST" && seg.length === 3 && seg[2] === "team") {
+        const wallet = walletOf(query, body);
+        const published = wallet ? await store.getDeployment(wallet) : undefined;
+        const demo = !wallet || deps.demoRecord?.wallet?.address === wallet ? deps.demoRecord : undefined;
+        const record = (published?.record as DeploymentRecord | undefined) ?? demo;
+        if (!record || !deps.teamOf) throw new HttpError(404, "no desk record is known for that wallet");
+        let team: { members: string[]; threshold: number };
+        try {
+          team = await deps.teamOf(record);
+        } catch (e) {
+          throw new HttpError(502, e instanceof Error ? e.message : "the chain could not be read");
+        }
+        await store.setDeskTeam(wallet, team.members, team.threshold);
+        if (published) await store.setDeploymentMembers(wallet, [...new Set([...team.members, ...adminKeyHashes(record.roles.admin)])]);
+        await store.log(null, "team_read", `${team.threshold} of ${team.members.length}`);
+        return ok(team);
+      }
       if (method === "POST" && seg.length === 2) {
         const approvers = keyHashList(body, "approvers");
         const threshold = body.threshold;
@@ -248,8 +271,13 @@ export function createApp(deps: AppDeps) {
           }
           refs[k] = { txHash: r.txHash, outputIndex: r.outputIndex as number };
         }
+        const payers = body.payers;
+        if (payers !== undefined && (!Array.isArray(payers) || payers.length > 20 || !payers.every((a) => typeof a === "string" && a.startsWith("addr") && a.length <= 120))) {
+          throw new HttpError(400, "payers must be a list of up to 20 bech32 addresses");
+        }
         const row = {
           suppliers: [...new Set(list as string[])],
+          ...(payers ? { payers: [...new Set(payers as string[])] } : {}),
           limits: { ...(limits as { tokenMax: number; adaMax: number; maxFee: number }), ...(second ? { tokenMax2: lim.tokenMax2 as number } : {}) },
           ...(prev2 ? { tokenPrevious2: (prev2 as string).toLowerCase() } : {}),
           ...(prev ? { tokenPrevious: (prev as string).toLowerCase() } : {}),
@@ -279,9 +307,12 @@ export function createApp(deps: AppDeps) {
         const wallet = walletOf(query, body);
         const admin = await sharedOf(wallet);
         const kind = body.kind;
-        if (kind !== "rules" && kind !== "recover") throw new HttpError(400, "kind must be rules or recover");
+        if (kind !== "rules" && kind !== "recover" && kind !== "team" && kind !== "team-apply") {
+          throw new HttpError(400, "kind must be rules, team, team-apply or recover");
+        }
         const change = body.change ?? null;
-        if (kind === "rules" && (typeof change !== "object" || change === null || Array.isArray(change))) throw new HttpError(400, "change must describe the rules change");
+        const described = kind === "rules" || kind === "team";
+        if (described && (typeof change !== "object" || change === null || Array.isArray(change))) throw new HttpError(400, "change must describe the rules change");
         const unsignedTx = str(body, "unsignedTx", 64 * 1024).toLowerCase();
         if (!HEX.test(unsignedTx)) throw new HttpError(400, "unsignedTx must be hex");
         const signers = keyHashList(body, "signers");
@@ -302,7 +333,7 @@ export function createApp(deps: AppDeps) {
           id: randomUUID(),
           wallet,
           kind,
-          change: kind === "rules" ? (change as Record<string, unknown>) : null,
+          change: described ? (change as Record<string, unknown>) : null,
           unsignedTx,
           signers,
           witnesses: {},

@@ -39,11 +39,10 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
     if (!wallet || !demo) return null;
     const provider = await builderProvider();
     const utxos = await provider.fetchAddressUTxOs(wallet.address);
-    const plain = utxos.filter((u) => u.output.amount.every((a) => a.unit === "lovelace"));
     const held = new Map<string, bigint>();
     for (const a of utxos.flatMap((u) => u.output.amount)) if (a.unit !== "lovelace") held.set(a.unit, (held.get(a.unit) ?? 0n) + BigInt(a.quantity));
     return {
-      ada: plain.reduce((n, u) => n + BigInt(u.output.amount[0].quantity), 0n),
+      ada: (await import("@mensa/deploy/selfServe")).spendableLovelace(utxos),
       token: held.get(demo.asset.unit) ?? 0n,
       tokens: held,
     };
@@ -453,7 +452,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                 <div><span>Mensa fee</span><span>{(form.feeBps / 100).toFixed(2)}% of each payment, checked by the desk's rules</span></div>
               </div>
               <Notice kind="info" title={`What it costs: about ${needAda} test ADA`}>
-                About {wantsSecond ? 125 : 100} ADA of it is a deposit that stores your desk's rules on the network, and you get it back if you close the desk from Settings. The rest, about {wantsSecond ? 35 : 25} ADA, is network fees, small minimums and the desk's fee float. Check before you start: on the real network this is real money. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA in plain coins (coins with no tokens attached)`}.
+                About {wantsSecond ? 125 : 100} ADA of it is a deposit that stores your desk's rules on the network, and you get it back if you close the desk from Settings. The rest, about {wantsSecond ? 35 : 25} ADA, is network fees, small minimums and the desk's fee float. Check before you start: on the real network this is real money. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA it can spend`}.
                 {!enough && !funds.loading && <> Get test ADA free from <a href={FAUCET} target="_blank" rel="noreferrer">the Cardano test faucet</a>, sent to your wallet's address, then come back.</>}
               </Notice>
               <span className="help">Your wallet will ask you to confirm about seven times. We never hold your keys; the desk is yours.</span>

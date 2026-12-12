@@ -4,7 +4,7 @@ import { currencyConfigs, currencyRuleKeys, type Desk, type DeskState } from "..
 import { periodEnd } from "../assetPeriodLimit.js";
 import { buildDepositParts } from "../deposit.js";
 import { buildPaymentParts } from "../payment.js";
-import { currentWalletUtxo, settingsUtxo } from "./chain.js";
+import { currentSettingsUtxo, currentWalletUtxo } from "./chain.js";
 import { type DeploymentRecord, loadDeployment } from "./record.js";
 
 // Builds a desk payment from the deployment record and a chain provider, for
@@ -115,7 +115,7 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
     desk: loaded.desk,
     refs: loaded.refs,
     walletUtxo,
-    settingsUtxo: await settingsUtxo(provider, record),
+    settingsUtxo: await currentSettingsUtxo(provider, record),
     currentState: readDeskState(loaded.desk, walletUtxo),
     supplierAddress: input.supplierAddress,
     amount: input.amount,

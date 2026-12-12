@@ -1,21 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { isAdminKey } from "../lib/admins";
-import { api, type ProposalView } from "../lib/api";
+import { api, type AnnouncedTeam, type ProposalView } from "../lib/api";
 import { announceProposals, applyRulesChange, friendlyError, previewRulesChange, PROPOSALS_CHANGED } from "../lib/applyChange";
 import { useDirectory } from "../lib/directory";
 import { money } from "../lib/currency";
 import { units } from "../lib/format";
-import { loadLiveDeskCached, type LiveDesk } from "../lib/liveDesk";
+import { loadLiveDeskCached, recordsPayers, type LiveDesk } from "../lib/liveDesk";
 import { builderProvider } from "../lib/provider";
 import type { Wallet } from "../lib/wallet";
+import { finishTeam } from "../lib/teamChange";
 import { Notice } from "./bits";
+import { TeamDiff } from "./TeamDiff";
 
 // Administrator changes waiting for signatures, on a desk whose administrator is
 // shared. What a person is shown before signing is checked against the
 // transaction itself and the chain, not taken from the server.
 
 type Sent = "confirming" | "unpublished";
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const isInForce = (fresh: LiveDesk, t: AnnouncedTeam) =>
+  fresh.record.settings.threshold === t.threshold && fresh.record.roles.approvers.map((a) => a.keyHash).join() === t.members.join();
 /** How long a sent change is waited for before it is taken to have been dropped. */
 const RECENT_MS = 3_600_000;
 
@@ -40,12 +46,22 @@ export function PendingChanges({ live, wallet, onDone }: { live: LiveDesk; walle
     try {
       const all = await api.proposals();
       const now: Record<string, Sent> = {};
-      const last = all.find((x) => x.status === "submitted" && x.kind === "rules");
+      const last = all.find((x) => x.status === "submitted" && x.kind !== "recover");
       if (last) {
         const fresh = await loadLiveDeskCached(true);
-        const preview = fresh && (await previewRulesChange(fresh, last.change!).catch(() => null));
-        if (preview?.resumable) now[last.id] = "unpublished";
-        else if (preview && preview.changed.length > 0 && Date.now() - Date.parse(last.createdAt) < RECENT_MS) now[last.id] = "confirming";
+        const recent = Date.now() - Date.parse(last.createdAt) < RECENT_MS;
+        if (last.kind === "team-apply") {
+          if (fresh?.nextTeam && recent) now[last.id] = "confirming";
+        } else if (last.kind === "team") {
+          const t = last.change as AnnouncedTeam;
+          const announced = fresh && (fresh.nextTeam?.from === t.nextApply || isInForce(fresh, t));
+          if (announced && !recordsPayers(fresh, t.addresses)) now[last.id] = "unpublished";
+          else if (!announced && recent) now[last.id] = "confirming";
+        } else {
+          const preview = fresh && (await previewRulesChange(fresh, last.change!).catch(() => null));
+          if (preview?.resumable) now[last.id] = "unpublished";
+          else if (preview && preview.changed.length > 0 && recent) now[last.id] = "confirming";
+        }
       }
       setSent(now);
       const showing = all.filter((p) => p.status === "open" || p.id in now);
@@ -121,7 +137,11 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
   const check = () =>
     run("Checking the transaction…", async () => {
       const provider = await builderProvider();
-      if (p.kind === "rules") {
+      if (p.kind === "team" || p.kind === "team-apply") {
+        const { checkTeamProposal } = await import("@mensa/deploy/team");
+        const announce = p.kind === "team" ? (p.change as AnnouncedTeam) : undefined;
+        setReview({ problems: await checkTeamProposal({ record: live.record, provider: provider as never, tx: p.unsignedTx, me: me!, announce }) });
+      } else if (p.kind === "rules") {
         const { checkRulesProposal } = await import("@mensa/deploy/versions");
         setReview({ problems: await checkRulesProposal({ record: live.record, provider: provider as never, change: p.change!, tx: p.unsignedTx, me: me! }) });
       } else {
@@ -139,6 +159,7 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
 
   /** Publishing the new rule scripts, after the change itself is on chain. */
   async function publish() {
+    if (p.kind === "team") return finishTeam(wallet!, p.change!.addresses!, p.change!.suppliers ?? live.record.desk.config.suppliers, setBusy);
     const fresh = await loadLiveDeskCached(true);
     if (!fresh) throw new Error("Could not read the desk.");
     await applyRulesChange({ wallet: wallet!, live: fresh, change: p.change!, mark: (_, state, detail) => state === "doing" && setBusy(detail ?? "Waiting for the network…") });
@@ -152,7 +173,8 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
       setBusy("Waiting for the network…");
       const until = Date.now() + 240_000;
       while (Date.now() < until && !(await provider.fetchUTxOs(hash).then((u) => u.length > 0, () => false))) await new Promise((r) => setTimeout(r, 3000));
-      if (p.kind === "rules") await publish();
+      if (p.kind === "rules" || p.kind === "team") await publish();
+      await loadLiveDeskCached(true);
       announceProposals();
       await reload();
     });
@@ -206,6 +228,27 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
 function Description({ p, live }: { p: ProposalView; live: LiveDesk }) {
   const { nameOf } = useDirectory();
   if (p.kind === "recover") return <b>Close the desk and take back the deposit that stores its rules</b>;
+  if (p.kind === "team") {
+    const t = p.change as AnnouncedTeam;
+    const until = t.nextApply - live.record.settings.applyDelayMs;
+    return (
+      <div style={{ display: "grid", gap: 6 }}>
+        <b>Announce a new team</b>
+        <TeamDiff record={live.record} next={t} addresses={t.addresses} />
+        <span className="help">
+          It does not apply yet: it can be put in force from {clock(t.nextApply)}. Sign and send it before {clock(until)}.
+        </span>
+      </div>
+    );
+  }
+  if (p.kind === "team-apply") {
+    return (
+      <div style={{ display: "grid", gap: 6 }}>
+        <b>Put the announced team in force</b>
+        {live.nextTeam && <TeamDiff record={live.record} next={live.nextTeam} addresses={live.nextTeam.addresses} />}
+      </div>
+    );
+  }
   const cfg = live.record.desk.config;
   const change = p.change ?? {};
   const lines: React.ReactNode[] = [];

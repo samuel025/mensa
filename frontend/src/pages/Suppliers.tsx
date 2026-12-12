@@ -39,6 +39,24 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * The desk's rule lets the approvers' addresses take change. An address it lets
+ * through that belongs to no current approver is shown, so nothing is payable unseen.
+ */
+function AlsoPayable({ live }: { live: LiveDesk }) {
+  const { record, nextTeam, verified } = live;
+  const extra = record.desk.config.payerAddresses.filter((a) => !record.roles.approvers.some((x) => x.address === a) && !nextTeam?.addresses.includes(a));
+  if (!verified || extra.length === 0) return null;
+  return (
+    <Notice kind="warn" title="The desk can also pay these addresses">
+      They were approvers' addresses and are still in the desk's rule. Saving the team again removes them.
+      {extra.map((a) => (
+        <div key={a} className="mono" style={{ wordBreak: "break-all" }}>{a}</div>
+      ))}
+    </Notice>
+  );
+}
+
 function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | null; reload: () => Promise<void> }) {
   const record = live.record;
   const current = record.desk.config.suppliers;
@@ -161,6 +179,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
 
       <div style={{ display: "grid", gap: 24 }}>
         <PendingChanges live={live} wallet={wallet} onDone={reload} />
+        <AlsoPayable live={live} />
         <Reveal>
           <div className="card" style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>

@@ -41,6 +41,8 @@ export type BuildTx = (parts: PartEntry[], payer: { address: string; utxos: UTxO
 export type DeskVersion = {
   suppliers: string[];
   limits: Limits;
+  /** The approvers' addresses in the recipient rule; absent means the ones deployed. */
+  payers?: string[];
   /** The cap script the token cap replaced, when it did; part of what its hash is built from. */
   tokenPrevious?: string;
   /** The same for the second currency's cap. */
@@ -63,6 +65,7 @@ export function applyDeskVersion(record: DeploymentRecord, version: DeskVersion)
   const desk = withChanges(loadDeployment(record).desk, {
     suppliers: version.suppliers,
     limits: version.limits,
+    payers: version.payers,
     tokenPrevious: version.tokenPrevious ?? null,
     ...(record.desk.config.moreCurrencies ? { tokenPrevious2: version.tokenPrevious2 ?? null } : {}),
   });
@@ -176,7 +179,7 @@ export async function checkRulesProposal(input: {
   // Only what the screen can describe. Other fields of a change pick which script
   // a new cap takes its count from, which could give the day's spending back.
   const describable = (o: object, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
-  if (!describable(input.change, ["suppliers", "limits"]) || !describable(input.change.limits ?? {}, ["tokenMax", "tokenMax2", "adaMax", "maxFee"])) {
+  if (!describable(input.change, ["suppliers", "limits", "payers"]) || !describable(input.change.limits ?? {}, ["tokenMax", "tokenMax2", "adaMax", "maxFee"])) {
     return ["The change sets something this screen cannot show you."];
   }
   const loaded = loadDeployment(record);
@@ -232,6 +235,7 @@ export function versionAfter(record: DeploymentRecord, change: RulesChange, chan
   return {
     suppliers: [...new Set(newDesk.config.suppliers)],
     limits: limitsOfConfig(newDesk.config),
+    payers: [...new Set(newDesk.config.payerAddresses)],
     tokenPrevious: newDesk.config.tokenCap.previous,
     ...(newDesk.config.moreCurrencies?.[0]?.tokenCap.previous ? { tokenPrevious2: newDesk.config.moreCurrencies[0].tokenCap.previous } : {}),
     hashes: newDesk.hashes,

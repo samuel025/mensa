@@ -33,12 +33,15 @@ export type PaymentRequestView = { id: string; wallet?: string; customer: string
 
 export type DeskVersionView = DeskVersion & { createdAt: string };
 
+/** A change of team as it was announced: who, how many must agree, and from when it can be applied. */
+export type AnnouncedTeam = { members: string[]; threshold: number; addresses: string[]; nextApply: number };
+
 /** An administrator transaction waiting for the other people who must sign it. */
 export type ProposalView = {
   id: string;
   wallet: string;
-  kind: "rules" | "recover";
-  change: import("@mensa/deploy/versions").RulesChange | null;
+  kind: "rules" | "team" | "team-apply" | "recover";
+  change: (import("@mensa/deploy/versions").RulesChange & Partial<AnnouncedTeam>) | null;
   unsignedTx: string;
   signers: string[];
   signed: string[];
@@ -84,6 +87,8 @@ export const api = {
   requests: () => call<PaymentRequestView[]>("GET", forDesk("/api/requests")),
   request: (id: string) => call<PaymentRequestView>("GET", `/api/requests/${id}`),
   createRequest: (b: { customer: string; reference: string; amount: string; unit?: string; dueDate: string }) => call<PaymentRequestView>("POST", forDesk("/api/requests"), b),
+  /** Ask the server to re-read the approvers from the chain. */
+  syncTeam: () => call<{ members: string[]; threshold: number }>("POST", forDesk("/api/desks/team"), {}),
   deskVersions: () => call<DeskVersionView[]>("GET", forDesk("/api/versions")),
   addDeskVersion: (b: Omit<DeskVersionView, "createdAt">) => call<DeskVersionView>("POST", forDesk("/api/versions"), b),
   proposals: () => call<ProposalView[]>("GET", forDesk("/api/proposals")),

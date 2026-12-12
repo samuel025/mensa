@@ -37,10 +37,9 @@ export async function previewRulesChange(live: LiveDesk, change: RulesChange) {
   return { ...p, resumable };
 }
 
-export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; change: RulesChange; mark: Mark; coSigners?: string[] }): Promise<"applied" | "proposed"> {
-  const { wallet, live, change, mark } = opts;
-  const record = live.record;
-  const [lib, provider, mesh] = await Promise.all([import("@mensa/deploy/versions"), builderProvider(), import("@meshsdk/core")]);
+/** What an administrator transaction needs from the browser: the chain, a builder and the wallet's coins. */
+export async function chainTools(wallet: Wallet) {
+  const [provider, mesh] = await Promise.all([builderProvider(), import("@meshsdk/core")]);
   const build: import("@mensa/deploy/versions").BuildTx = async (parts, payer) => {
     const { tx } = await new mesh.TxBuilder({ network: "preprod", provider }).build(parts, {
       payer: { changeAddress: payer.address, utxos: payer.utxos },
@@ -64,9 +63,19 @@ export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; c
     }
     throw new Error("The network is taking longer than usual. Reload this page in a minute and save again: steps already done are not repeated.");
   };
+  return { provider, mesh, build, admin, waitFor };
+}
+
+export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; change: RulesChange; mark: Mark; coSigners?: string[] }): Promise<"applied" | "proposed"> {
+  const { wallet, live, change, mark } = opts;
+  const record = live.record;
+  const lib = await import("@mensa/deploy/versions");
+  const { provider, mesh, build, admin, waitFor } = await chainTools(wallet);
 
   const preview = lib.previewChange(record, change);
-  if (preview.changed.length === 0) throw new Error("Nothing changes.");
+  if (preview.changed.length === 0) {
+    throw new Error(change.suppliers ? "That address is also an approver's, so the desk's rule already covers it and nothing would change." : "Nothing changes.");
+  }
   const swapped = preview.changed.every((k) => live.datumHashes.includes(preview.newHashes[k]));
   let at = 0;
   // A shared administrator: build and sign it here, and leave it for the others.

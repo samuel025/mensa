@@ -4,10 +4,13 @@ import { useState } from "react";
 import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Avatar } from "../components/people";
 import { Reveal } from "../components/ui";
+import { PendingChanges } from "../components/PendingChanges";
+import { TeamEditor } from "../components/TeamEditor";
 import { api } from "../lib/api";
 import { deployment } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
 import { short } from "../lib/format";
+import { loadLiveDeskCached } from "../lib/liveDesk";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
 
@@ -49,16 +52,22 @@ function NameEditor({ id, you }: { id: string; you: boolean }) {
 
 export function TeamPage({ wallet }: { wallet: Wallet | null }) {
   const desks = useAsync(() => api.desks(), []);
+  // Who approves, as the chain says it now; the server's list is only a fallback.
+  const live = useAsync(() => loadLiveDeskCached(), [], () => 30_000);
   const desk = desks.value?.[0];
   const { nameOf } = useDirectory();
 
   if (desks.loading) return <Shell><Loading /></Shell>;
   if (desks.error) return <Shell><ErrorNotice error={desks.error} /></Shell>;
 
-  const rows = (desk?.approvers ?? []).map((k) => {
-    const a = deployment?.roles.approvers.find((x) => x.keyHash === k);
+  const team = live.value?.record;
+  const approvers = team ? team.roles.approvers.map((a) => a.keyHash) : (desk?.approvers ?? []);
+  const threshold = team?.settings.threshold ?? desk?.threshold;
+  const rows = approvers.map((k) => {
+    const a = (team ?? deployment)?.roles.approvers.find((x) => x.keyHash === k);
     return { id: k, address: a?.address ?? "", role: "Approver" };
   });
+  const refresh = async () => (await live.reload(), await desks.reload());
 
   return (
     <Shell>
@@ -71,7 +80,7 @@ export function TeamPage({ wallet }: { wallet: Wallet | null }) {
             <h1>Who approves payments.</h1>
             <p className="subtle" style={{ marginTop: 12, maxWidth: 560 }}>
               {desk
-                ? `Every payment needs ${desk.threshold} of these ${desk.approvers.length} people to approve it in their own wallet. Click a name to change it. Names are only for your team's eyes.`
+                ? `Every payment needs ${threshold} of these ${approvers.length} people to approve it in their own wallet. Click a name to change it. Names are only for your team's eyes.`
                 : "Set up your desk first, then your team shows up here."}
             </p>
           </div>
@@ -97,6 +106,13 @@ export function TeamPage({ wallet }: { wallet: Wallet | null }) {
             </div>
           </div>
         </Reveal>
+      )}
+
+      {live.value && (
+        <>
+          <PendingChanges live={live.value} wallet={wallet} onDone={refresh} />
+          <TeamEditor live={live.value} wallet={wallet} reload={refresh} />
+        </>
       )}
 
       {deployment && (

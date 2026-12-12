@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 import { createApp } from "./app.js";
 import { Store } from "./db.js";
 import { meshSignatures } from "./signatures.js";
+import { teamReader } from "./teamOnChain.js";
 
 // Entry point: `npm run server`. Configuration comes from the environment:
 //   PORT     (default 8787)
@@ -13,11 +15,21 @@ import { meshSignatures } from "./signatures.js";
 const port = Number(process.env.PORT ?? 8787);
 const store = process.env.DATABASE_URL ? await Store.postgres(process.env.DATABASE_URL) : Store.sqlite(process.env.DB_PATH ?? "./mensa.sqlite");
 console.log(process.env.DATABASE_URL ? "storing data in Postgres" : "storing data in a local SQLite file");
+/** The demo desk that ships with the repository, if it is there. */
+function demoRecord() {
+  try {
+    return JSON.parse(readFileSync(new URL("../../../deployments/preprod.json", import.meta.url), "utf8"));
+  } catch {
+    return undefined;
+  }
+}
 const handler = createApp({
   store,
   signatures: meshSignatures,
   chainUpstream: process.env.KOIOS_URL || undefined,
   chainToken: process.env.KOIOS_TOKEN || undefined,
+  teamOf: teamReader(process.env.KOIOS_URL || undefined, process.env.KOIOS_TOKEN || undefined),
+  demoRecord: demoRecord(),
 });
 
 createServer((req, res) => void handler(req, res)).listen(port, () => {

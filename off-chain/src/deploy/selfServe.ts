@@ -103,9 +103,14 @@ export function formProblems(f: NewDeskForm, networkId: 0 | 1 = 0): string[] {
 const pureAda = (u: UTxO) => u.output.amount.every((a) => a.unit === "lovelace");
 const lovelaceOf = (u: UTxO) => BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
 
-/** ADA the funder holds in coins that carry nothing else. */
+/** Held back for coins that carry tokens: the network keeps a minimum of ADA with them. */
+const TOKEN_RESERVE_LOVELACE = 10_000_000n;
+
+/** ADA the funder can put into a desk, including what sits beside tokens in the same coins. */
 export function spendableLovelace(utxos: UTxO[]): bigint {
-  return utxos.filter(pureAda).reduce((n, u) => n + lovelaceOf(u), 0n);
+  const total = utxos.reduce((n, u) => n + lovelaceOf(u), 0n);
+  const spare = utxos.every(pureAda) ? total : total - TOKEN_RESERVE_LOVELACE;
+  return spare > 0n ? spare : 0n;
 }
 
 export type SelfServeInput = Omit<DeployContext, "accounts" | "threshold" | "params" | "asset"> & {
@@ -143,11 +148,15 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
       const need = REQUIRED_LOVELACE + (form.second ? SECOND_CURRENCY_LOVELACE : 0n);
       if (have < need) {
         throw new Error(
-          `This wallet holds ${Number(have) / 1e6} test ADA in plain coins; a desk needs about ${Number(need) / 1e6}.`,
+          `This wallet holds ${Number(have) / 1e6} test ADA it can spend; a desk needs about ${Number(need) / 1e6}.`,
         );
       }
       note("setting coins aside");
       const parts: PartEntry[] = SEED_LOVELACE.map((v) => output({ address: owner.address, value: { lovelace: v } }));
+      // A wallet whose ADA sits beside tokens has no plain coin to pay fees and
+      // collateral from once the seeds are set aside; make it one.
+      const plain = (await owner.wallet.getUtxos()).filter(pureAda).reduce((n, u) => n + lovelaceOf(u), 0n);
+      if (plain < need) parts.push(output({ address: owner.address, value: { lovelace: need - SEED_LOVELACE[0] - SEED_LOVELACE[1] } }));
       state.prepTx = await submit(ctx, owner, await input.build(owner, parts));
       await input.save(state);
     }

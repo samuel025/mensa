@@ -29,7 +29,13 @@ export async function currentWalletUtxo(provider: Reader, record: DeploymentReco
   return utxoByRef(provider, listed.input.txHash, listed.input.outputIndex);
 }
 
-/** The Settings output the wallet reads as a reference input. */
-export function settingsUtxo(provider: Reader, record: DeploymentRecord): Promise<UTxO> {
-  return utxoByRef(provider, record.settings.utxo.txHash, record.settings.utxo.outputIndex);
+/**
+ * The Settings output the wallet reads as a reference input. It moves when the
+ * team is changed, so it is found by its NFT like the wallet.
+ */
+export async function currentSettingsUtxo(provider: Reader, record: DeploymentRecord): Promise<UTxO> {
+  const nft = record.settings.policy + record.settings.tokenName;
+  const listed = (await provider.fetchAddressUTxOs(record.settings.address)).find((u) => u.output.amount.some((a) => a.unit === nft));
+  if (!listed) throw new Error("the Settings output (the one holding its NFT) was not found; has the desk been closed?");
+  return utxoByRef(provider, listed.input.txHash, listed.input.outputIndex);
 }

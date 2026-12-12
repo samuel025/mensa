@@ -33,6 +33,64 @@ function readRecords(): Record<string, DeploymentRecord> {
   }
 }
 
+// Who approves can change after a desk is made. The chain is the authority; what
+// it last said is kept here so every screen starts from it.
+export type ShownTeam = { threshold: number; approvers: DeploymentRecord["roles"]["approvers"] };
+const TEAMS = "mensa.teams";
+const teamOf = (r: DeploymentRecord): ShownTeam => ({ threshold: r.settings.threshold, approvers: r.roles.approvers });
+const savedTeams = (): Record<string, ShownTeam> => {
+  try {
+    return JSON.parse(localStorage.getItem(TEAMS) ?? "{}") as Record<string, ShownTeam>;
+  } catch {
+    return {};
+  }
+};
+const withShownTeam = (r: DeploymentRecord, t: ShownTeam): DeploymentRecord => ({
+  ...r,
+  roles: { ...r.roles, approvers: t.approvers },
+  settings: { ...r.settings, threshold: t.threshold },
+});
+
+const written = (t: ShownTeam) => JSON.stringify([t.threshold, t.approvers.map((a) => [a.keyHash, a.address])]);
+
+/**
+ * Take the team read from the chain as the desk's team. Returns true when it is
+ * not the one saved, in which case `saveTeam` should be called once the server
+ * has been told too.
+ */
+export function adoptTeam(live: DeploymentRecord): boolean {
+  if (!deployment || live.wallet.address !== deployment.wallet.address) return false;
+  const next = teamOf(live);
+  deployment = withShownTeam(deployment, next);
+  const made = committedDeployment?.wallet.address === live.wallet.address ? committedDeployment : readRecords()[live.wallet.address];
+  const known = savedTeams()[live.wallet.address] ?? (made ? teamOf(made) : null);
+  return !known || written(known) !== written(next);
+}
+
+export function saveTeam(live: DeploymentRecord): void {
+  localStorage.setItem(TEAMS, JSON.stringify({ ...savedTeams(), [live.wallet.address]: teamOf(live) }));
+}
+
+// What a team change announced, kept by the browser that announced it until the
+// desk's saved version says the same, so an interrupted change can be finished.
+export type Announced = { addresses: string[]; suppliers: string[] };
+const ANNOUNCED = "mensa.announced";
+const readAnnounced = () => {
+  try {
+    return JSON.parse(localStorage.getItem(ANNOUNCED) ?? "{}") as Record<string, Announced>;
+  } catch {
+    return {};
+  }
+};
+export const announcedTeam = (wallet: string): Announced | null => readAnnounced()[wallet] ?? null;
+export function rememberAnnounced(wallet: string, what: Announced): void {
+  try {
+    localStorage.setItem(ANNOUNCED, JSON.stringify({ ...readAnnounced(), [wallet]: what }));
+  } catch {
+    // only a convenience
+  }
+}
+
 /** Desks this browser has made or joined. */
 export function savedDesks(): DeploymentRecord[] {
   return Object.values(readRecords());
@@ -103,6 +161,12 @@ export async function chooseDesk(): Promise<void> {
   const query = new URLSearchParams(raw.split("?")[1] ?? "");
   const named = query.get("d");
   const want = named || localStorage.getItem(ACTIVE) || "";
+  await chooseRecord(want, named);
+  const team = deployment && savedTeams()[deployment.wallet.address];
+  if (team) deployment = withShownTeam(deployment!, team);
+}
+
+async function chooseRecord(want: string, named: string | null): Promise<void> {
   if (!want || want === committedDeployment?.wallet.address) return;
   const known = readRecords()[want];
   if (known) {

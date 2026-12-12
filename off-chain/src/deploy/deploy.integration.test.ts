@@ -14,7 +14,7 @@ import {
   REACHABLE,
   waitForTx,
 } from "../../test-support/devnet.js";
-import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
+import { currentSettingsUtxo as settingsUtxoOf, currentWalletUtxo } from "./chain.js";
 import { type DeployState, runDeploy } from "./deploy.js";
 import { buildRecoverStorage, storageOutputs } from "./recover.js";
 import { deployDesk, type NewDeskForm, REQUIRED_LOVELACE, SECOND_CURRENCY_LOVELACE, storageAddress } from "./selfServe.js";

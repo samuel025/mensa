@@ -74,3 +74,16 @@ describe.each(engines)("the store on %s", (_name, make) => {
     await s.close();
   });
 });
+
+describe("desk versions", () => {
+  it("lets a later labelling of the same scripts win, but never new references", async () => {
+    const store = Store.memory();
+    const row = (suppliers: string[], txHash: string, createdAt: string) => ({ suppliers, limits: { tokenMax: 1, adaMax: 1, maxFee: 1 }, hashes: {}, refs: { recipients: { txHash, outputIndex: 0 } }, createdAt });
+    await store.insertDeskVersion("A", row(["addr_one"], "aa", "1"));
+    await store.insertDeskVersion("B", row(["addr_two"], "bb", "2"));
+    await store.insertDeskVersion("A", row(["addr_other"], "cc", "3"));
+    expect((await store.listDeskVersions()).map((v) => v.suppliers[0])).toEqual(["addr_two", "addr_one"]);
+    await store.insertDeskVersion("A", row(["addr_three"], "aa", "4"));
+    expect((await store.listDeskVersions()).map((v) => v.suppliers[0])).toEqual(["addr_three", "addr_two"]);
+  });
+});

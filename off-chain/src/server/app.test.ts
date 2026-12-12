@@ -395,3 +395,24 @@ describe("changes waiting for administrators", () => {
     expect((await propose()).status).toBe(429);
   });
 });
+
+describe("team re-read", () => {
+  it("takes the approvers from the chain, never from the request", async () => {
+    const onChain = { members: ["aa".repeat(28), "bb".repeat(28)], threshold: 2 };
+    const app = createApp({ store: Store.memory(), signatures: fake, teamOf: async () => onChain, demoRecord: { roles: { admin: { keyHash: "cc".repeat(28) } } } as never });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const send = (path: string, body?: unknown) => fetch(base + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    try {
+      await send("/api/desks", { name: "Accounts", approvers: ["dd".repeat(28)], threshold: 1 });
+      const res = await send("/api/desks/team", { approvers: ["ee".repeat(28)], threshold: 1 });
+      expect(await res.json()).toEqual(onChain);
+      const [desk] = (await (await send("/api/desks")).json()) as { approvers: string[]; threshold: number }[];
+      expect(desk).toMatchObject({ approvers: onChain.members, threshold: 2 });
+      expect((await send("/api/desks/team?wallet=addr_test1unknown0000000000000000000000000000000000", {})).status).toBe(404);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});
