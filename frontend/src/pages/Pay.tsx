@@ -7,7 +7,8 @@ import { friendlyError } from "../lib/applyChange";
 import { deployment } from "../lib/deployment";
 import { depositError, sendDeposit } from "../lib/depositFlow";
 import { loadDeposits, settled } from "../lib/deposits";
-import { short, units, when } from "../lib/format";
+import { currencyOf, money } from "../lib/currency";
+import { short, when } from "../lib/format";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
@@ -24,7 +25,8 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
 
   const r = req.value;
   const amount = r ? BigInt(r.amount) : 0n;
-  const state = r ? settled(r.id, amount, deposits.value ?? []) : null;
+  const state = r ? settled(r.id, amount, deposits.value ?? [], r.unit) : null;
+  const currency = currencyOf(r?.unit);
 
   // After submitting, watch the chain until the deposit appears.
   useEffect(() => {
@@ -41,7 +43,7 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
     setBusy(true);
     setErr(null);
     try {
-      await sendDeposit({ wallet, amount, requestId: r.id, reference: r.reference, step: (x) => setStep(x === "submitted" ? "waiting" : x) });
+      await sendDeposit({ wallet, amount, unit: r.unit, requestId: r.id, reference: r.reference, step: (x) => setStep(x === "submitted" ? "waiting" : x) });
     } catch (e) {
       setStep("idle");
       setErr(depositError(e, friendlyError));
@@ -60,7 +62,7 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
             <div className="card" style={{ display: "grid", gap: 20 }}>
               <div>
                 <div className="eyebrow" style={{ marginBottom: 10 }}>Payment request</div>
-                <h1 style={{ fontSize: 34 }}>{units(r.amount)} USDCx</h1>
+                <h1 style={{ fontSize: 34 }}>{money(r.amount, r.unit)}</h1>
                 <p className="subtle" style={{ marginTop: 8 }}>
                   Invoice <b>{r.reference}</b> · for {r.customer} · due {r.dueDate}
                 </p>
@@ -73,17 +75,17 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
               ) : (
                 <>
                   <div className="sumrows">
-                    <div><span>You pay</span><span>{units(r.amount)} USDCx</span></div>
+                    <div><span>You pay</span><span>{money(r.amount, r.unit)}</span></div>
                     <div><span>Into</span><span className="mono">{short(deployment?.wallet.address ?? "", 14, 8)}</span></div>
                     <div><span>Network</span><span>Cardano test network (preprod)</span></div>
                   </div>
-                  {state && state.received > 0n && <Notice kind="info">{units(state.received)} USDCx of this has already arrived.</Notice>}
-                  {!wallet && <Notice kind="info" title="Connect your wallet first">Use “Connect wallet” at the top of the page. It must be a Cardano wallet on the test network holding this demo’s mock USDCx and a little test ADA.</Notice>}
+                  {state && state.received > 0n && <Notice kind="info">{money(state.received, r.unit)} of this has already arrived.</Notice>}
+                  {!wallet && <Notice kind="info" title="Connect your wallet first">Use “Connect wallet” at the top of the page. It must be a Cardano wallet on the test network holding {currency.mock ? "this demo’s mock " : ""}{currency.symbol} and a little test ADA.</Notice>}
                   {err && <Notice kind="bad">{err}</Notice>}
                   {step === "waiting" && <Notice kind="info" title="Sent. Waiting for the network">This usually takes under a minute. You can leave this page open.</Notice>}
                   <div>
                     <button className="btn btn-aqua btn-lg" disabled={!wallet || busy || step === "waiting" || !deployment} onClick={() => void pay()}>
-                      {step === "building" ? "Preparing…" : step === "signing" ? "Confirm in your wallet…" : step === "waiting" ? "Waiting…" : `Pay ${units(r.amount)} USDCx`} <Arrow />
+                      {step === "building" ? "Preparing…" : step === "signing" ? "Confirm in your wallet…" : step === "waiting" ? "Waiting…" : `Pay ${money(r.amount, r.unit)}`} <Arrow />
                     </button>
                   </div>
                   <p className="help">

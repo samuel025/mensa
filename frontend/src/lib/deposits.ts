@@ -7,7 +7,7 @@ import { providerReady, receiptSource } from "./provider";
 /** Deposits that name a payment request, read from the chain, retried once because the public index sometimes answers empty. */
 export async function loadDeposits() {
   if (!deployment || !providerReady) return [];
-  const read = () => listDeposits({ source: receiptSource(), walletAddress: deployment!.wallet.address, assetUnit: config.assetUnit });
+  const read = () => listDeposits({ source: receiptSource(), walletAddress: deployment!.wallet.address, assetUnit: config.assetUnit, moreUnits: (deployment!.moreAssets ?? []).map((a) => a.unit) });
   try {
     return await read();
   } catch {
@@ -15,9 +15,11 @@ export async function loadDeposits() {
   }
 }
 
-/** What has been received against one request, and whether that covers it. */
-export function settled(requestId: string, amount: bigint, deposits: Awaited<ReturnType<typeof loadDeposits>>) {
-  const mine = deposits.filter((d) => d.requestId === requestId);
+/** What has been received against one request in its own currency, and whether that covers it. */
+export function settled(requestId: string, amount: bigint, deposits: Awaited<ReturnType<typeof loadDeposits>>, unit?: string) {
+  // Money in another currency never counts, whatever request it names.
+  const wanted = unit || config.assetUnit;
+  const mine = deposits.filter((d) => d.requestId === requestId && d.unit === wanted);
   const received = mine.reduce((n, d) => n + d.amount, 0n);
   return { mine, received, paid: received >= amount };
 }

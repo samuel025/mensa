@@ -37,22 +37,29 @@ function deskStatus(
   loadDeployment: typeof import("@mensa/deploy/record").loadDeployment,
   readDeskState: typeof import("@mensa/deploy/build").readDeskState,
 ) {
-  const unit = record.asset.unit;
-  const balance = BigInt(walletUtxo.output.amount.find((a) => a.unit === unit)?.quantity ?? "0");
-  const cap = record.desk.config.tokenCap;
-  let used = 0n;
-  let resetsAt = (Math.floor(Date.now() / cap.interval) + 1) * cap.interval;
+  let state: ReturnType<typeof readDeskState> | null = null;
   try {
-    const t = readDeskState(loadDeployment(record).desk, walletUtxo).token;
+    state = readDeskState(loadDeployment(record).desk, walletUtxo);
+  } catch {
+    // an unreadable datum leaves the spent figures at zero rather than hiding the dashboard
+  }
+  const assets = [record.asset, ...(record.moreAssets ?? [])];
+  const caps = [record.desk.config.tokenCap, ...(record.desk.config.moreCurrencies ?? []).map((c) => c.tokenCap)];
+  const each = assets.map((asset, i) => {
+    const cap = caps[i];
+    const held = BigInt(walletUtxo.output.amount.find((a) => a.unit === asset.unit)?.quantity ?? "0");
+    let used = 0n;
+    let resetsAt = (Math.floor(Date.now() / cap.interval) + 1) * cap.interval;
+    const t = i === 0 ? state?.token : state?.more?.[i - 1];
     // The stored period is the one the last payment fell in; once it has ended the slate is clean.
-    if (Date.now() < t.period) {
+    if (t && Date.now() < t.period) {
       used = BigInt(t.accSpend);
       resetsAt = t.period;
     }
-  } catch {
-    // an unreadable datum leaves the figure at zero rather than hiding the dashboard
-  }
-  return { balance, limit: BigInt(cap.maxSpend), used, resetsAt };
+    return { unit: asset.unit, balance: held, limit: BigInt(cap.maxSpend), used, resetsAt };
+  });
+  // The main currency's figures at the top level; every currency in `currencies`.
+  return { ...each[0], currencies: each };
 }
 
 // The public Koios tier occasionally answers a lookup with nothing; a second try almost always works.

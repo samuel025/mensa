@@ -3,11 +3,14 @@ import { useState } from "react";
 import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
+import { CurrencyFigures } from "../components/CurrencyFigures";
+import { CurrencySelect } from "../components/CurrencySelect";
 import { api, type DeskRecord, type InvoiceView } from "../lib/api";
 import { friendlyError } from "../lib/applyChange";
 import { deployment, isDemoDesk } from "../lib/deployment";
 import { depositError, sendDeposit } from "../lib/depositFlow";
 import { useDirectory } from "../lib/directory";
+import { currencies } from "../lib/currency";
 import { parseUnits, short, timeUntil, units } from "../lib/format";
 import { loadLiveDeskCached } from "../lib/liveDesk";
 import { go, Link } from "../lib/router";
@@ -41,7 +44,6 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
   const st = live.value?.status;
   const paused = Boolean(live.value && live.value.record.desk.config.suppliers.length === 0);
   const need = wallet ? list.filter((i) => i.status === "awaiting_approval" && i.progress.required.includes(wallet.keyHash) && !i.progress.signed.includes(wallet.keyHash)) : [];
-  const usedPct = st && st.limit > 0n ? Number((st.used * 100n) / st.limit) : 0;
 
   const who = !wallet ? "visitor" : role?.kind === "admin" ? "admin" : role?.kind === "approver" ? "approver" : "outsider";
 
@@ -106,19 +108,7 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
 
       <Reveal delay={0.04}>
         <div className="figures" style={{ marginBottom: 24 }}>
-          <div className="figure">
-            <small>Available to pay out</small>
-            <b>{st ? units(st.balance) : live.error ? "—" : "…"}</b>
-            <span>USDCx in the desk's wallet</span>
-          </div>
-          <div className="figure">
-            <small>Today's spending limit</small>
-            <b>{st ? `${units(st.used)} of ${units(st.limit)}` : live.error ? "—" : "…"}</b>
-            <div className={`meter ${usedPct >= 100 ? "full" : usedPct >= 80 ? "warn" : ""}`}>
-              <i style={{ width: `${Math.min(100, usedPct)}%` }} />
-            </div>
-            <span>{st ? `Resets ${timeUntil(st.resetsAt)}` : "Reading the desk…"}</span>
-          </div>
+          <CurrencyFigures status={st} failed={Boolean(live.error)} />
           <div className="figure">
             <small>In progress</small>
             <b>{list.filter((i) => i.status === "awaiting_approval" || i.status === "ready").length}</b>
@@ -243,7 +233,7 @@ function Setup({ desk, live, list, loading }: { desk: DeskRecord; live: Awaited<
         </span>
       ),
     },
-    { id: "funds", title: "Put money in the desk", text: "Add USDCx below, or ask customers to pay you from Get paid.", done: Boolean(live && live.status.balance > 0n) },
+    { id: "funds", title: "Put money in the desk", text: "Add funds below, or ask customers to pay you from Get paid.", done: Boolean(live && live.status.currencies.some((c) => c.balance > 0n)) },
     {
       id: "first",
       title: "Send your first payment",
@@ -281,6 +271,7 @@ function Setup({ desk, live, list, loading }: { desk: DeskRecord; live: Awaited<
 
 function AddFunds({ wallet, onDone }: { wallet: Wallet; onDone: () => void }) {
   const [amount, setAmount] = useState("");
+  const [unit, setUnit] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "good" | "bad" | "info"; text: string } | null>(null);
   const value = parseUnits(amount);
@@ -289,7 +280,7 @@ function AddFunds({ wallet, onDone }: { wallet: Wallet; onDone: () => void }) {
     setBusy(true);
     setMsg(null);
     try {
-      await sendDeposit({ wallet, amount: value, requestId: "top-up", reference: "Top-up", step: (s) => s === "signing" && setMsg({ kind: "info", text: "Confirm in your wallet…" }) });
+      await sendDeposit({ wallet, amount: value, unit, requestId: "top-up", reference: "Top-up", step: (s) => s === "signing" && setMsg({ kind: "info", text: "Confirm in your wallet…" }) });
       setMsg({ kind: "good", text: "Sent. The balance updates once the network confirms it, usually within a minute." });
       setAmount("");
       setTimeout(onDone, 30_000);
@@ -303,11 +294,11 @@ function AddFunds({ wallet, onDone }: { wallet: Wallet; onDone: () => void }) {
     <div className="card" style={{ display: "grid", gap: 12 }}>
       <div>
         <h2 className="section-title">Add funds</h2>
-        <p className="subtle">Put USDCx from your connected wallet into the desk so it can pay suppliers. Customers paying you arrive in the same place.</p>
+        <p className="subtle">Put {currencies.map((c) => c.symbol).join(" or ") || "USDCx"} from your connected wallet into the desk so it can pay suppliers. Customers paying you arrive in the same place.</p>
       </div>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <input className="input" style={{ maxWidth: 180 }} inputMode="decimal" placeholder="100.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to add" />
-        <span className="subtle">USDCx</span>
+        <CurrencySelect unit={unit} onChange={setUnit} />
         <button className="btn btn-aqua" disabled={busy || !value} onClick={() => void add()}>{busy ? "Working…" : "Add funds"}</button>
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}

@@ -50,4 +50,6 @@ export const REFUSAL: Record<string, string> = {
   "ADA spending cap": "This payment would go over the desk's limit on network funds for the period.",
   "network-fee ceiling": "The network fee for this payment is higher than the desk allows.",
   "treasury fee": "The Mensa fee is missing or too low.",
+  "spending cap for the second currency": "This payment would go over the desk's spending limit for this currency.",
+  "treasury fee for the second currency": "The Mensa fee is missing or too low.",
 };

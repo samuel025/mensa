@@ -40,6 +40,8 @@ export const SEED_LOVELACE = [12_000_000n, 13_000_000n] as const;
  * the fees, with room over.
  */
 export const REQUIRED_LOVELACE = 140_000_000n;
+/** More for a second currency: its own cap and fee scripts to store, and their two registrations. */
+export const SECOND_CURRENCY_LOVELACE = 30_000_000n;
 
 /**
  * Where a desk's scripts are stored: the native script "signed by the administrator".
@@ -124,9 +126,10 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
   if (!state.settingsSeed || !state.walletSeed) {
     if (!state.prepTx) {
       const have = spendableLovelace(await owner.wallet.getUtxos());
-      if (have < REQUIRED_LOVELACE) {
+      const need = REQUIRED_LOVELACE + (form.second ? SECOND_CURRENCY_LOVELACE : 0n);
+      if (have < need) {
         throw new Error(
-          `This wallet holds ${Number(have) / 1e6} test ADA in plain coins; a desk needs about ${Number(REQUIRED_LOVELACE) / 1e6}.`,
+          `This wallet holds ${Number(have) / 1e6} test ADA in plain coins; a desk needs about ${Number(need) / 1e6}.`,
         );
       }
       note("setting coins aside");

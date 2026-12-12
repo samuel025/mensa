@@ -16,6 +16,7 @@ export type InvoiceView = {
   fileHash: string;
   supplierAddress: string;
   amount: string;
+  unit?: string;
   dueDate: string;
   status: InvoiceStatus;
   unsignedTx: string | null;
@@ -90,6 +91,7 @@ export const api = {
     fileHash: string;
     supplierAddress: string;
     amount: string;
+    unit?: string;
     dueDate: string;
   }) => call<InvoiceView>("POST", "/api/invoices", b),
   attachTx: (id: string, b: { unsignedTx: string; requiredSigners: string[]; validUntil: number }) =>

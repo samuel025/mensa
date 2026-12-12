@@ -5,12 +5,14 @@ import { hashFile, lookupReceipt } from "@mensa/audit";
 import { Notice } from "../components/bits";
 import { Arrow, Reveal } from "../components/ui";
 import { api } from "../lib/api";
+import { money } from "../lib/currency";
 import { deployment } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
-import { parseUnits, units } from "../lib/format";
+import { parseUnits } from "../lib/format";
 import { loadLiveDeskCached } from "../lib/liveDesk";
 import { receiptSource, providerReady } from "../lib/provider";
 import { go, Link } from "../lib/router";
+import { CurrencySelect } from "../components/CurrencySelect";
 
 export function NewInvoicePage({ query }: { query: URLSearchParams }) {
   const { nameOf } = useDirectory();
@@ -22,6 +24,7 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
   const [supplier, setSupplier] = useState("");
   const [suppliers, setSuppliers] = useState<string[]>(deployment?.desk.config.suppliers ?? []);
   const [amount, setAmount] = useState("");
+  const [unit, setUnit] = useState("");
   const [due, setDue] = useState(() => new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10));
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,6 +80,7 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
         fileHash: file.hash,
         supplierAddress: supplier,
         amount: value.toString(),
+        unit,
         dueDate: due,
       });
       go(`/desk/invoice/${inv.id}`);
@@ -160,12 +164,12 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
             <label htmlFor="amt">Amount</label>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <input id="amt" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required placeholder="50.00" style={{ maxWidth: 200 }} />
-              <span className="subtle">USDCx</span>
+              <CurrencySelect unit={unit} onChange={setUnit} />
             </div>
             {amount && !value && <span style={{ color: "#b3262b", fontSize: 12 }}>Enter an amount such as 50 or 50.25.</span>}
             {value && (
               <span className="help">
-                The supplier receives {units(value)} USDCx. Mensa adds a fee of {units(fee)} USDCx, so {units(value + fee)} USDCx leaves the desk.
+                The supplier receives {money(value, unit)}. Mensa adds a fee of {money(fee, unit)}, so {money(value + fee, unit)} leaves the desk.
               </span>
             )}
           </div>

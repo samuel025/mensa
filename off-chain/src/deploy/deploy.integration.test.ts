@@ -17,7 +17,7 @@ import {
 import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
 import { type DeployState, runDeploy } from "./deploy.js";
 import { buildRecoverStorage, storageOutputs } from "./recover.js";
-import { deployDesk, type NewDeskForm, storageAddress } from "./selfServe.js";
+import { deployDesk, type NewDeskForm, REQUIRED_LOVELACE, SECOND_CURRENCY_LOVELACE, storageAddress } from "./selfServe.js";
 import { readDeskState, refusingRule } from "./build.js";
 import {
   applyDeskVersion,
@@ -374,6 +374,47 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     expect((await held()) - before).toBeGreaterThan(rec.recovered - 2_000_000n);
     // Spent outputs are gone, and a second recovery is refused.
     await expect(buildRecoverStorage({ record, provider, admin: { address: owner.address, utxos: await owner.wallet.getUtxos() } })).rejects.toThrow();
+  }, 900_000);
+
+  it("a customer's two-currency desk fits in what the wizard asks for, and gives its deposit back", async () => {
+    // Exactly the coins the app insists on, in one piece.
+    const owner = await fundedAccount(provider, [Number(REQUIRED_LOVELACE + SECOND_CURRENCY_LOVELACE) / 1e6 + 1]);
+    const other = await fundedAccount(provider, [5]);
+    const held = async () => (await owner.wallet.getUtxos()).reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"), 0n);
+    const start = await held();
+    const record = await deployDesk({
+      network: "devnet",
+      networkId: 0,
+      provider,
+      build: (payer, parts, utxos) => buildWith(provider, payer, parts, utxos),
+      txServices: { fetcher: provider, submitter: provider },
+      state: {},
+      save: () => {},
+      log: () => {},
+      owner,
+      form: {
+        approvers: [{ address: owner.address, keyHash: owner.keyHash }],
+        threshold: 1,
+        suppliers: [other.address],
+        treasuryAddress: other.address,
+        asset: { policy: "ab".repeat(28), name: "5553444378" },
+        second: { asset: { policy: "cd".repeat(28), name: "74455552" }, tokenCapUnits: 80 * UNIT, depositUnits: 0 },
+        tokenCapUnits: 500 * UNIT,
+        adaCapLovelace: 50_000_000,
+        maxFeeLovelace: 3_000_000,
+        feeBps: 50,
+        depositUnits: 0,
+      },
+    });
+    expect(currenciesOf(record).map((c) => c.symbol)).toEqual(["USDCx", "tEUR"]);
+    expect(record.references.desk).toHaveLength(8);
+    console.log(`two-currency desk cost ${Number(start - (await held())) / 1e6} ADA`);
+
+    const rec = await buildRecoverStorage({ record, provider, admin: { address: owner.address, utxos: await owner.wallet.getUtxos() } });
+    expect(rec.outputs).toBe(9);
+    const before = await held();
+    await waitForTx(provider, await owner.wallet.submitTx(await owner.wallet.signTx(rec.tx, true)));
+    expect((await held()) - before).toBeGreaterThan(rec.recovered - 2_000_000n);
   }, 900_000);
 
   it("refuses a wallet that cannot pay for a desk, before sending anything", async () => {

@@ -9,6 +9,7 @@ import { ProofTabs } from "./Verify";
 import { Arrow, Check, Reveal, ScrambleHex } from "../components/ui";
 import { config, deskConfigured } from "../config";
 import { short, units, when } from "../lib/format";
+import { currencies, money } from "../lib/currency";
 import { providerReady, receiptSource } from "../lib/provider";
 import { go } from "../lib/router";
 
@@ -44,7 +45,7 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
       const source = receiptSource();
       const result = await lookupReceipt({ source, fileHash: hash, walletAddress: wallet.trim() });
       const payment = result.receipt && config.assetUnit
-        ? describePayment(result.receipt, { walletAddress: wallet.trim(), treasuryAddress: treasury, assetUnit: config.assetUnit })
+        ? describePayment(result.receipt, { walletAddress: wallet.trim(), treasuryAddress: treasury, assetUnit: config.assetUnit, moreUnits: currencies.slice(1).map((c) => c.unit) })
         : null;
       setFound({ hash, result, payment });
     } catch (e) {
@@ -193,20 +194,20 @@ function Result({ f }: { f: Found }) {
               <small>Paid to</small>
               <Person id={supplier.address} size={32} />
             </div>
-            <b>{units(supplier.amount)} USDCx</b>
+            <b>{money(supplier.amount, f.payment.unit)}</b>
           </div>
           <div className="out-row">
             <div>
               <small>Mensa fee</small>
               <span>Mensa treasury</span>
             </div>
-            <b>{units(f.payment.fee)} USDCx</b>
+            <b>{money(f.payment.fee, f.payment.unit)}</b>
           </div>
           <div className="out-row">
             <div>
               <small>Total paid by the desk</small>
             </div>
-            <b>{units(f.payment.total)} USDCx</b>
+            <b>{money(f.payment.total, f.payment.unit)}</b>
           </div>
         </div>
       ) : (

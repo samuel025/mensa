@@ -10,6 +10,7 @@ import { deployment } from "../lib/deployment";
 import { short, timeUntil, units, when } from "../lib/format";
 import { loadDeposits } from "../lib/deposits";
 import { loadLiveDeskCached } from "../lib/liveDesk";
+import { currencies, currencyOf, money, multiCurrency } from "../lib/currency";
 import { providerReady, receiptSource } from "../lib/provider";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
@@ -21,30 +22,30 @@ import { useAsync } from "../lib/useAsync";
 // candidates; the page says which one the network confirms is in force.
 
 const ada = (l: number) => (l / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 });
-const RULES = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"] as const;
 
 export function TreasuryPage() {
   const live = useAsync(() => loadLiveDeskCached(true), []);
   const pays = useAsync(
     async () =>
       deployment && providerReady
-        ? listPayments({ source: receiptSource(), walletAddress: deployment.wallet.address, treasuryAddress: config.treasuryAddress, assetUnit: config.assetUnit })
+        ? listPayments({ source: receiptSource(), walletAddress: deployment.wallet.address, treasuryAddress: config.treasuryAddress, assetUnit: config.assetUnit, moreUnits: (deployment.moreAssets ?? []).map((a) => a.unit) })
         : null,
     [],
   );
 
   const deps = useAsync(() => loadDeposits(), []);
   const l = live.value;
-  const cap = l?.record.desk.config.tokenCap;
 
-  // Spend per UTC day, against today's limit.
+  // Spend per UTC day and currency, against that currency's limit.
   const days = useMemo(() => {
-    const by = new Map<string, bigint>();
+    const by = new Map<string, { day: string; unit: string; total: bigint }>();
     for (const p of pays.value?.payments ?? []) {
-      const d = new Date(p.blockTime * 1000).toISOString().slice(0, 10);
-      by.set(d, (by.get(d) ?? 0n) + p.amount + p.fee);
+      const day = new Date(p.blockTime * 1000).toISOString().slice(0, 10);
+      const row = by.get(`${day} ${p.unit}`) ?? { day, unit: p.unit, total: 0n };
+      row.total += p.amount + p.fee;
+      by.set(`${day} ${p.unit}`, row);
     }
-    return [...by.entries()].map(([day, total]) => ({ day, total }));
+    return [...by.values()];
   }, [pays.value]);
 
   // Policy changes, newest first, each with the transactions that published the new rules.
@@ -55,14 +56,17 @@ export function TreasuryPage() {
       const prevHashes = dated[i + 1]?.hashes ?? deployment?.desk.hashes ?? v.hashes;
       const prev = dated[i + 1] ?? { suppliers: l.baseline.suppliers, limits: l.baseline.limits };
       const notes: string[] = [];
-      if (v.limits.tokenMax !== prev.limits.tokenMax) notes.push(`Daily limit ${units(prev.limits.tokenMax)} → ${units(v.limits.tokenMax)} USDCx`);
+      if (v.limits.tokenMax !== prev.limits.tokenMax) notes.push(`Daily limit ${units(prev.limits.tokenMax)} → ${money(v.limits.tokenMax)}`);
+      const second = v.limits.tokenMax2;
+      if (second !== undefined && second !== prev.limits.tokenMax2) notes.push(`${currencies[1]?.symbol ?? "Second currency"} daily limit ${units(prev.limits.tokenMax2 ?? 0)} → ${units(second)}`);
       if (v.limits.maxFee !== prev.limits.maxFee) notes.push(`Network fee ceiling ${ada(prev.limits.maxFee)} → ${ada(v.limits.maxFee)} ADA`);
       const added = v.suppliers.filter((a) => !prev.suppliers.includes(a)).length;
       const removed = prev.suppliers.filter((a) => !v.suppliers.includes(a)).length;
       if (added) notes.push(`${added} supplier${added > 1 ? "s" : ""} added`);
       if (removed) notes.push(`${removed} supplier${removed > 1 ? "s" : ""} removed`);
-      const txs = [...new Set(RULES.filter((k) => v.hashes[k] !== prevHashes[k]).map((k) => v.refs[k].txHash))];
-      const inForce = RULES.every((k) => v.hashes[k] === l.record.desk.hashes[k]);
+      const rules = Object.keys(v.refs) as (keyof typeof v.refs)[];
+      const txs = [...new Set(rules.filter((k) => v.hashes[k] !== prevHashes[k]).map((k) => v.refs[k]!.txHash))];
+      const inForce = Object.keys(v.hashes).every((k) => v.hashes[k] === l.record.desk.hashes[k]);
       return { at: v.createdAt as string, text: notes.join(" · ") || "Settings updated", txs, inForce };
     });
   }, [l]);
@@ -76,8 +80,8 @@ export function TreasuryPage() {
   }
   const cfg = l.record.desk.config;
   const st = l.status;
-  const usedPct = st.limit > 0n ? Number((st.used * 100n) / st.limit) : 0;
-  const maxDay = days.reduce((m, d) => (d.total > m ? d.total : m), st.limit);
+  const limitOf = (unit: string) => st.currencies.find((c) => c.unit === unit)?.limit ?? st.limit;
+  const maxDay = (unit: string) => days.filter((d) => d.unit === unit).reduce((m, d) => (d.total > m ? d.total : m), limitOf(unit));
 
   return (
     <Shell>
@@ -98,17 +102,23 @@ export function TreasuryPage() {
       <div style={{ display: "grid", gap: 24 }}>
         <Reveal>
           <div className="figures">
-            <div className="figure">
-              <small>Balance</small>
-              <b>{units(st.balance)} USDCx</b>
-              <span>Mock token on the test network</span>
-            </div>
-            <div className="figure">
-              <small>Today's spending limit</small>
-              <b>{units(st.used)} of {units(st.limit)}</b>
-              <div className={`meter ${usedPct >= 100 ? "full" : usedPct >= 80 ? "warn" : ""}`}><i style={{ width: `${Math.min(100, usedPct)}%` }} /></div>
-              <span>Resets {timeUntil(st.resetsAt)}</span>
-            </div>
+            {st.currencies.map((c) => {
+              const pct = c.limit > 0n ? Number((c.used * 100n) / c.limit) : 0;
+              const currency = currencyOf(c.unit);
+              return [
+                <div className="figure" key={`balance-${c.unit}`}>
+                  <small>Balance</small>
+                  <b>{money(c.balance, c.unit)}</b>
+                  <span>{currency.mock ? "Mock token on the test network" : "On the test network"}</span>
+                </div>,
+                <div className="figure" key={`limit-${c.unit}`}>
+                  <small>{multiCurrency ? `Today's ${currency.symbol} limit` : "Today's spending limit"}</small>
+                  <b>{units(c.used)} of {units(c.limit)}</b>
+                  <div className={`meter ${pct >= 100 ? "full" : pct >= 80 ? "warn" : ""}`}><i style={{ width: `${Math.min(100, pct)}%` }} /></div>
+                  <span>Resets {timeUntil(c.resetsAt)}</span>
+                </div>,
+              ];
+            })}
             <div className="figure">
               <small>Approvals needed</small>
               <b>{l.record.settings.threshold} of {l.record.roles.approvers.length}</b>
@@ -121,10 +131,12 @@ export function TreasuryPage() {
           <div className="card" style={{ display: "grid", gap: 18 }}>
             <h2 className="section-title">The rules</h2>
             <div className="sumrows">
-              <div><span>Daily spending limit</span><span>{units(st.limit)} USDCx</span></div>
+              <div><span>Daily spending limit</span><span>{st.currencies.map((c) => money(c.limit, c.unit)).join(" and ")}{multiCurrency ? " (each on its own)" : ""}</span></div>
               <div><span>Network funds limit</span><span>{ada(cfg.adaCap.maxSpend)} ADA a day</span></div>
               <div><span>Network fee ceiling</span><span>{ada(cfg.maxFee)} ADA per payment</span></div>
-              <div><span>Approved asset</span><span>USDCx (policy {short(l.record.asset.policy, 8, 6)})</span></div>
+              {st.currencies.map((c) => (
+                <div key={c.unit}><span>Approved asset</span><span>{currencyOf(c.unit).symbol} (policy {short(currencyOf(c.unit).policy, 8, 6)})</span></div>
+              ))}
             </div>
             <div>
               <div className="help" style={{ marginBottom: 8 }}>Approved suppliers ({cfg.suppliers.length})</div>
@@ -144,15 +156,15 @@ export function TreasuryPage() {
             {pays.loading && <Loading label="Reading payments" />}
             {days.length === 0 && !pays.loading && <p className="subtle">No payments yet.</p>}
             {days.map((d) => (
-              <div key={d.day} style={{ display: "grid", gap: 6 }}>
+              <div key={`${d.day} ${d.unit}`} style={{ display: "grid", gap: 6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}>
                   <span>{d.day}</span>
-                  <span>{units(d.total)} USDCx{d.total > st.limit ? " (a lower or higher limit applied that day)" : ""}</span>
+                  <span>{money(d.total, d.unit)}{d.total > limitOf(d.unit) ? " (a lower or higher limit applied that day)" : ""}</span>
                 </div>
-                <div className="meter"><i style={{ width: `${Math.min(100, Number((d.total * 100n) / (maxDay || 1n)))}%` }} /></div>
+                <div className="meter"><i style={{ width: `${Math.min(100, Number((d.total * 100n) / (maxDay(d.unit) || 1n)))}%` }} /></div>
               </div>
             ))}
-            <p className="help">Each day counts what left the wallet to suppliers and to Mensa, against today's limit of {units(st.limit)} USDCx.</p>
+            <p className="help">Each day counts what left the wallet to suppliers and to Mensa, against today's limit for that currency.</p>
           </div>
         </Reveal>
 
@@ -167,7 +179,7 @@ export function TreasuryPage() {
                     <span className="help" style={{ display: "block" }}>{when(d.blockTime * 1000)}</span>
                   </span>
                   <span />
-                  <span>{units(d.amount)} USDCx</span>
+                  <span>{money(d.amount, d.unit)}</span>
                   <Link to={`/verify?tx=${d.txHash}`}>Check</Link>
                 </div>
               ))}
@@ -187,7 +199,7 @@ export function TreasuryPage() {
                   <span className="help" style={{ display: "block" }}>{when(p.blockTime * 1000)}</span>
                 </span>
                 <Person id={p.supplier} size={28} />
-                <span>{units(p.amount)} USDCx <span className="help">+ {units(p.fee)} fee</span></span>
+                <span>{money(p.amount, p.unit)} <span className="help">+ {units(p.fee)} fee</span></span>
                 <Link to={`/verify?tx=${p.txHash}`}>Check</Link>
               </div>
             ))}

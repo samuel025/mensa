@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
+import { CurrencyFigures } from "../components/CurrencyFigures";
+import { money } from "../lib/currency";
 import { api, type DeskRecord, type InvoiceStatus, type InvoiceView } from "../lib/api";
 import { deployment, isDemoDesk } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
@@ -43,7 +45,6 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
   const live = useAsync(() => loadLiveDeskCached(), []);
   const st = live.value?.status;
 
-  const usedPct = st && st.limit > 0n ? Number((st.used * 100n) / st.limit) : 0;
 
   return (
     <Shell>
@@ -121,19 +122,7 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
 
       <Reveal delay={0.04}>
         <div className="figures" style={{ marginBottom: 24 }}>
-          <div className="figure">
-            <small>Available to pay out</small>
-            <b>{st ? units(st.balance) : live.error ? "—" : "…"}</b>
-            <span>USDCx in the desk wallet</span>
-          </div>
-          <div className="figure">
-            <small>Today's spending limit</small>
-            <b>{st ? `${units(st.used)} of ${units(st.limit)}` : live.error ? "—" : "…"}</b>
-            <div className={`meter ${usedPct >= 100 ? "full" : usedPct >= 80 ? "warn" : ""}`}>
-              <i style={{ width: `${Math.min(100, usedPct)}%` }} />
-            </div>
-            <span>{st ? `Resets ${timeUntil(st.resetsAt)}` : "Reading the desk…"}</span>
-          </div>
+          <CurrencyFigures status={st} failed={Boolean(live.error)} held="in the desk wallet" />
           <div className="figure">
             <small>In progress</small>
             <b>{waiting + ready}</b>
@@ -191,7 +180,7 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
                       <Person id={i.supplierAddress} size={32} />
                     </td>
                     <td>{i.invoiceNumber}</td>
-                    <td style={{ textAlign: "right", fontWeight: 600 }}>{units(i.amount)} USDCx</td>
+                    <td style={{ textAlign: "right", fontWeight: 600 }}>{money(i.amount, i.unit)}</td>
                     <td>{i.dueDate}</td>
                     <td className="subtle">{i.status === "registered" ? "—" : `${i.progress.signed.length} of ${desk.threshold}`}</td>
                     <td>

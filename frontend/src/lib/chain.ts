@@ -4,6 +4,8 @@ import { builderProvider } from "./provider";
 export async function buildFromRecord(input: {
   supplierAddress: string;
   amount: number;
+  /** Which of the desk's currencies; blank for the main one. */
+  unit?: string;
   invoiceHash: string;
   invoiceId: string;
   signers: string[];
@@ -24,6 +26,7 @@ export async function buildFromRecord(input: {
     provider: provider as never,
     supplierAddress: input.supplierAddress,
     amount: input.amount,
+    unit: input.unit || undefined,
     invoiceHash: input.invoiceHash,
     invoiceId: input.invoiceId,
     signers: input.signers,

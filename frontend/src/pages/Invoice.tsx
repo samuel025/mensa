@@ -7,6 +7,7 @@ import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { config, deskConfigured } from "../config";
+import { currencies, currencyOf, money } from "../lib/currency";
 import { api, type DeskRecord, type InvoiceStatus, type InvoiceView } from "../lib/api";
 import { deployment } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
@@ -81,11 +82,13 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
     () => ({
       walletAddress: config.walletAddress,
       treasuryAddress: config.treasuryAddress,
-      assetUnit: config.assetUnit,
+      // The check is made in the invoice's currency; the desk's others must not move to anyone.
+      assetUnit: inv.unit || config.assetUnit,
+      otherUnits: currencies.map((c) => c.unit).filter((u) => u !== (inv.unit || config.assetUnit)),
       payerAddresses: approverAddresses,
-      format: (n: bigint) => `${units(n)} USDCx`,
+      format: (n: bigint) => money(n, inv.unit),
     }),
-    [approverAddresses],
+    [approverAddresses, inv.unit],
   );
   const [check, setCheck] = useState<CheckResult | null>(null);
   useEffect(() => {
@@ -185,7 +188,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
                 <div className="hero-amount">
                   {units(inv.amount)}
-                  <small>USDCx</small>
+                  <small>{currencyOf(inv.unit).symbol}</small>
                 </div>
                 <Person id={inv.supplierAddress} sub="Supplier" size={44} />
               </div>
@@ -200,15 +203,15 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 </div>
                 <div>
                   <span>Supplier receives</span>
-                  <span>{units(inv.amount)} USDCx</span>
+                  <span>{money(inv.amount, inv.unit)}</span>
                 </div>
                 <div>
                   <span>Mensa fee ({config.feeBps / 100}%)</span>
-                  <span>{units(fee)} USDCx</span>
+                  <span>{money(fee, inv.unit)}</span>
                 </div>
                 <div className="total">
                   <span>Leaves the desk wallet</span>
-                  <span>{units(BigInt(inv.amount) + fee)} USDCx</span>
+                  <span>{money(BigInt(inv.amount) + fee, inv.unit)}</span>
                 </div>
               </div>
             </div>
@@ -274,7 +277,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 {inv.status === "ready" && (
                   <div style={{ display: "grid", gap: 8 }}>
                     <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired} onClick={() => void send()}>
-                      {busy === "send" ? "Sending…" : `Send ${units(inv.amount)} USDCx to ${supplier}`} <Arrow />
+                      {busy === "send" ? "Sending…" : `Send ${money(inv.amount, inv.unit)} to ${supplier}`} <Arrow />
                     </button>
                     <span className="help">Everyone has approved. Anyone with a connected wallet can send it, and the desk's rules are checked once more as it goes.</span>
                   </div>
@@ -282,7 +285,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 {inv.status === "paid" && inv.txHash && (
                   <div style={{ display: "grid", gap: 10 }}>
                     <Notice kind="good" title="Payment sent">
-                      {units(inv.amount)} USDCx went to {supplier}. The network usually confirms it within a minute; balances update then.
+                      {money(inv.amount, inv.unit)} went to {supplier}. The network usually confirms it within a minute; balances update then.
                     </Notice>
                     <Link to={`/audit?hash=${inv.fileHash}`} className="btn btn-cloud" style={{ justifyContent: "center" }}>
                       See the proof of payment
@@ -331,24 +334,29 @@ function friendly(e: unknown): string {
 function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decoded; check: CheckResult | null; fee: bigint }) {
   const { nameOf } = useDirectory();
   const supplier = nameOf(inv.supplierAddress);
+  const currency = currencyOf(inv.unit);
   const tx = decoded && "tx" in decoded ? decoded.tx : null;
   const r = check?.reading;
   // What this payment does to today's limit, read from the wallet on the network.
   const [room, setRoom] = useState<{ left: bigint; limit: bigint; resetsAt: number } | null>(null);
   useEffect(() => {
     loadLiveDeskCached()
-      .then((l) => l && setRoom({ left: l.status.limit - l.status.used - BigInt(inv.amount) - fee, limit: l.status.limit, resetsAt: l.status.resetsAt }))
+      .then((l) => {
+        // Each currency has its own limit.
+        const s = l && l.status.currencies.find((c) => c.unit === (inv.unit || l.record.asset.unit));
+        if (s) setRoom({ left: s.limit - s.used - BigInt(inv.amount) - fee, limit: s.limit, resetsAt: s.resetsAt });
+      })
       .catch(() => undefined);
-  }, [inv.amount, fee]);
+  }, [inv.amount, inv.unit, fee]);
   const items: { state: "ok" | "bad" | "wait"; text: string }[] = !tx || !r
     ? [{ state: "wait", text: "Reading the payment…" }]
     : [
         r.supplierPaid.length === 1 && r.supplierPaid[0].address === inv.supplierAddress && r.supplierPaid[0].amount === BigInt(inv.amount)
-          ? { state: "ok", text: `${supplier} is paid exactly ${units(inv.amount)} USDCx` }
+          ? { state: "ok", text: `${supplier} is paid exactly ${money(inv.amount, inv.unit)}` }
           : { state: "bad", text: `The amount or the supplier is not what the invoice says` },
         r.feePaid === fee
-          ? { state: "ok", text: `The Mensa fee is ${units(fee)} USDCx, as agreed` }
-          : { state: "bad", text: `The Mensa fee is ${units(r.feePaid)} USDCx, expected ${units(fee)}` },
+          ? { state: "ok", text: `The Mensa fee is ${money(fee, inv.unit)}, as agreed` }
+          : { state: "bad", text: `The Mensa fee is ${money(r.feePaid, inv.unit)}, expected ${units(fee)}` },
         tx.receipt && tx.receipt.hash.toLowerCase() === inv.fileHash.toLowerCase() && tx.receipt.id === inv.invoiceNumber
           ? { state: "ok", text: "The invoice is recorded with the payment, so anyone can prove it later" }
           : { state: "bad", text: "The invoice is not recorded correctly with the payment" },
@@ -358,12 +366,12 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
         ...(room && inv.status !== "paid"
           ? [
               room.left >= 0n
-                ? { state: "ok" as const, text: `${units(room.left)} of the ${units(room.limit)} USDCx daily limit is left after this payment (it starts again ${timeUntil(room.resetsAt)})` }
-                : { state: "bad" as const, text: `This is over today's limit by ${units(-room.left)} USDCx: the wallet will refuse it until the limit starts again ${timeUntil(room.resetsAt)}` },
+                ? { state: "ok" as const, text: `${units(room.left)} of the ${money(room.limit, inv.unit)} daily limit is left after this payment (it starts again ${timeUntil(room.resetsAt)})` }
+                : { state: "bad" as const, text: `This is over today's limit by ${money(-room.left, inv.unit)}: the wallet will refuse it until the limit starts again ${timeUntil(room.resetsAt)}` },
             ]
           : []),
       ];
-  const asset = deployment?.asset.unit;
+  const asset = inv.unit || deployment?.asset.unit;
   const supplierOuts = tx ? tx.outputs.filter((o) => o.address === inv.supplierAddress) : [];
   const supplierOnlyAsset = supplierOuts.length > 0 && supplierOuts.every((o) => o.assets.length > 0 && o.assets.every((a) => a.unit === asset));
   const paid = r && r.supplierPaid.length === 1 ? r.supplierPaid[0] : null;
@@ -373,14 +381,14 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
     tx && r
       ? [
           { what: "Supplier", invoice: supplier, actual: paid ? nameOf(paid.address) : "not one supplier", same: paid?.address === inv.supplierAddress },
-          { what: "Amount to supplier", invoice: `${units(inv.amount)} USDCx`, actual: paid ? `${units(paid.amount)} USDCx` : "-", same: paid ? paid.amount === BigInt(inv.amount) : false },
+          { what: "Amount to supplier", invoice: money(inv.amount, inv.unit), actual: paid ? money(paid.amount, inv.unit) : "-", same: paid ? paid.amount === BigInt(inv.amount) : false },
           {
             what: "Asset",
-            invoice: "USDCx",
-            actual: supplierOnlyAsset ? "USDCx" : "a different asset",
+            invoice: currency.symbol,
+            actual: supplierOnlyAsset ? currency.symbol : "a different asset",
             same: supplierOnlyAsset,
           },
-          { what: "Mensa fee", invoice: `${units(fee)} USDCx`, actual: `${units(r.feePaid)} USDCx`, same: r.feePaid === fee },
+          { what: "Mensa fee", invoice: money(fee, inv.unit), actual: money(r.feePaid, inv.unit), same: r.feePaid === fee },
           {
             what: "Network fee",
             invoice: maxFee ? `up to ${ada(BigInt(maxFee))}` : "-",
@@ -388,7 +396,7 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
             same: maxFee ? tx.feeLovelace <= BigInt(maxFee) : null,
           },
           ...(room && inv.status !== "paid"
-            ? [{ what: "Daily limit left after this", invoice: `${units(room.limit)} USDCx a day`, actual: `${units(room.left < 0n ? 0n : room.left)} USDCx`, same: room.left >= 0n }]
+            ? [{ what: "Daily limit left after this", invoice: `${money(room.limit, inv.unit)} a day`, actual: money(room.left < 0n ? 0n : room.left, inv.unit), same: room.left >= 0n }]
             : []),
         ]
       : [];
@@ -455,14 +463,16 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
           <summary>Technical details</summary>
           <div style={{ display: "grid", gap: 10 }}>
             {tx.outputs.map((o, n) => {
-              const q = o.assets.filter((a) => a.unit === config.assetUnit).reduce((s, a) => s + a.quantity, 0n);
+              const held = (currencies.length ? currencies.map((c) => c.unit) : [config.assetUnit])
+                .map((u) => ({ unit: u, q: o.assets.filter((a) => a.unit === u).reduce((s, a) => s + a.quantity, 0n) }))
+                .filter((x) => x.q > 0n);
               return (
                 <div className="out-row" key={n}>
                   <div>
                     <small>{nameOf(o.address)}</small>
                     <span className="mono">{short(o.address, 18, 8)}</span>
                   </div>
-                  <b>{q > 0n ? `${units(q)} USDCx` : `${units(o.lovelace)} ₳`}</b>
+                  <b>{held.length > 0 ? held.map((x) => money(x.q, x.unit)).join(" + ") : `${units(o.lovelace)} ₳`}</b>
                 </div>
               );
             })}
@@ -513,6 +523,7 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
       const built = await buildFromRecord({
         supplierAddress: inv.supplierAddress,
         amount: Number(inv.amount),
+        unit: inv.unit,
         invoiceHash: inv.fileHash,
         invoiceId: inv.invoiceNumber,
         signers: desk.approvers.slice(0, desk.threshold),

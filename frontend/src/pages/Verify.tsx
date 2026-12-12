@@ -198,7 +198,7 @@ function Outcome({ r, makeReceipt }: { r: VerifyResult; makeReceipt: ((r: Verify
         <div className="sumrows">
           <div>
             <span>Paid into the desk</span>
-            <span>{units(r.deposit.amount)} USDCx</span>
+            <span>{units(r.deposit.amount)} {r.symbol}</span>
           </div>
           <div>
             <span>For request</span>
@@ -221,15 +221,15 @@ function Outcome({ r, makeReceipt }: { r: VerifyResult; makeReceipt: ((r: Verify
           </div>
           <div>
             <span>Supplier received</span>
-            <span>{units(p.amount)} USDCx</span>
+            <span>{units(p.amount)} {r.symbol}</span>
           </div>
           <div>
             <span>Mensa fee</span>
-            <span>{units(p.fee)} USDCx</span>
+            <span>{units(p.fee)} {r.symbol}</span>
           </div>
           <div className="total">
             <span>Left the desk</span>
-            <span>{units(p.total)} USDCx</span>
+            <span>{units(p.total)} {r.symbol}</span>
           </div>
           {r.at && (
             <div>

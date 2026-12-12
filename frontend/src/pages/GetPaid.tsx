@@ -5,6 +5,8 @@ import { Arrow, Reveal } from "../components/ui";
 import { deployment } from "../lib/deployment";
 import { api, type PaymentRequestView } from "../lib/api";
 import { loadDeposits, settled } from "../lib/deposits";
+import { currencies, money } from "../lib/currency";
+import { CurrencySelect } from "../components/CurrencySelect";
 import { parseUnits, units, when } from "../lib/format";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
@@ -23,6 +25,7 @@ export function GetPaidPage() {
   const [customer, setCustomer] = useState("");
   const [reference, setReference] = useState("");
   const [amount, setAmount] = useState("");
+  const [unit, setUnit] = useState("");
   const [due, setDue] = useState(() => new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -32,8 +35,9 @@ export function GetPaidPage() {
   const value = parseUnits(amount);
   const list = requests.value ?? [];
   const deps = deposits.value ?? [];
-  const received = deps.reduce((n, d) => n + d.amount, 0n);
-  const waiting = list.filter((r) => !settled(r.id, BigInt(r.amount), deps).paid);
+  // Each currency is totalled on its own: there is no exchange rate here.
+  const received = currencies.map((c) => ({ unit: c.unit, total: deps.filter((d) => d.unit === c.unit).reduce((n, d) => n + d.amount, 0n) }));
+  const waiting = list.filter((r) => !settled(r.id, BigInt(r.amount), deps, r.unit).paid);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -41,7 +45,7 @@ export function GetPaidPage() {
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.createRequest({ customer: customer.trim(), reference: reference.trim(), amount: value.toString(), dueDate: due });
+      const r = await api.createRequest({ customer: customer.trim(), reference: reference.trim(), amount: value.toString(), unit, dueDate: due });
       setMade(r);
       setCustomer("");
       setReference("");
@@ -80,7 +84,7 @@ export function GetPaidPage() {
             <div className="figures">
               <div className="figure">
                 <small>Received so far</small>
-                <b>{deposits.loading ? "…" : `${units(received)} USDCx`}</b>
+                <b>{deposits.loading ? "…" : received.map((c, i) => <span key={c.unit} style={{ display: "block" }}>{i === 0 || c.total > 0n ? money(c.total, c.unit) : null}</span>)}</b>
                 <span>Read from the network</span>
               </div>
               <div className="figure">
@@ -109,7 +113,7 @@ export function GetPaidPage() {
                   <label htmlFor="amt">Amount</label>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <input id="amt" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required placeholder="250.00" />
-                    <span className="subtle">USDCx</span>
+                    <CurrencySelect unit={unit} onChange={setUnit} />
                   </div>
                   {amount && !value && <span style={{ color: "#b3262b", fontSize: 12 }}>Enter an amount such as 250 or 250.50.</span>}
                 </div>
@@ -140,14 +144,14 @@ export function GetPaidPage() {
               {requests.error ? <Notice kind="bad">The requests could not be loaded.</Notice> : null}
               {!requests.loading && list.length === 0 && <p className="subtle">No requests yet.</p>}
               {list.map((r) => {
-                const s = settled(r.id, BigInt(r.amount), deps);
+                const s = settled(r.id, BigInt(r.amount), deps, r.unit);
                 return (
                   <div key={r.id} className="tx-line">
                     <span>
                       <b>{r.reference}</b>
                       <span className="help" style={{ display: "block" }}>{r.customer} · due {r.dueDate}</span>
                     </span>
-                    <span>{units(r.amount)} USDCx</span>
+                    <span>{money(r.amount, r.unit)}</span>
                     <span>
                       {deposits.loading ? <span className="help">checking…</span> : s.paid ? <span className="badge paid">Paid</span> : s.received > 0n ? <span className="badge awaiting_approval">Part paid ({units(s.received)})</span> : <span className="badge registered">Waiting</span>}
                       {s.mine[0] && <span className="help" style={{ display: "block" }}>{when(s.mine[0].blockTime * 1000)}</span>}

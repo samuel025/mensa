@@ -5,6 +5,7 @@ import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { config } from "../config";
 import { applyRulesChange, CHANGE_STEPS, friendlyError, previewRulesChange, type Step } from "../lib/applyChange";
+import { currencies, currencyOf, money, multiCurrency } from "../lib/currency";
 import { useDirectory } from "../lib/directory";
 import { parseUnits, short, timeUntil, units, when } from "../lib/format";
 import { loadLiveDeskCached, type LiveDesk } from "../lib/liveDesk";
@@ -63,6 +64,9 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   const cfg = record.desk.config;
   const [daily, setDaily] = useState(units(cfg.tokenCap.maxSpend));
   const [feeCeil, setFeeCeil] = useState(ada(cfg.maxFee));
+  // A second currency has its own limit; `second` is undefined on a one-currency desk.
+  const second = cfg.moreCurrencies?.[0];
+  const [daily2, setDaily2] = useState(second ? units(second.tokenCap.maxSpend) : "");
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,11 +76,12 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
     const tokenMax = parseUnits(daily.replace(/,/g, ""));
     const adaMax: number | null = cfg.adaCap.maxSpend; // fixed: the wallet's ADA count cannot be carried over
     const maxFee = parseAda(feeCeil.replace(/,/g, ""));
-    if (tokenMax === null || adaMax === null || maxFee === null) return null;
-    return { tokenMax: Number(tokenMax), adaMax, maxFee };
-  }, [daily, feeCeil, cfg.adaCap.maxSpend]);
+    const tokenMax2 = second ? parseUnits(daily2.replace(/,/g, "")) : undefined;
+    if (tokenMax === null || adaMax === null || maxFee === null || tokenMax2 === null) return null;
+    return { tokenMax: Number(tokenMax), adaMax, maxFee, ...(tokenMax2 === undefined ? {} : { tokenMax2: Number(tokenMax2) }) };
+  }, [daily, daily2, feeCeil, cfg.adaCap.maxSpend, second]);
 
-  const differs = Boolean(entered && (entered.tokenMax !== cfg.tokenCap.maxSpend || entered.adaMax !== cfg.adaCap.maxSpend || entered.maxFee !== cfg.maxFee));
+  const differs = Boolean(entered && (entered.tokenMax !== cfg.tokenCap.maxSpend || entered.adaMax !== cfg.adaCap.maxSpend || entered.maxFee !== cfg.maxFee || entered.tokenMax2 !== second?.tokenCap.maxSpend));
   const [preview, setPreview] = useState<{ changed: string[]; resumable: boolean } | null>(null);
   useEffect(() => {
     let alive = true;
@@ -88,10 +93,9 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
     return () => {
       alive = false;
     };
-  }, [entered?.tokenMax, entered?.adaMax, entered?.maxFee, differs, live]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [entered?.tokenMax, entered?.tokenMax2, entered?.adaMax, entered?.maxFee, differs, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isAdmin = Boolean(wallet && wallet.keyHash === record.roles.admin.keyHash);
-  const used = live.status.used;
   const why = !wallet
     ? "Connect the administrator's wallet to save changes."
     : !isAdmin
@@ -136,7 +140,9 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
       .map((v, i, all) => {
         const prev = all[i + 1] ?? base;
         const notes: string[] = [];
-        if (v.limits.tokenMax !== prev.limits.tokenMax) notes.push(`Daily limit ${units(prev.limits.tokenMax)} → ${units(v.limits.tokenMax)} USDCx`);
+        if (v.limits.tokenMax !== prev.limits.tokenMax) notes.push(`Daily limit ${units(prev.limits.tokenMax)} → ${money(v.limits.tokenMax)}`);
+        const next2 = v.limits.tokenMax2;
+        if (next2 !== undefined && next2 !== prev.limits.tokenMax2) notes.push(`${currencies[1]?.symbol ?? "Second currency"} daily limit ${units(prev.limits.tokenMax2 ?? 0)} → ${units(next2)}`);
         if (v.limits.adaMax !== prev.limits.adaMax) notes.push(`Network funds limit ${ada(prev.limits.adaMax)} → ${ada(v.limits.adaMax)} ADA`);
         if (v.limits.maxFee !== prev.limits.maxFee) notes.push(`Network fee ceiling ${ada(prev.limits.maxFee)} → ${ada(v.limits.maxFee)} ADA`);
         const added = v.suppliers.filter((a) => !prev.suppliers.includes(a)).length;
@@ -183,18 +189,21 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                 note="Every payment needs this many approvers to say yes in their own wallet."
                 action={<Link to="/desk/team" className="help">See the team</Link>}
               />
-              <Rule
-                title="Daily spending limit"
-                value={`${units(cfg.tokenCap.maxSpend)} USDCx`}
-                note={`${units(used)} used so far today. It starts again ${timeUntil(live.status.resetsAt)}.`}
-              />
+              {live.status.currencies.map((c) => (
+                <Rule
+                  key={c.unit}
+                  title={multiCurrency ? `Daily ${currencyOf(c.unit).symbol} limit` : "Daily spending limit"}
+                  value={money(c.limit, c.unit)}
+                  note={`${units(c.used)} used so far today. It starts again ${timeUntil(c.resetsAt)}.`}
+                />
+              ))}
               <Rule
                 title="Who can be paid"
                 value={`${cfg.suppliers.length} supplier${cfg.suppliers.length === 1 ? "" : "s"}`}
                 note="Money only goes to suppliers on your approved list."
                 action={<Link to="/desk/suppliers" className="help">Manage suppliers</Link>}
               />
-              <Rule title="What can be paid" value="USDCx only" note="The desk cannot move any other token out of the wallet." />
+              <Rule title="What can be paid" value={multiCurrency ? currencies.map((c) => c.symbol).join(" and ") : `${currencyOf().symbol} only`} note="The desk cannot move any other token out of the wallet." />
               <Rule
                 title="Mensa fee"
                 value={`${config.feeBps / 100}%`}
@@ -227,12 +236,21 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
             </div>
             <div className="row2">
               <div className="field">
-                <label htmlFor="daily">Daily spending limit</label>
+                <label htmlFor="daily">{multiCurrency ? `Daily ${currencyOf().symbol} limit` : "Daily spending limit"}</label>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <input id="daily" className="input" inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value)} />
-                  <span className="subtle">USDCx</span>
+                  <span className="subtle">{currencyOf().symbol}</span>
                 </div>
               </div>
+              {second && (
+                <div className="field">
+                  <label htmlFor="daily2">Daily {currencies[1]?.symbol} limit</label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <input id="daily2" className="input" inputMode="decimal" value={daily2} onChange={(e) => setDaily2(e.target.value)} />
+                    <span className="subtle">{currencies[1]?.symbol}</span>
+                  </div>
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="feeceil">Network fee ceiling</label>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -420,10 +438,10 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
   }
 
   const v = held.value;
-  const holding = live.status.balance;
+  const holding = live.status.currencies.filter((c) => c.balance > 0n);
   const blocked =
-    holding > 0n
-      ? `This desk still holds ${units(holding)} USDCx. Pay it out before closing, or it will be left behind.`
+    holding.length > 0
+      ? `This desk still holds ${holding.map((c) => money(c.balance, c.unit)).join(" and ")}. Pay it out before closing, or it will be left behind.`
       : !wallet
         ? "Connect the administrator's wallet to do this."
         : !isAdmin
@@ -436,7 +454,7 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
         <p className="subtle">
           When a desk is no longer wanted, the administrator can take back the ADA that stores its rules on the network.{" "}
           {v?.ok ? <b>About {(Number(v.lovelace) / 1e6).toFixed(1)} ADA comes back.</b> : null}{" "}
-          Afterwards the desk can no longer pay anyone, so it can only be closed once it holds no USDCx. The small amount of ADA in the desk itself stays behind.
+          Afterwards the desk can no longer pay anyone, so it can only be closed once it holds no {currencies.map((c) => c.symbol).join(" or ")}. The small amount of ADA in the desk itself stays behind.
         </p>
       </div>
       {v && !v.ok && <span className="help">{v.why}</span>}
