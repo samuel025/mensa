@@ -3,6 +3,7 @@ import type { DeployState } from "@mensa/deploy/deploy";
 import type { NewDeskForm } from "@mensa/deploy/selfServe";
 
 import { api } from "./api";
+import { saveDeskMeta } from "./deployment";
 import { builderProvider } from "./provider";
 import type { Wallet } from "./wallet";
 
@@ -112,6 +113,7 @@ export async function publishDesk(record: DeploymentRecord, progress: InProgress
   const named = Object.entries(progress.names).map(([address, name]) => [address, name.trim() === "You" ? "Administrator" : name] as const);
   // Screens look a person up by address or by key hash, so save both.
   const saves = named.flatMap(([address, name]) => [[address, name], ...(keyOf.has(address) ? [[keyOf.get(address) as string, name]] : [])]);
+  saveDeskMeta(wallet, { name: progress.name, labels: Object.fromEntries(saves) });
   await Promise.allSettled(saves.map(([key, name]) => api.setLabelFor(wallet, key, name)));
   clearInProgress();
 }

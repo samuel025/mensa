@@ -14,6 +14,7 @@ import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
 import { CreateDesk } from "./Desk";
+import { Restore } from "./Restore";
 
 // Where a person lands. What they see depends on who they are: the wallet they
 // connected is compared with the desk's administrator and approvers.
@@ -26,6 +27,7 @@ export function HomePage({ wallet }: { wallet: Wallet | null }) {
   const desk = desks.value?.find((d) => d.id === localStorage.getItem(SEL)) ?? desks.value?.[0];
   if (desks.loading) return <Shell><Loading /></Shell>;
   if (desks.error) return <Shell><ErrorNotice error={desks.error} /></Shell>;
+  if (!desk && !isDemoDesk()) return <Shell><Restore onDone={() => void desks.reload()} /></Shell>;
   if (!desk) return <Shell><CreateDesk onDone={(d) => (localStorage.setItem(SEL, d.id), void desks.reload())} /></Shell>;
   return <Home desk={desk} wallet={wallet} />;
 }

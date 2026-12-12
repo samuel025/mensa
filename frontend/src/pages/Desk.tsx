@@ -5,7 +5,7 @@ import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { api, type DeskRecord, type InvoiceStatus, type InvoiceView } from "../lib/api";
-import { deployment } from "../lib/deployment";
+import { deployment, isDemoDesk } from "../lib/deployment";
 import { useDirectory } from "../lib/directory";
 import { short, timeUntil, units } from "../lib/format";
 import { loadLiveDeskCached } from "../lib/liveDesk";
@@ -13,6 +13,7 @@ import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
 import { STATUS_WORD } from "../lib/words";
+import { Restore } from "./Restore";
 
 const SEL = "mensa.desk";
 
@@ -27,6 +28,7 @@ export function DeskPage({ wallet }: { wallet: Wallet | null }) {
 
   if (desks.loading) return <Shell><Loading /></Shell>;
   if (desks.error) return <Shell><ErrorNotice error={desks.error} /></Shell>;
+  if (!desk && !isDemoDesk()) return <Shell><Restore onDone={() => void desks.reload()} /></Shell>;
   if (!desk) return <Shell><CreateDesk onDone={(d) => (localStorage.setItem(SEL, d.id), setPicked(d.id), void desks.reload())} /></Shell>;
 
   return <Dashboard desk={desk} wallet={wallet} invoices={invoices} />;

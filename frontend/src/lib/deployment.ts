@@ -54,6 +54,26 @@ export async function fetchPublishedDesk(wallet: string): Promise<{ record: Depl
   }
 }
 
+/** Display details kept in this browser so a desk can be put back on the server if the server forgets it. */
+export type DeskMeta = { name: string; labels: Record<string, string> };
+const META = "mensa.deskMeta";
+export function saveDeskMeta(wallet: string, meta: DeskMeta): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(META) ?? "{}") as Record<string, DeskMeta>;
+    all[wallet] = meta;
+    localStorage.setItem(META, JSON.stringify(all));
+  } catch {
+    // Only a convenience; losing it just means the desk gets a plain name when restored.
+  }
+}
+export function readDeskMeta(wallet: string): DeskMeta | null {
+  try {
+    return (JSON.parse(localStorage.getItem(META) ?? "{}") as Record<string, DeskMeta>)[wallet] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Remember a record in this browser, so the desk opens without the backend. */
 export function rememberDesk(record: DeploymentRecord): void {
   const all = readRecords();
