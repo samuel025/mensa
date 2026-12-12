@@ -10,7 +10,7 @@ Status: deployed and used on the Cardano preprod test network, and tested end to
 
 ## Team
 
-Samuel ([@samuel025](https://github.com/samuel025)). Add the other team members here before submitting.
+Solo entry: Samuel ([@samuel025](https://github.com/samuel025)).
 
 ## What is new and what is borrowed
 

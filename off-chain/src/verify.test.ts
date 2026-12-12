@@ -87,9 +87,9 @@ describe("verifyPayment", () => {
 });
 
 describe("verifyPayment on a deposit", () => {
-  // A real deposit into the current preprod desk: a wallet with none of the desk's keys paid 40 USDCx
+  // A real deposit into the mock-token preprod desk: a wallet with none of the desk's keys paid 40 USDCx
   // against a payment request.
-  const current = JSON.parse(readFileSync(new URL("../../deployments/preprod.json", import.meta.url), "utf8"));
+  const current = JSON.parse(readFileSync(new URL("../../deployments/archive/preprod-mock-desk.json", import.meta.url), "utf8"));
   const ctx = contextFromRecord(current);
   const DEP = "6eaf272392b0aba59f64f0491719402aea53dd7eafce9cf8262957855849e93f";
   const fetchOf = (tx: unknown) => (async () => new Response(JSON.stringify(tx), { status: 200 })) as unknown as typeof fetch;

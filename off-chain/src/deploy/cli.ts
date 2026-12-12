@@ -142,7 +142,8 @@ async function deploy() {
       maxFeeLovelace: 3_000_000,
       feeBps: 50,
       applyDelayMs: 3_600_000,
-      depositUnits: 1_000 * 1_000_000,
+      // A mock token is minted in any amount; an existing one is limited to what the admin holds (DEPOSIT_USDCX).
+      depositUnits: Math.round(Number(process.env.DEPOSIT_USDCX ?? (asset ? 0 : 1_000)) * 1_000_000),
       depositLovelace: 100_000_000n,
     },
     state,
