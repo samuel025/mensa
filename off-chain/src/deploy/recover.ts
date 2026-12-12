@@ -23,6 +23,22 @@ export async function storageOutputs(record: DeploymentRecord, provider: Reader)
   return found;
 }
 
+/**
+ * Closing ends the desk's ability to pay, so money still in it would be left behind.
+ * Refuses while the wallet holds the payment token, and also when the wallet cannot
+ * be read: not knowing is not the same as empty.
+ */
+export async function assertDeskEmpty(record: DeploymentRecord, provider: Reader): Promise<void> {
+  const nft = record.wallet.hash + record.wallet.tokenName;
+  const wallet = (await provider.fetchAddressUTxOs(record.wallet.address)).find((u) => u.output.amount.some((a) => a.unit === nft));
+  if (!wallet) throw new Error("The desk's wallet could not be read from the network, so it was not closed. Try again in a moment.");
+  const held = BigInt(wallet.output.amount.find((a) => a.unit === record.asset.unit)?.quantity ?? "0");
+  if (held > 0n) {
+    const amount = Number(held) / 10 ** record.asset.decimals;
+    throw new Error(`This desk still holds ${amount} USDCx. Pay it out before closing, or it will be left behind.`);
+  }
+}
+
 /** An unsigned transaction that returns the stored outputs' ADA to the administrator. */
 export async function buildRecoverStorage(opts: {
   record: DeploymentRecord;
@@ -30,6 +46,7 @@ export async function buildRecoverStorage(opts: {
   admin: { address: string; utxos: UTxO[] };
 }): Promise<{ tx: string; recovered: bigint; outputs: number }> {
   const { record, provider, admin } = opts;
+  await assertDeskEmpty(record, provider);
   const outputs = await storageOutputs(record, provider);
   if (outputs.length === 0) throw new Error("The desk's stored scripts are already gone; there is nothing to take back.");
   const script = serializeNativeScript(storageScript(record.roles.admin.keyHash), undefined, record.networkId).scriptCbor as string;

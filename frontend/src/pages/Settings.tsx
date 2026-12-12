@@ -420,7 +420,15 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
   }
 
   const v = held.value;
-  const blocked = !wallet ? "Connect the administrator's wallet to do this." : !isAdmin ? "Only the administrator can close the desk." : null;
+  const holding = live.status.balance;
+  const blocked =
+    holding > 0n
+      ? `This desk still holds ${units(holding)} USDCx. Pay it out before closing, or it will be left behind.`
+      : !wallet
+        ? "Connect the administrator's wallet to do this."
+        : !isAdmin
+          ? "Only the administrator can close the desk."
+          : null;
   return (
     <div className="card" style={{ display: "grid", gap: 14 }}>
       <div>
@@ -428,7 +436,7 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
         <p className="subtle">
           When a desk is no longer wanted, the administrator can take back the ADA that stores its rules on the network.{" "}
           {v?.ok ? <b>About {(Number(v.lovelace) / 1e6).toFixed(1)} ADA comes back.</b> : null}{" "}
-          Afterwards the desk can no longer pay anyone. Move any money out first.
+          Afterwards the desk can no longer pay anyone, so it can only be closed once it holds no USDCx. The small amount of ADA in the desk itself stays behind.
         </p>
       </div>
       {v && !v.ok && <span className="help">{v.why}</span>}
@@ -441,7 +449,7 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
             <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand this ends the desk and cannot be undone.
           </label>
           <div>
-            <button className="btn btn-lg" disabled={busy || !sure || Boolean(blocked)} onClick={() => void recover()}>
+            <button className="btn btn-lg" disabled={busy || !sure || blocked !== null} onClick={() => void recover()}>
               {busy ? "Waiting for your wallet…" : "Take back the deposit and close"}
             </button>
           </div>
