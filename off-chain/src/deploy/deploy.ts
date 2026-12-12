@@ -62,6 +62,8 @@ export type DeployContext = {
   threshold: number;
   /** An existing payment token; omit to mint a mock one of the same shape. */
   asset?: { policy: string; name: string };
+  /** Further currencies for the same desk, each with its own cap; omit `asset` to mint a mock one under `mockName`. */
+  moreCurrencies?: { asset?: { policy: string; name: string }; mockName?: string; capUnits: number; depositUnits: number }[];
   params: {
     tokenCapUnits: number;
     tokenCapIntervalMs: number;
@@ -85,6 +87,7 @@ export type DeployContext = {
 
 export type DeployState = Partial<{
   token: { policy: string; name: string; tx?: string };
+  moreTokens: { policy: string; name: string; tx?: string }[];
   /** A self-serve deploy first splits the funder's coins into two seeds; this is that transaction. */
   prepTx: string;
   settingsSeed: { txHash: string; outputIndex: number };
@@ -133,7 +136,7 @@ export async function waitUntilSpendable(provider: Pick<DeployContext["provider"
 }
 
 /** Mint a mock stablecoin: a native-script policy only the admin can use. */
-async function mintMockToken(ctx: DeployContext, units: number) {
+async function mintMockToken(ctx: DeployContext, units: number, name = TOKEN_NAME) {
   const { admin } = ctx.accounts;
   const forge = ForgeScript.withOneSignature(admin.address);
   const policy = resolveScriptHash(forge);
@@ -141,13 +144,13 @@ async function mintMockToken(ctx: DeployContext, units: number) {
     fetcher: ctx.txServices.fetcher,
     submitter: ctx.txServices.submitter,
   })
-    .mint(String(units), policy, TOKEN_NAME)
+    .mint(String(units), policy, name)
     .mintingScript(forge)
     .changeAddress(admin.address)
     .selectUtxosFrom(await admin.wallet.getUtxos())
     .complete();
   const hash = await submit(ctx, admin, tx);
-  return { policy, name: TOKEN_NAME, tx: hash };
+  return { policy, name, tx: hash };
 }
 
 const ref = (u: UTxO) => ({ txHash: u.input.txHash, outputIndex: u.input.outputIndex });
@@ -175,6 +178,22 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
   }
   const token = state.token;
   const unit = token.policy + token.name;
+
+  const extras = ctx.moreCurrencies ?? [];
+  state.moreTokens ??= [];
+  while (state.moreTokens.length < extras.length) {
+    const extra = extras[state.moreTokens.length];
+    if (extra.asset) {
+      state.moreTokens.push({ ...extra.asset });
+    } else {
+      if (!extra.mockName) throw new Error("a further currency needs an existing token or a name for a mock one");
+      log(`minting the mock ${extra.mockName} token`);
+      const hex = [...extra.mockName].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+      state.moreTokens.push(await mintMockToken(ctx, extra.depositUnits * 2, hex));
+    }
+    await save();
+  }
+  const moreTokens = state.moreTokens.slice(0, extras.length);
 
   // 2. Settings: the approver set and threshold.
   if (!state.settingsSeed) {
@@ -240,6 +259,9 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     payerAddresses: approvers.map((a) => a.address),
     asset: { policy: token.policy, name: token.name },
     tokenCap: { interval: p.tokenCapIntervalMs, maxSpend: p.tokenCapUnits },
+    ...(extras.length > 0
+      ? { moreCurrencies: moreTokens.map((t, i) => ({ asset: { policy: t.policy, name: t.name }, tokenCap: { interval: p.tokenCapIntervalMs, maxSpend: extras[i].capUnits } })) }
+      : {}),
     adaCap: { interval: p.tokenCapIntervalMs, maxSpend: p.adaCapLovelace },
     maxFee: p.maxFeeLovelace,
     feeBps: p.feeBps,
@@ -303,6 +325,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     log("depositing into the wallet");
     const deposit: Asset[] = [
       ...(p.depositUnits > 0 ? [{ unit, quantity: String(p.depositUnits) }] : []),
+      ...moreTokens.flatMap((t, i) => (extras[i].depositUnits > 0 ? [{ unit: t.policy + t.name, quantity: String(extras[i].depositUnits) }] : [])),
       { unit: "lovelace", quantity: p.depositLovelace.toString() },
     ];
     const tx = await ctx.build(admin, deskDepositParts({ refs, walletUtxo: minted, datum: initialDatum, deposit }));
@@ -315,6 +338,9 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     networkId: ctx.networkId,
     createdAt: new Date().toISOString(),
     asset: { policy: token.policy, name: token.name, unit, mock: !ctx.asset, decimals: 6 },
+    ...(extras.length > 0
+      ? { moreAssets: moreTokens.map((t, i) => ({ policy: t.policy, name: t.name, unit: t.policy + t.name, mock: !extras[i].asset, decimals: 6 })) }
+      : {}),
     roles: {
       admin: { address: admin.address, keyHash: admin.keyHash },
       approvers: approvers.map((a) => ({ address: a.address, keyHash: a.keyHash })),

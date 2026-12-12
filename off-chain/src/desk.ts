@@ -36,10 +36,16 @@ export type DeskConfig = {
   treasuryAddress: string;
   /** Addresses that fund fees and take change; listed so the chain accepts them. */
   payerAddresses: string[];
-  /** The one stablecoin the wallet may move. */
+  /** The main stablecoin the wallet may move. */
   asset: { policy: string; name: string };
   /** Per-period cap on that stablecoin, in token units. */
   tokenCap: { interval: number; maxSpend: number; previous?: string };
+  /**
+   * Further stablecoins the same wallet may move, each with its own cap and its
+   * own fee rule. Absent for a single-currency desk, whose scripts are then
+   * exactly what they were before this field existed.
+   */
+  moreCurrencies?: CurrencyConfig[];
   /** Per-period cap on ADA leaving the wallet, in lovelace. */
   adaCap: { interval: number; maxSpend: number };
   /** Highest transaction fee (lovelace) a spend may pay. */
@@ -48,10 +54,36 @@ export type DeskConfig = {
   feeBps: number;
 };
 
+export type CurrencyConfig = {
+  asset: { policy: string; name: string };
+  tokenCap: { interval: number; maxSpend: number; previous?: string };
+};
+
+/** The main currency plus one more: what has been measured to fit in one transaction. */
+export const MAX_CURRENCIES = 2;
+
+/** Every currency of a desk, the main one first. */
+export function currencyConfigs(config: DeskConfig): CurrencyConfig[] {
+  return [{ asset: config.asset, tokenCap: config.tokenCap }, ...(config.moreCurrencies ?? [])];
+}
+
+/** The keys under which the `index`th currency's two rules appear in `Desk.hashes`. */
+export function currencyRuleKeys(index: number): { tokenCap: string; treasuryFee: string } {
+  const n = index === 0 ? "" : String(index + 1);
+  return { tokenCap: `tokenCap${n}`, treasuryFee: `treasuryFee${n}` };
+}
+
 export type DeskState = {
   token: AssetPeriodState;
   ada: AssetPeriodState;
+  /** States of the further currencies' caps, in the order of `moreCurrencies`. */
+  more?: AssetPeriodState[];
 };
+
+/** The token cap state of the `index`th currency. */
+export function tokenState(state: DeskState, index: number): AssetPeriodState {
+  return index === 0 ? state.token : (state.more?.[index - 1] ?? INITIAL_ASSET_PERIOD_STATE);
+}
 
 export const INITIAL_DESK_STATE: DeskState = {
   token: INITIAL_ASSET_PERIOD_STATE,
@@ -69,8 +101,11 @@ export type Desk = {
     feeCap: PlutusScript;
     treasuryFee: PlutusScript;
   };
+  /** The cap and fee rules of each further currency. */
+  more: { tokenCap: PlutusScript; treasuryFee: PlutusScript }[];
   /** All spender scripts as a list, in a stable order. */
   all: PlutusScript[];
+  /** One entry per script; further currencies add `tokenCap2`, `treasuryFee2`. */
   hashes: {
     recipients: string;
     assets: string;
@@ -78,12 +113,13 @@ export type Desk = {
     adaCap: string;
     feeCap: string;
     treasuryFee: string;
+    [furtherCurrencyRule: string]: string;
   };
 };
 
 const hashOf = (s: PlutusScript) => resolveScriptHash(s.code, s.version);
 
-/** Build the six delegated scripts for a desk. Pure: no chain access. */
+/** Build the delegated scripts for a desk: six, plus two per further currency. Pure: no chain access. */
 export function buildDesk(config: DeskConfig): Desk {
   const wallet = { kind: "script" as const, hash: config.walletHash };
   // Sorted, so the same set of addresses always gives the same script hash.
@@ -95,7 +131,13 @@ export function buildDesk(config: DeskConfig): Desk {
       FEE_ESTIMATION_CHANGE_ADDRESS,
     ]),
   ].sort();
-  const allowedAssets: AssetList = [[config.asset.policy, [config.asset.name]]];
+  const currencies = currencyConfigs(config);
+  if (currencies.length > MAX_CURRENCIES) throw new Error(`a desk holds at most ${MAX_CURRENCIES} currencies`);
+  if (new Set(currencies.map((c) => c.asset.policy + c.asset.name)).size !== currencies.length) throw new Error("a currency is listed twice");
+  // Grouped by policy and sorted: the ledger's own order, so the same currencies always give the same script.
+  const byPolicy = new Map<string, string[]>();
+  for (const { asset } of currencies) byPolicy.set(asset.policy, [...(byPolicy.get(asset.policy) ?? []), asset.name]);
+  const allowedAssets: AssetList = [...byPolicy.keys()].sort().map((p) => [p, byPolicy.get(p)!.sort()]);
 
   const recipients = fullRecipientAllowListScript({
     wallet,
@@ -136,18 +178,46 @@ export function buildDesk(config: DeskConfig): Desk {
     feeBps: config.feeBps,
   });
 
+  const more = currencies.slice(1).map((c) => ({
+    tokenCap: assetSpendingPeriodLimitScript({
+      walletHash: config.walletHash,
+      walletTokenName: config.walletTokenName,
+      assetPolicy: c.asset.policy,
+      assetName: c.asset.name,
+      interval: c.tokenCap.interval,
+      maxSpend: c.tokenCap.maxSpend,
+      previous: c.tokenCap.previous,
+    }),
+    treasuryFee: treasuryFeeScript({
+      walletHash: config.walletHash,
+      walletTokenName: config.walletTokenName,
+      treasuryAddress: config.treasuryAddress,
+      assetPolicy: c.asset.policy,
+      assetName: c.asset.name,
+      feeBps: config.feeBps,
+    }),
+  }));
+
+  const hashes: Desk["hashes"] = {
+    recipients: hashOf(recipients),
+    assets: hashOf(assets),
+    tokenCap: hashOf(tokenCap),
+    adaCap: hashOf(adaCap),
+    feeCap: hashOf(feeCap),
+    treasuryFee: hashOf(treasuryFee),
+  };
+  more.forEach((m, i) => {
+    const keys = currencyRuleKeys(i + 1);
+    hashes[keys.tokenCap] = hashOf(m.tokenCap);
+    hashes[keys.treasuryFee] = hashOf(m.treasuryFee);
+  });
+
   return {
     config,
     scripts: { recipients, assets, tokenCap, adaCap, feeCap, treasuryFee },
-    all: [recipients, assets, tokenCap, adaCap, feeCap, treasuryFee],
-    hashes: {
-      recipients: hashOf(recipients),
-      assets: hashOf(assets),
-      tokenCap: hashOf(tokenCap),
-      adaCap: hashOf(adaCap),
-      feeCap: hashOf(feeCap),
-      treasuryFee: hashOf(treasuryFee),
-    },
+    more,
+    all: [recipients, assets, tokenCap, adaCap, feeCap, treasuryFee, ...more.flatMap((m) => [m.tokenCap, m.treasuryFee])],
+    hashes,
   };
 }
 
@@ -167,6 +237,13 @@ export function deskDatum(desk: Desk, state: DeskState): WalletDatum {
       },
       { scriptHash: desk.hashes.feeCap, data: 0 },
       { scriptHash: desk.hashes.treasuryFee, data: 0 },
+      ...desk.more.flatMap((_, i) => {
+        const keys = currencyRuleKeys(i + 1);
+        return [
+          { scriptHash: desk.hashes[keys.tokenCap], data: assetPeriodStateToData(tokenState(state, i + 1)) },
+          { scriptHash: desk.hashes[keys.treasuryFee], data: 0 },
+        ];
+      }),
     ],
     depositors: [],
   };

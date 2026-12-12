@@ -1,6 +1,6 @@
 import { deserializeDatum, type PartEntry, TxBuilder, type UTxO } from "@meshsdk/core";
 
-import type { Desk, DeskState } from "../desk.js";
+import { currencyConfigs, currencyRuleKeys, type Desk, type DeskState } from "../desk.js";
 import { periodEnd } from "../assetPeriodLimit.js";
 import { buildDepositParts } from "../deposit.js";
 import { buildPaymentParts } from "../payment.js";
@@ -25,7 +25,9 @@ export function readDeskState(desk: Desk, walletUtxo: UTxO): DeskState {
     if (!fields || fields.length < 2) throw new Error(`the wallet datum has no period state for script ${hash}`);
     return { period: Number(fields[0].int), accSpend: Number(fields[1].int) };
   };
-  return { token: stateOf(desk.hashes.tokenCap), ada: stateOf(desk.hashes.adaCap) };
+  const state: DeskState = { token: stateOf(desk.hashes.tokenCap), ada: stateOf(desk.hashes.adaCap) };
+  if (desk.more.length > 0) state.more = desk.more.map((_, i) => stateOf(desk.hashes[currencyRuleKeys(i + 1).tokenCap]));
+  return state;
 }
 
 /** The script hashes the wallet datum currently lists, one per rule. */
@@ -45,6 +47,8 @@ export type BuildPaymentInput = {
   feeBpsOverride?: number;
   /** Token units (6 decimals) paid to the supplier; the fee is added on top. */
   amount: number;
+  /** Which of the desk's currencies to pay in; the main one if omitted. */
+  unit?: string;
   invoiceHash: string;
   invoiceId: string;
   /** Key hashes that will sign; at least the Settings threshold. */
@@ -98,7 +102,7 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
   }
   const validFrom = (input.now ?? Date.now()) - VALID_FROM_SLACK_MS;
   const fit = windowWithinPeriods(validFrom, input.windowMs + VALID_FROM_SLACK_MS, [
-    record.desk.config.tokenCap.interval,
+    ...currencyConfigs(record.desk.config).map((c) => c.tokenCap.interval),
     record.desk.config.adaCap.interval,
   ]);
   if (!fit) {
@@ -112,6 +116,7 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
     currentState: readDeskState(loaded.desk, walletUtxo),
     supplierAddress: input.supplierAddress,
     amount: input.amount,
+    unit: input.unit,
     feeBps: input.feeBpsOverride ?? record.desk.config.feeBps,
     invoiceHash: input.invoiceHash,
     invoiceId: input.invoiceId,
@@ -132,6 +137,8 @@ const RULE_NAMES: Record<string, string> = {
   adaCap: "ADA spending cap",
   feeCap: "network-fee ceiling",
   treasuryFee: "treasury fee",
+  tokenCap2: "spending cap for the second currency",
+  treasuryFee2: "treasury fee for the second currency",
 };
 
 /**
@@ -154,6 +161,8 @@ export type BuildDepositInput = {
   provider: Reader & ConstructorParameters<typeof TxBuilder>[0]["provider"];
   /** Token units in the smallest unit (6 decimals). */
   amount: bigint;
+  /** Which of the desk's currencies; the main one if omitted. */
+  unit?: string;
   requestId: string;
   reference: string;
   /** Whoever pays: their address and spendable outputs. Needs no key of the desk. */
@@ -175,6 +184,7 @@ export async function buildDeposit(input: BuildDepositInput): Promise<{ tx: stri
     walletUtxo,
     currentState: readDeskState(loaded.desk, walletUtxo),
     amount: input.amount,
+    unit: input.unit,
     requestId: input.requestId,
     reference: input.reference,
   });

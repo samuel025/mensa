@@ -18,7 +18,7 @@ import { currentWalletUtxo, settingsUtxo as settingsUtxoOf } from "./chain.js";
 import { type DeployState, runDeploy } from "./deploy.js";
 import { buildRecoverStorage, storageOutputs } from "./recover.js";
 import { deployDesk, type NewDeskForm, storageAddress } from "./selfServe.js";
-import { readDeskState } from "./build.js";
+import { readDeskState, refusingRule } from "./build.js";
 import {
   applyDeskVersion,
   buildRulesChange,
@@ -29,7 +29,7 @@ import {
   resolveLiveDesk,
   versionAfter,
 } from "./versions.js";
-import { loadDeployment, type DeploymentRecord } from "./record.js";
+import { currenciesOf, loadDeployment, type DeploymentRecord } from "./record.js";
 import { walletUpdatePermissionsParts } from "@contracts-library/meshjs";
 import { deskDatum, INITIAL_DESK_STATE } from "../desk.js";
 import { withChanges } from "../supplierChange.js";
@@ -406,5 +406,88 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     ).rejects.toThrow(/holds 60 test ADA/);
     expect(state.prepTx).toBeUndefined();
   });
-});
 
+  it("holds two currencies in one wallet: each pays under its own cap and fee", async () => {
+    const [admin, a1, a2, a3, requester, treasury, supplier, refHolder] = [
+      await fundedAccount(provider),
+      await fundedAccount(provider),
+      await fundedAccount(provider),
+      await fundedAccount(provider),
+      await fundedAccount(provider),
+      await fundedAccount(provider),
+      await fundedAccount(provider),
+      await fundedAccount(provider),
+    ];
+    const record = await runDeploy({
+      network: "devnet",
+      networkId: 0,
+      provider,
+      build: (payer, parts, utxos) => buildWith(provider, payer as typeof admin, parts, utxos),
+      txServices: { fetcher: provider, submitter: provider },
+      accounts: { admin, approvers: [a1, a2, a3], requester, treasury, suppliers: [supplier], refHolder },
+      threshold: 2,
+      moreCurrencies: [{ mockName: "tEUR", capUnits: 80 * UNIT, depositUnits: 300 * UNIT }],
+      params: {
+        tokenCapUnits: 500 * UNIT,
+        tokenCapIntervalMs: Math.round(1_000_000 * slots.slotLength),
+        adaCapLovelace: 50_000_000,
+        maxFeeLovelace: 3_000_000,
+        feeBps: 50,
+        applyDelayMs: 4_000,
+        depositUnits: 500 * UNIT,
+        depositLovelace: 100_000_000n,
+      },
+      state: {},
+      save: () => {},
+      log: () => {},
+    });
+    const [usd, eur] = currenciesOf(record);
+    expect([usd.symbol, eur.symbol]).toEqual(["USDCx", "tEUR"]);
+    expect(record.references.desk).toHaveLength(8);
+    const loaded = loadDeployment(JSON.parse(JSON.stringify(record)) as DeploymentRecord);
+    expect(loaded.desk.hashes).toEqual(record.desk.hashes);
+
+    const pay = async (unit: string, amount: number, feeBps = 50) => {
+      const walletUtxo = await currentWalletUtxo(provider, record);
+      const settingsUtxo = await settingsUtxoOf(provider, record);
+      const slot = unixTimeToEnclosingSlot(await chainNowMs(), slots);
+      const built = buildPaymentParts({
+        desk: loaded.desk,
+        refs: loaded.refs,
+        walletUtxo,
+        settingsUtxo,
+        currentState: readDeskState(loaded.desk, walletUtxo),
+        supplierAddress: supplier.address,
+        unit,
+        amount,
+        feeBps,
+        invoiceHash: "cd".repeat(32),
+        invoiceId: "INV-2C",
+        signers: [a1.keyHash, a2.keyHash],
+        validFrom: slots.zeroTime + (slot - slots.zeroSlot) * slots.slotLength,
+        windowMs: 100 * slots.slotLength,
+      });
+      let tx = await buildWith(provider, a1, built.parts);
+      for (const s of [a1, a2]) tx = await s.wallet.signTx(tx, true);
+      const hash = await a1.wallet.submitTx(tx);
+      await waitForTx(provider, hash);
+      const redeemers = (await (await fetch(`${process.env.INDEXER_URL}txs/${hash}/redeemers`)).json()) as { unit_mem: string; unit_steps: string }[];
+      const info = (await (await fetch(`${process.env.INDEXER_URL}txs/${hash}`)).json()) as { fees: string };
+      console.log("cost", { fee: info.fees, scripts: redeemers.length, mem: redeemers.reduce((n, r) => n + Number(r.unit_mem), 0), steps: redeemers.reduce((n, r) => n + Number(r.unit_steps), 0) });
+      return { bytes: tx.length / 2 };
+    };
+
+    const first = await pay(eur.unit, 50 * UNIT);
+    const second = await pay(usd.unit, 100 * UNIT);
+    console.log("two-currency payment bytes", first.bytes, second.bytes);
+    const after = readDeskState(loaded.desk, await currentWalletUtxo(provider, record));
+    expect(after.token.accSpend).toBe(100 * UNIT + UNIT / 2);
+    expect(after.more?.[0].accSpend).toBe(50 * UNIT + UNIT / 4);
+
+    // The euro cap is its own: 80 a period, 50.25 used, though the dollar cap has room.
+    const refusedBy = async (p: Promise<unknown>) => refusingRule(await p.then(() => "accepted", (e) => String(e?.message ?? JSON.stringify(e))), record);
+    expect(await refusedBy(pay(eur.unit, 40 * UNIT))).toBe("spending cap for the second currency");
+    // And its fee rule is its own too.
+    expect(await refusedBy(pay(eur.unit, 10 * UNIT, 0))).toBe("treasury fee for the second currency");
+  }, 600_000);
+});

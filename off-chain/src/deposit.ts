@@ -1,6 +1,6 @@
 import { type Asset, metadata, type PartEntry, type UTxO } from "@meshsdk/core";
 
-import { type Desk, type DeskState, deskDatum } from "./desk.js";
+import { currencyConfigs, type Desk, type DeskState, deskDatum } from "./desk.js";
 import { deskDepositParts, type DeskRefs } from "./deskParts.js";
 
 import { DEPOSIT_LABEL } from "./receipt.js";
@@ -15,6 +15,8 @@ export type DepositRequest = {
   currentState: DeskState;
   /** Payment-token units (smallest unit) to add. */
   amount: bigint;
+  /** Which of the desk's currencies; the main one if omitted. */
+  unit?: string;
   /** The payment request this settles, and the invoice number shown to people. */
   requestId: string;
   reference: string;
@@ -27,7 +29,10 @@ export type DepositRequest = {
  */
 export function buildDepositParts(req: DepositRequest): PartEntry[] {
   if (req.amount <= 0n) throw new Error("the deposit must be more than zero");
-  const deposit: Asset[] = [{ unit: req.desk.config.asset.policy + req.desk.config.asset.name, quantity: req.amount.toString() }];
+  const units = currencyConfigs(req.desk.config).map((c) => c.asset.policy + c.asset.name);
+  const unit = req.unit ?? units[0];
+  if (!units.includes(unit)) throw new Error("this desk does not hold that currency");
+  const deposit: Asset[] = [{ unit, quantity: req.amount.toString() }];
   return [
     ...deskDepositParts({ walletUtxo: req.walletUtxo, datum: deskDatum(req.desk, req.currentState), deposit, refs: req.refs }),
     metadata({ metadataLabel: DEPOSIT_LABEL, value: { id: req.requestId, ref: req.reference.slice(0, 60) } }),

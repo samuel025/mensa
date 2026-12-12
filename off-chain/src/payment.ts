@@ -7,7 +7,7 @@ import {
 } from "@meshsdk/core";
 
 import { nextAssetPeriodState } from "./assetPeriodLimit.js";
-import { type Desk, deskDatum, type DeskState } from "./desk.js";
+import { currencyConfigs, type Desk, deskDatum, type DeskState, tokenState } from "./desk.js";
 import { type DeskRefs, deskSpendParts } from "./deskParts.js";
 
 import { RECEIPT_LABEL } from "./receipt.js";
@@ -27,6 +27,8 @@ export type PaymentRequest = {
   supplierAddress: string;
   /** Token units paid to the supplier (the fee is added on top). */
   amount: number;
+  /** Which of the desk's currencies to pay in, as policy id + asset name; the main one if omitted. */
+  unit?: string;
   /** Fee in basis points, taken on top of `amount` (50 = 0.5%). */
   feeBps: number;
   /** SHA-256 of the invoice file, 64 hex characters. */
@@ -76,8 +78,13 @@ export function buildPaymentParts(req: PaymentRequest): {
 } {
   const { desk } = req;
   const fee = feeFor(req.amount, req.feeBps);
-  const unit = desk.config.asset.policy + desk.config.asset.name;
+  const currencies = currencyConfigs(desk.config);
+  const unit = req.unit ?? currencies[0].asset.policy + currencies[0].asset.name;
+  const paid = currencies.findIndex((c) => c.asset.policy + c.asset.name === unit);
+  if (paid < 0) throw new Error("this desk does not hold that currency");
   const total = req.amount + fee;
+  // Every cap runs on every spend, so every state moves to the current period; only the paid one grows.
+  const capAfter = (i: number) => nextAssetPeriodState(tokenState(req.currentState, i), req.validFrom, currencies[i].tokenCap.interval, i === paid ? total : 0);
 
   const supplierPayout: Asset[] = [
     { unit, quantity: String(req.amount) },
@@ -91,12 +98,8 @@ export function buildPaymentParts(req: PaymentRequest): {
   const nonZero = (a: Asset[]) => a.filter((x) => BigInt(x.quantity) > 0n);
 
   const nextState: DeskState = {
-    token: nextAssetPeriodState(
-      req.currentState.token,
-      req.validFrom,
-      desk.config.tokenCap.interval,
-      total,
-    ),
+    token: capAfter(0),
+    ...(currencies.length > 1 ? { more: currencies.slice(1).map((_, i) => capAfter(i + 1)) } : {}),
     ada: nextAssetPeriodState(
       req.currentState.ada,
       req.validFrom,

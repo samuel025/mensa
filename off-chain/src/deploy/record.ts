@@ -6,7 +6,7 @@ import {
 } from "@contracts-library/meshjs";
 import type { PlutusScript } from "@meshsdk/core";
 
-import { buildDesk, type Desk, type DeskConfig } from "../desk.js";
+import { buildDesk, currencyConfigs, type CurrencyConfig, type Desk, type DeskConfig } from "../desk.js";
 import type { DeskRefs } from "../deskParts.js";
 
 // The deployment record: everything needed to find and rebuild a deployed desk
@@ -15,12 +15,39 @@ import type { DeskRefs } from "../deskParts.js";
 
 export type OutRef = { txHash: string; outputIndex: number };
 
+export type RecordAsset = { policy: string; name: string; unit: string; mock: boolean; decimals: number };
+
+export type Currency = RecordAsset & {
+  /** What to call it: the token's asset name read as text. Anyone can reuse a name, so `unit` is what identifies it. */
+  symbol: string;
+  tokenCap: CurrencyConfig["tokenCap"];
+};
+
+/** The asset name as text when it is short printable ASCII, else a generic word. */
+export function symbolOf(assetName: string): string {
+  const text = (assetName.match(/../g) ?? []).map((h) => String.fromCharCode(parseInt(h, 16))).join("");
+  return /^[A-Za-z0-9._-]{1,12}$/.test(text) ? text : "tokens";
+}
+
+/** Every currency of a desk, the main one first. */
+export function currenciesOf(r: DeploymentRecord): Currency[] {
+  const assets = [r.asset, ...(r.moreAssets ?? [])];
+  return currencyConfigs(r.desk.config).map((c, i) => {
+    const a = assets[i];
+    if (!a || a.unit !== c.asset.policy + c.asset.name) throw new Error("the record's currencies do not match its desk");
+    return { ...a, symbol: symbolOf(a.name), tokenCap: c.tokenCap };
+  });
+}
+
 export type DeploymentRecord = {
   /** "preprod" for the public test network, "devnet" for a local rehearsal. */
   network: "preprod" | "devnet";
   networkId: 0 | 1;
   createdAt: string;
-  asset: { policy: string; name: string; unit: string; mock: boolean; decimals: number };
+  /** The main currency. */
+  asset: RecordAsset;
+  /** Further currencies, in the order of `desk.config.moreCurrencies`; absent for a single-currency desk. */
+  moreAssets?: RecordAsset[];
   roles: {
     admin: { address: string; keyHash: string };
     approvers: { address: string; keyHash: string }[];
@@ -78,6 +105,7 @@ export function loadDeployment(r: DeploymentRecord): LoadedDeployment {
     walletTokenName: r.wallet.tokenName,
     admin,
   });
+  currenciesOf(r);
   const desk = buildDesk(r.desk.config);
   const walletAddress = smartWalletScriptAddress(wallet, r.networkId);
   const settingsAddress = settingsScriptAddress(settings, r.networkId);
