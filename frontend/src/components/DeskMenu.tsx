@@ -1,8 +1,7 @@
 import { useState } from "react";
 
 import { api } from "../lib/api";
-import { committedDeployment, deployment, isDemoDesk, savedDesks, switchToDesk } from "../lib/deployment";
-import { short } from "../lib/format";
+import { committedDeployment, deployment, isDemoDesk, readDeskMeta, saveDeskMeta, savedDesks, switchToDesk } from "../lib/deployment";
 import { go } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
@@ -12,7 +11,8 @@ import type { Wallet } from "../lib/wallet";
 
 export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
   const [open, setOpen] = useState(false);
-  const current = useAsync(() => api.desks().then((d) => d[0]?.name ?? null).catch(() => null), []);
+  const current = useAsync(() => api.desks().then((d) => d[0] ?? null).catch(() => null), []);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const mine = useAsync(() => (wallet ? api.desksFor(wallet.keyHash).catch(() => []) : Promise.resolve([])), [wallet?.keyHash]);
   if (!deployment) return null;
 
@@ -22,14 +22,26 @@ export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
   for (const r of savedDesks()) known.set(r.wallet.address, { wallet: r.wallet.address, record: r, name: names.get(r.wallet.address) ?? null });
   for (const d of mine.value ?? []) known.set(d.wallet, { wallet: d.wallet, record: d.record, name: d.name });
   const others = [...known.values()].filter((d) => d.wallet !== here && d.wallet !== committedDeployment?.wallet.address);
-  const label = isDemoDesk() ? "Demo desk" : (current.value ?? short(here, 8, 4));
+  // A name made from the address (an earlier default) reads as noise, so it counts as unnamed.
+  const given = current.value?.name && !/^Desk addr/.test(current.value.name) ? current.value.name : null;
+  const label = isDemoDesk() ? "Demo desk" : (given ?? "My desk");
+
+  async function rename() {
+    const desk = current.value;
+    const name = renaming?.trim();
+    if (!desk || !name) return;
+    await api.renameDesk(desk.id, name);
+    const meta = readDeskMeta(here);
+    saveDeskMeta(here, { name, labels: meta?.labels ?? {} });
+    window.location.reload();
+  }
 
   return (
     <div style={{ position: "relative" }}>
       <button className="chip plain" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Switch desk">
         <span className="chip-text">
           <small>Desk</small>
-          <b>{label} ▾</b>
+          <b className="deskname">{label} ▾</b>
         </span>
       </button>
       {open && (
@@ -37,10 +49,22 @@ export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
           <div className="menu-head">
             <small>Your desks</small>
           </div>
-          {others.length === 0 && !isDemoDesk() ? null : null}
+          {!isDemoDesk() && current.value &&
+            (renaming === null ? (
+              <button className="menu-item" role="menuitem" onClick={() => setRenaming(given ?? "")}>
+                Rename “{label}”
+              </button>
+            ) : (
+              <form className="menu-head" style={{ gap: 8 }} onSubmit={(e) => (e.preventDefault(), void rename())}>
+                <input className="input" autoFocus maxLength={80} value={renaming} onChange={(e) => setRenaming(e.target.value)} placeholder="Desk name" aria-label="Desk name" />
+                <button className="btn btn-graphite btn-sm" type="submit" disabled={!renaming.trim()}>
+                  Save name
+                </button>
+              </form>
+            ))}
           {others.map((d) => (
             <button key={d.wallet} className="menu-item" role="menuitem" onClick={() => switchToDesk(d.record)}>
-              {d.name ?? short(d.wallet, 10, 4)}
+              {d.name && !/^Desk addr/.test(d.name) ? d.name : `Desk ending ${d.wallet.slice(-4)}`}
             </button>
           ))}
           {!isDemoDesk() && committedDeployment && (

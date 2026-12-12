@@ -146,6 +146,14 @@ export function createApp(deps: AppDeps) {
       }
       if (method === "GET" && seg.length === 2) return ok(await store.listDesks(walletOf(query, body)));
       if (method === "GET" && seg.length === 3) return ok(await deskOrFail(seg[2]));
+      // A display name only; nothing that moves money reads it.
+      if (method === "PUT" && seg.length === 3) {
+        const desk = await deskOrFail(seg[2]);
+        const name = str(body, "name", 80);
+        await store.renameDesk(desk.id, name);
+        await store.log(null, "desk_renamed", desk.id);
+        return ok({ ...desk, name });
+      }
     }
 
     // ------------------------------------------------------- labels

@@ -44,7 +44,9 @@ function WalletButton({ w }: { w: WalletState }) {
   const [open, setOpen] = useState(false);
   const { nameOf, roleOf } = useDirectory();
   if (w.wallet) {
-    const name = nameOf(w.wallet.keyHash);
+    const known = nameOf(w.wallet.keyHash);
+    // An unnamed key comes back as shortened hex, which means nothing to a person.
+    const name = known.includes("…") ? "Your wallet" : known;
     const role = roleOf(w.wallet.keyHash);
     return (
       <div style={{ position: "relative" }}>
@@ -184,7 +186,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
             </a>
           )}
           {inApp && !bare && <DeskMenu wallet={wallet.wallet} />}
-          {inApp && <span className="pill pill-test" title="Payments here use test money on the Cardano test network">Test network</span>}
+          {inApp && <span className="pill pill-test" title="Payments here use test money on the Cardano test network">Testnet</span>}
           {inApp ? (
             <WalletButton w={wallet} />
           ) : (

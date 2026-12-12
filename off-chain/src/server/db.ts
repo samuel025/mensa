@@ -293,6 +293,10 @@ export class Store {
     ]);
   }
 
+  async renameDesk(id: string, name: string): Promise<void> {
+    await this.db.run("UPDATE desks SET name = ? WHERE id = ?", [name, id]);
+  }
+
   async getDesk(id: string): Promise<Desk | undefined> {
     const r = (await this.db.all("SELECT * FROM desks WHERE id = ?", [id]))[0];
     return r && deskOf(r);

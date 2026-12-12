@@ -21,6 +21,8 @@ describe.each(engines)("the store on %s", (_name, make) => {
     await s.insertDesk({ id: "d1", wallet: W, name: "Rem co.", approvers: ["aa"], threshold: 1, createdAt: "2026-12-12T00:00:00Z" });
     expect((await s.listDesks(W))[0]).toMatchObject({ name: "Rem co.", approvers: ["aa"], threshold: 1 });
     expect(await s.listDesks("other")).toEqual([]);
+    await s.renameDesk("d1", "Rem and co.");
+    expect((await s.getDesk("d1"))?.name).toBe("Rem and co.");
 
     await s.insertRequest({ id: "r1", wallet: W, customer: "Acme", reference: "INV-1", amount: "5", dueDate: "2026-12-30", createdAt: "2026-12-12T00:00:00Z" });
     expect((await s.getRequest("r1"))?.customer).toBe("Acme");

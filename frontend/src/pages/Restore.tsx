@@ -4,7 +4,6 @@ import { Loading, Notice } from "../components/bits";
 import { api } from "../lib/api";
 import { friendlyError } from "../lib/applyChange";
 import { deployment, readDeskMeta } from "../lib/deployment";
-import { short } from "../lib/format";
 
 // The desk exists on the network but the Mensa server has no record of it (it was restarted
 // and keeps its data on temporary storage). Everything needed is in the desk's record, which
@@ -20,7 +19,7 @@ export function Restore({ onDone }: { onDone: () => void }) {
     (async () => {
       await api.publishDesk(record);
       await api.createDeskFor(record.wallet.address, {
-        name: meta?.name ?? `Desk ${short(record.wallet.address, 8, 4)}`,
+        name: meta?.name ?? "My desk",
         approvers: record.roles.approvers.map((a) => a.keyHash),
         threshold: record.settings.threshold,
       });
