@@ -54,7 +54,7 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
             <h1>{desk.name}</h1>
             <p className="subtle" style={{ marginTop: 10, maxWidth: 600 }}>
               {who === "visitor" && "A payment desk with rules built into its wallet. Connect your wallet to see what you can do here."}
-              {who === "admin" && "You set the rules and manage the team. Approvers sign each payment; the desk's wallet enforces the rules."}
+              {who === "admin" && (role?.kind === "admin" && role.approver ? "You set the rules and manage the team, and you are also an approver, so you can review and approve payments yourself. The desk's wallet enforces the rules." : "You set the rules and manage the team. Approvers sign each payment; the desk's wallet enforces the rules.")}
               {who === "approver" && "You review payments and approve them in your wallet. The desk's wallet enforces the rules either way."}
               {who === "outsider" && "This wallet is not part of this desk."}
             </p>

@@ -52,7 +52,7 @@ function WalletButton({ w }: { w: WalletState }) {
           <Avatar name={name} size={28} />
           <span className="chip-text">
             <b>{name}</b>
-            <small>{role?.kind === "admin" ? "Administrator" : role?.kind === "approver" ? "Approver" : "Not on this desk"}</small>
+            <small>{role?.kind === "admin" ? (role.approver ? "Administrator and approver" : "Administrator") : role?.kind === "approver" ? "Approver" : "Not on this desk"}</small>
           </span>
         </button>
         {open && (

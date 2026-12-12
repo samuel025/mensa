@@ -26,7 +26,8 @@ function defaults(): Defaults {
   return d;
 }
 
-export type Role = { kind: "admin" } | { kind: "approver"; index: number } | null;
+/** `approver` on an administrator says they are also on the approver list. */
+export type Role = { kind: "admin"; approver: boolean } | { kind: "approver"; index: number } | null;
 
 type Directory = {
   /** A readable name for an address or key hash. */
@@ -64,8 +65,8 @@ export function DirectoryProvider({ children }: { children: ReactNode }) {
       rename,
       roleOf: (keyHash) => {
         if (!keyHash || !deployment) return null;
-        if (deployment.roles.admin.keyHash === keyHash) return { kind: "admin" };
         const i = deployment.roles.approvers.findIndex((a) => a.keyHash === keyHash);
+        if (deployment.roles.admin.keyHash === keyHash) return { kind: "admin", approver: i >= 0 };
         return i >= 0 ? { kind: "approver", index: i } : null;
       },
     }),

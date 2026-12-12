@@ -493,7 +493,8 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
   const [err, setErr] = useState<string | null>(null);
   if (!deployment) return null;
 
-  const isApprover = roleOf(wallet?.keyHash)?.kind === "approver";
+  const role = roleOf(wallet?.keyHash);
+  const isApprover = role?.kind === "approver" || (role?.kind === "admin" && role.approver);
   const wrongNetwork = wallet !== null && wallet.networkId !== deployment.networkId;
   const why = !wallet
     ? "Connect your wallet first. Use the wallet of one of the approvers."
