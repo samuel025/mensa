@@ -42,6 +42,14 @@ const MAX_DEPLOYMENTS = 2000;
 
 type Json = Record<string, unknown>;
 
+/** The currency an invoice or request is in: blank for the desk's main one, else a policy id and asset name in hex. */
+function unitOf(body: Record<string, unknown>): string {
+  const u = body.unit;
+  if (u === undefined || u === "") return "";
+  if (typeof u !== "string" || !/^[0-9a-f]{56}([0-9a-f]{2}){0,32}$/.test(u)) throw new HttpError(400, "unit must be a policy id followed by the asset name, in hex");
+  return u;
+}
+
 function str(body: Json, key: string, max = 256): string {
   const v = body[key];
   if (typeof v !== "string" || v.length === 0 || v.length > max) {
@@ -181,7 +189,7 @@ export function createApp(deps: AppDeps) {
         if (!/^[1-9][0-9]{0,17}$/.test(amount)) throw new HttpError(400, "amount must be a positive whole number of the token's smallest unit");
         const dueDate = str(body, "dueDate", 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new HttpError(400, "dueDate must be YYYY-MM-DD");
-        const r = { id: randomUUID(), wallet: walletOf(query, body), customer, reference, amount, dueDate, createdAt: new Date(now()).toISOString() };
+        const r = { id: randomUUID(), wallet: walletOf(query, body), customer, reference, amount, unit: unitOf(body), dueDate, createdAt: new Date(now()).toISOString() };
         await store.insertRequest(r);
         return ok(r, 201);
       }
@@ -213,7 +221,14 @@ export function createApp(deps: AppDeps) {
         if (prev !== undefined && (typeof prev !== "string" || !KEY_HASH.test(prev.toLowerCase()))) {
           throw new HttpError(400, "tokenPrevious must be a 56-character script hash");
         }
-        const RULES = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"];
+        // A two-currency desk has a second cap and fee rule, and a limit for that cap.
+        const second = lim?.tokenMax2 !== undefined;
+        if (second && !(Number.isSafeInteger(lim.tokenMax2) && (lim.tokenMax2 as number) > 0)) throw new HttpError(400, "limits.tokenMax2 must be a positive whole number");
+        const prev2 = body.tokenPrevious2;
+        if (prev2 !== undefined && (typeof prev2 !== "string" || !KEY_HASH.test(prev2.toLowerCase()))) {
+          throw new HttpError(400, "tokenPrevious2 must be a 56-character script hash");
+        }
+        const RULES = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee", ...(second ? ["tokenCap2", "treasuryFee2"] : [])];
         const hashesIn = (body.hashes ?? {}) as Record<string, unknown>;
         const refsIn = (body.refs ?? {}) as Record<string, { txHash?: unknown; outputIndex?: unknown } | undefined>;
         const hashes: Record<string, string> = {};
@@ -230,7 +245,8 @@ export function createApp(deps: AppDeps) {
         }
         const row = {
           suppliers: [...new Set(list as string[])],
-          limits: limits as { tokenMax: number; adaMax: number; maxFee: number },
+          limits: { ...(limits as { tokenMax: number; adaMax: number; maxFee: number }), ...(second ? { tokenMax2: lim.tokenMax2 as number } : {}) },
+          ...(prev2 ? { tokenPrevious2: (prev2 as string).toLowerCase() } : {}),
           ...(prev ? { tokenPrevious: (prev as string).toLowerCase() } : {}),
           hashes,
           refs,
@@ -309,6 +325,7 @@ export function createApp(deps: AppDeps) {
           fileHash,
           supplierAddress,
           amount,
+          unit: unitOf(body),
           dueDate,
           status: "registered",
           unsignedTx: null,

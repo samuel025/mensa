@@ -11,7 +11,7 @@ const engines: [string, () => Promise<Store>][] = [
 
 const W = "addr_test1wexample";
 const invoice = (id: string): Invoice => ({
-  id, deskId: "d1", invoiceNumber: `INV-${id}`, fileHash: id.repeat(64), supplierAddress: "addr_test1x", amount: "10000000",
+  id, deskId: "d1", invoiceNumber: `INV-${id}`, fileHash: id.repeat(64), supplierAddress: "addr_test1x", amount: "10000000", unit: "",
   dueDate: "2026-12-26", status: "registered", unsignedTx: null, requiredSigners: [], validUntil: null, txHash: null, createdAt: `2026-12-12T00:00:0${id}Z`,
 });
 
@@ -24,7 +24,7 @@ describe.each(engines)("the store on %s", (_name, make) => {
     await s.renameDesk("d1", "Rem and co.");
     expect((await s.getDesk("d1"))?.name).toBe("Rem and co.");
 
-    await s.insertRequest({ id: "r1", wallet: W, customer: "Acme", reference: "INV-1", amount: "5", dueDate: "2026-12-30", createdAt: "2026-12-12T00:00:00Z" });
+    await s.insertRequest({ id: "r1", wallet: W, customer: "Acme", reference: "INV-1", amount: "5", unit: "", dueDate: "2026-12-30", createdAt: "2026-12-12T00:00:00Z" });
     expect((await s.getRequest("r1"))?.customer).toBe("Acme");
     expect(await s.listRequests("other")).toEqual([]);
 

@@ -28,7 +28,7 @@ export type InvoiceView = {
   log: { at: string; event: string; detail: string }[];
 };
 
-export type PaymentRequestView = { id: string; wallet?: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
+export type PaymentRequestView = { id: string; wallet?: string; customer: string; reference: string; amount: string; unit?: string; dueDate: string; createdAt: string };
 
 export type DeskVersionView = DeskVersion & { createdAt: string };
 
@@ -67,7 +67,7 @@ export const api = {
   setLabel: (key: string, name: string) => call<{ key: string; name: string }>("PUT", forDesk("/api/labels"), { key, name }),
   requests: () => call<PaymentRequestView[]>("GET", forDesk("/api/requests")),
   request: (id: string) => call<PaymentRequestView>("GET", `/api/requests/${id}`),
-  createRequest: (b: { customer: string; reference: string; amount: string; dueDate: string }) => call<PaymentRequestView>("POST", forDesk("/api/requests"), b),
+  createRequest: (b: { customer: string; reference: string; amount: string; unit?: string; dueDate: string }) => call<PaymentRequestView>("POST", forDesk("/api/requests"), b),
   deskVersions: () => call<DeskVersionView[]>("GET", forDesk("/api/versions")),
   addDeskVersion: (b: Omit<DeskVersionView, "createdAt">) => call<DeskVersionView>("POST", forDesk("/api/versions"), b),
   desks: () => call<DeskRecord[]>("GET", forDesk("/api/desks")),

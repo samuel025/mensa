@@ -1,6 +1,6 @@
 import { type IFetcher, type ISubmitter, MeshTxBuilder, serializeNativeScript, type UTxO } from "@meshsdk/core";
 
-import type { DeploymentRecord } from "./record.js";
+import { type DeploymentRecord, symbolOf } from "./record.js";
 import { storageAddress, storageScript } from "./selfServe.js";
 
 // Taking back the storage deposit. A desk made from the app keeps its scripts at
@@ -32,10 +32,11 @@ export async function assertDeskEmpty(record: DeploymentRecord, provider: Reader
   const nft = record.wallet.hash + record.wallet.tokenName;
   const wallet = (await provider.fetchAddressUTxOs(record.wallet.address)).find((u) => u.output.amount.some((a) => a.unit === nft));
   if (!wallet) throw new Error("The desk's wallet could not be read from the network, so it was not closed. Try again in a moment.");
-  const held = BigInt(wallet.output.amount.find((a) => a.unit === record.asset.unit)?.quantity ?? "0");
-  if (held > 0n) {
-    const amount = Number(held) / 10 ** record.asset.decimals;
-    throw new Error(`This desk still holds ${amount} USDCx. Pay it out before closing, or it will be left behind.`);
+  for (const c of [record.asset, ...(record.moreAssets ?? [])]) {
+    const held = BigInt(wallet.output.amount.find((a) => a.unit === c.unit)?.quantity ?? "0");
+    if (held > 0n) {
+      throw new Error(`This desk still holds ${Number(held) / 10 ** c.decimals} ${symbolOf(c.name)}. Pay it out before closing, or it will be left behind.`);
+    }
   }
 }
 

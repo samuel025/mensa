@@ -418,7 +418,7 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
       await fundedAccount(provider),
       await fundedAccount(provider),
     ];
-    const record = await runDeploy({
+    let record = await runDeploy({
       network: "devnet",
       networkId: 0,
       provider,
@@ -444,7 +444,7 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     const [usd, eur] = currenciesOf(record);
     expect([usd.symbol, eur.symbol]).toEqual(["USDCx", "tEUR"]);
     expect(record.references.desk).toHaveLength(8);
-    const loaded = loadDeployment(JSON.parse(JSON.stringify(record)) as DeploymentRecord);
+    let loaded = loadDeployment(JSON.parse(JSON.stringify(record)) as DeploymentRecord);
     expect(loaded.desk.hashes).toEqual(record.desk.hashes);
 
     const pay = async (unit: string, amount: number, feeBps = 50) => {
@@ -489,5 +489,31 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     expect(await refusedBy(pay(eur.unit, 40 * UNIT))).toBe("spending cap for the second currency");
     // And its fee rule is its own too.
     expect(await refusedBy(pay(eur.unit, 10 * UNIT, 0))).toBe("treasury fee for the second currency");
+
+    // The admin raises the euro limit; what was already spent in the period stays counted.
+    const change = { limits: { tokenMax2: 200 * UNIT } };
+    const asAdmin = async (tx: string) => {
+      const h = await admin.wallet.submitTx(await admin.wallet.signTx(tx, true));
+      await waitForTx(provider, h);
+      return h;
+    };
+    const build = (parts: Parameters<typeof buildWith>[2]) => buildWith(provider, admin, parts);
+    const payer = async () => ({ address: admin.address, utxos: await admin.wallet.getUtxos() });
+    const planned = await buildRulesChange({ record, provider, build, admin: await payer(), ...change });
+    expect(planned.changed).toEqual(["tokenCap2"]);
+    await asAdmin(planned.tx);
+    const published = await buildRulesReferences({ record, build, admin: await payer(), ...change });
+    const refsTx = await asAdmin(published.tx);
+    const version = versionAfter(record, change, published.changed, await findReferenceOutputs(provider, refsTx, record, published.changed.length));
+    const changed = resolveLiveDesk(record, [version], await currentWalletUtxo(provider, record));
+    expect(changed.verified).toBe(true);
+    expect(changed.version).toEqual(version);
+    const before = readDeskState(loadDeployment(changed.record).desk, await currentWalletUtxo(provider, record));
+    expect(before.more?.[0].accSpend).toBe(50 * UNIT + UNIT / 4);
+    record = changed.record;
+    loaded = loadDeployment(record);
+    await pay(eur.unit, 40 * UNIT);
+    const raised = readDeskState(loaded.desk, await currentWalletUtxo(provider, record));
+    expect(raised.more?.[0].accSpend).toBe(90 * UNIT + UNIT / 4 + UNIT / 5);
   }, 600_000);
 });

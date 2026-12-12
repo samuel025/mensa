@@ -1,7 +1,7 @@
 import { signedKeyHashes } from "@meshsdk/core";
 import { buildRewardAddress, CredentialType } from "@meshsdk/core-cst";
 
-import type { DeploymentRecord } from "./deploy/record.js";
+import { currenciesOf, type DeploymentRecord } from "./deploy/record.js";
 import { datumScriptHashes } from "./deploy/build.js";
 
 // An independent check of a payment, from a transaction id.
@@ -19,6 +19,8 @@ export type VerifyContext = {
   walletAddress: string;
   treasuryAddress: string;
   assetUnit: string;
+  /** Every currency of the desk, the main one first, with the name to show for it. */
+  currencies?: { unit: string; symbol: string }[];
   feeBps: number;
   approvers: string[];
   threshold: number;
@@ -37,6 +39,8 @@ export const RULE_LABELS: Record<string, string> = {
   adaCap: "ADA cap",
   feeCap: "network-fee ceiling",
   treasuryFee: "Mensa treasury fee",
+  tokenCap2: "second currency's spending cap",
+  treasuryFee2: "second currency's treasury fee",
 };
 
 export function contextFromRecord(record: DeploymentRecord, receiptLabel = 7770): VerifyContext {
@@ -45,6 +49,7 @@ export function contextFromRecord(record: DeploymentRecord, receiptLabel = 7770)
     walletAddress: record.wallet.address,
     treasuryAddress: record.roles.treasury.address,
     assetUnit: record.asset.unit,
+    currencies: currenciesOf(record).map((c) => ({ unit: c.unit, symbol: c.symbol })),
     feeBps: record.desk.config.feeBps,
     approvers: record.roles.approvers.map((a) => a.keyHash),
     threshold: record.settings.threshold,
@@ -64,6 +69,9 @@ export type VerifyResult = {
   /** "deposit" when the transaction put money into the wallet against a payment request. */
   kind: "payment" | "deposit";
   payment: { supplier: string; amount: bigint; fee: bigint; total: bigint } | null;
+  /** The currency paid or deposited, and its name. */
+  unit: string;
+  symbol: string;
   /** For a deposit: what the wallet gained and which request it settles. */
   deposit: { amount: bigint; requestId: string; reference: string | null } | null;
   invoice: { id: string | null; hash: string | null } | null;
@@ -120,7 +128,8 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
     if (!res.ok) throw new Error(`the chain index answered ${res.status} for ${path}`);
     return (await res.json()) as T;
   };
-  const empty: VerifyResult = { txHash, verdict: "not_found", kind: "payment", checks: [], payment: null, deposit: null, invoice: null, block: null, at: null, approvedBy: [] };
+  const currencies = ctx.currencies ?? [{ unit: ctx.assetUnit, symbol: "USDCx" }];
+  const empty: VerifyResult = { txHash, unit: ctx.assetUnit, symbol: currencies[0].symbol, verdict: "not_found", kind: "payment", checks: [], payment: null, deposit: null, invoice: null, block: null, at: null, approvedBy: [] };
 
   const [tx] = await post<KoiosTx[]>("/tx_info", {
     _tx_hashes: [txHash],
@@ -184,18 +193,21 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
     );
   }
 
-  // 3. Who was paid and how much, and the treasury fee.
+  // 3. Who was paid and how much, and the treasury fee. A payment moves one of the desk's currencies.
+  const moved = currencies.filter((c) => tx.outputs.some((o) => addr(o) !== ctx.walletAddress && qty(o, c.unit) > 0n));
+  const { unit, symbol } = moved[0] ?? currencies[0];
+  if (moved.length > 1) add("currency", `More than one currency left the wallet: ${moved.map((c) => c.symbol).join(" and ")}`, "fail");
   const toTreasury = tx.outputs.filter((o) => addr(o) === ctx.treasuryAddress);
-  const fee = toTreasury.reduce((n, o) => n + qty(o, ctx.assetUnit), 0n);
-  const payees = tx.outputs.filter((o) => addr(o) !== ctx.walletAddress && addr(o) !== ctx.treasuryAddress && qty(o, ctx.assetUnit) > 0n);
+  const fee = toTreasury.reduce((n, o) => n + qty(o, unit), 0n);
+  const payees = tx.outputs.filter((o) => addr(o) !== ctx.walletAddress && addr(o) !== ctx.treasuryAddress && qty(o, unit) > 0n);
   let payment: VerifyResult["payment"] = null;
   if (payees.length !== 1) {
     add("payee", payees.length === 0 ? "No supplier received the payment asset" : `${payees.length} different addresses received the payment asset`, "fail");
   } else {
     const supplier = addr(payees[0]);
-    const amount = qty(payees[0], ctx.assetUnit);
+    const amount = qty(payees[0], unit);
     payment = { supplier, amount, fee, total: amount + fee };
-    add("payee", `The supplier received ${units(amount)} USDCx`, "pass", short(supplier, 14, 8));
+    add("payee", `The supplier received ${units(amount)} ${symbol}`, "pass", short(supplier, 14, 8));
     const listed = ctx.knownSuppliers.includes(supplier);
     add(
       "supplier",
@@ -207,8 +219,8 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
     add(
       "fee",
       fee === expected && toTreasury.length > 0
-        ? `The Mensa fee of ${units(fee)} USDCx is exactly ${ctx.feeBps / 100}% and went to the treasury`
-        : `The Mensa fee is ${units(fee)} USDCx, expected ${units(expected)}`,
+        ? `The Mensa fee of ${units(fee)} ${symbol} is exactly ${ctx.feeBps / 100}% and went to the treasury`
+        : `The Mensa fee is ${units(fee)} ${symbol}, expected ${units(expected)}`,
       fee === expected && toTreasury.length > 0 ? "pass" : "fail",
     );
   }
@@ -247,6 +259,8 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
     kind: "payment",
     checks,
     payment,
+    unit,
+    symbol,
     deposit: null,
     invoice,
     block: tx.block_height,
@@ -293,7 +307,7 @@ export function receiptFile(r: VerifyResult, ctx: VerifyContext, network = "card
     paidAt: r.at ? new Date(r.at * 1000).toISOString() : null,
     wallet: ctx.walletAddress,
     supplier: r.payment?.supplier ?? null,
-    asset: ctx.assetUnit,
+    asset: r.unit,
     amount: r.payment ? r.payment.amount.toString() : null,
     mensaFee: r.payment ? r.payment.fee.toString() : null,
     invoice: r.invoice ? { id: r.invoice.id, fingerprintSha256: r.invoice.hash } : null,
@@ -312,12 +326,14 @@ function verifyDeposit(
   add: (id: string, label: string, state: CheckState, detail?: string) => void,
 ): VerifyResult {
   const of = (xs: Io[]) => xs.filter((x) => addr(x) === ctx.walletAddress);
-  const asset = (xs: Io[]) => of(xs).reduce((n, x) => n + qty(x, ctx.assetUnit), 0n);
+  const currencies = ctx.currencies ?? [{ unit: ctx.assetUnit, symbol: "USDCx" }];
+  const gainOf = (u: string) => of(tx.outputs).reduce((n, x) => n + qty(x, u), 0n) - of(tx.inputs).reduce((n, x) => n + qty(x, u), 0n);
+  const { unit, symbol } = currencies.find((c) => gainOf(c.unit) > 0n) ?? currencies[0];
   const walletIn = of(tx.inputs)[0];
   const walletOut = of(tx.outputs)[0];
-  const gained = asset(tx.outputs) - asset(tx.inputs);
+  const gained = gainOf(unit);
   add("wallet", walletIn && walletOut ? "The desk's wallet received money in this transaction" : "This transaction did not deposit into the desk's wallet", walletIn && walletOut ? "pass" : "fail", short(ctx.walletAddress, 14, 8));
-  add("gain", gained > 0n ? `The wallet gained ${units(gained)} USDCx` : "The wallet did not gain any USDCx", gained > 0n ? "pass" : "fail");
+  add("gain", gained > 0n ? `The wallet gained ${units(gained)} ${symbol}` : "The wallet did not gain any of its currencies", gained > 0n ? "pass" : "fail");
   // Nothing left the wallet, and its rules and spending counters are exactly as they were.
   // Equal datum hashes mean equal datums: same rules, same spending counters.
   const sameDatum = Boolean(walletIn?.datum_hash && walletIn.datum_hash === walletOut?.datum_hash);
@@ -329,6 +345,8 @@ function verifyDeposit(
     kind: "deposit",
     checks,
     payment: null,
+    unit,
+    symbol,
     deposit: { amount: gained, requestId: dep.id, reference: dep.ref ?? null },
     invoice: null,
     block: tx.block_height,

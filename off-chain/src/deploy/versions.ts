@@ -8,6 +8,8 @@ import {
   limitsOfConfig,
   RULE_KEYS,
   type RuleKey,
+  ruleKeysOf,
+  scriptOf,
   rulesChangeParts,
   type RulesChange,
   supplierDiff,
@@ -36,10 +38,12 @@ export type DeskVersion = {
   limits: Limits;
   /** The cap script the token cap replaced, when it did; part of what its hash is built from. */
   tokenPrevious?: string;
-  /** All six rule script hashes after the change. */
+  /** The same for the second currency's cap. */
+  tokenPrevious2?: string;
+  /** Every rule script hash after the change. */
   hashes: Desk["hashes"];
   /** The reference output holding each rule's script. */
-  refs: Record<RuleKey, OutRef>;
+  refs: Partial<Record<RuleKey, OutRef>>;
   createdAt?: string;
 };
 
@@ -55,8 +59,9 @@ export function applyDeskVersion(record: DeploymentRecord, version: DeskVersion)
     suppliers: version.suppliers,
     limits: version.limits,
     tokenPrevious: version.tokenPrevious ?? null,
+    ...(record.desk.config.moreCurrencies ? { tokenPrevious2: version.tokenPrevious2 ?? null } : {}),
   });
-  for (const k of RULE_KEYS) {
+  for (const k of ruleKeysOf(desk)) {
     if (desk.hashes[k] !== version.hashes[k]) throw new Error(`the version does not produce the ${k} script hash it claims`);
     if (!version.refs[k]) throw new Error(`the version has no reference for ${k}`);
   }
@@ -65,7 +70,7 @@ export function applyDeskVersion(record: DeploymentRecord, version: DeskVersion)
     desk: { config: { ...desk.config, suppliers: [...new Set(version.suppliers)] }, hashes: desk.hashes },
     references: {
       ...record.references,
-      desk: RULE_KEYS.map((k) => ({ reference: version.refs[k], scriptHash: desk.hashes[k], version: "V3" as const })),
+      desk: ruleKeysOf(desk).map((k) => ({ reference: version.refs[k]!, scriptHash: desk.hashes[k], version: "V3" as const })),
     },
   };
 }
@@ -86,15 +91,16 @@ export type LiveDesk = {
  */
 export function resolveLiveDesk(record: DeploymentRecord, versions: DeskVersion[], walletUtxo: UTxO): LiveDesk {
   const listed = new Set(datumScriptHashes(walletUtxo));
+  const rules = ruleKeysOf(loadDeployment(record).desk);
   for (const v of versions) {
-    if (!RULE_KEYS.every((k) => listed.has(v.hashes[k]))) continue;
+    if (!rules.every((k) => listed.has(v.hashes[k]))) continue;
     try {
       return { record: applyDeskVersion(record, v), version: v, verified: true };
     } catch {
       // a version that does not hold together is skipped
     }
   }
-  return { record, version: null, verified: RULE_KEYS.every((k) => listed.has(record.desk.hashes[k])) };
+  return { record, version: null, verified: rules.every((k) => listed.has(record.desk.hashes[k])) };
 }
 
 /** What a change would do, without touching the chain: for the screen to preview and for tests. */
@@ -147,7 +153,7 @@ export async function buildRulesReferences(input: Omit<RulesChangeInput, "provid
   const { newDesk, changed } = previewChange(input.record, input);
   const tx = await input.build(
     deployReferenceParts(
-      changed.map((k) => newDesk.scripts[k]),
+      changed.map((k) => scriptOf(newDesk, k)),
       input.record.roles.refHolder.address,
     ),
     input.admin,
@@ -169,15 +175,16 @@ export async function findReferenceOutputs(provider: Reader, txHash: string, rec
 export function versionAfter(record: DeploymentRecord, change: RulesChange, changed: RuleKey[], newRefs: OutRef[]): DeskVersion {
   const { newDesk } = previewChange(record, change);
   const refs = Object.fromEntries(
-    RULE_KEYS.map((k, i) => {
+    ruleKeysOf(newDesk).map((k, i) => {
       const at = changed.indexOf(k);
       return [k, at >= 0 ? newRefs[at] : record.references.desk[i].reference];
     }),
-  ) as Record<RuleKey, OutRef>;
+  ) as Partial<Record<RuleKey, OutRef>>;
   return {
     suppliers: [...new Set(newDesk.config.suppliers)],
     limits: limitsOfConfig(newDesk.config),
     tokenPrevious: newDesk.config.tokenCap.previous,
+    ...(newDesk.config.moreCurrencies?.[0]?.tokenCap.previous ? { tokenPrevious2: newDesk.config.moreCurrencies[0].tokenCap.previous } : {}),
     hashes: newDesk.hashes,
     refs,
   };

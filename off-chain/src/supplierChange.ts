@@ -1,7 +1,7 @@
 import { walletUpdatePermissionsParts, type Credential } from "@contracts-library/meshjs";
 import type { PartEntry, PlutusScript, UTxO } from "@meshsdk/core";
 
-import { buildDesk, type Desk, deskDatum, type DeskState, INITIAL_DESK_STATE } from "./desk.js";
+import { buildDesk, currencyRuleKeys, type Desk, deskDatum, type DeskState, INITIAL_DESK_STATE, tokenState } from "./desk.js";
 
 // Changing the supplier list. The list is baked into the recipient allow-list
 // script's hash, so a change is a new script: the admin swaps the old one for
@@ -54,7 +54,7 @@ export function supplierChangeParts(req: SupplierChangeRequest): PartEntry[] {
   if (oldDesk.hashes.recipients === newDesk.hashes.recipients) {
     throw new Error("the supplier list is unchanged");
   }
-  for (const k of ["assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"] as const) {
+  for (const k of ruleKeysOf(oldDesk).filter((x) => x !== "recipients")) {
     if (oldDesk.hashes[k] !== newDesk.hashes[k]) throw new Error(`only the supplier list may change, but ${k} differs`);
   }
   return [
@@ -78,15 +78,28 @@ export function supplierChangeParts(req: SupplierChangeRequest): PartEntry[] {
 // the fee is the protocol's revenue and is fixed when the desk is created.
 
 export const RULE_KEYS = ["recipients", "assets", "tokenCap", "adaCap", "feeCap", "treasuryFee"] as const;
-export type RuleKey = (typeof RULE_KEYS)[number];
+export type RuleKey = (typeof RULE_KEYS)[number] | "tokenCap2" | "treasuryFee2";
+
+/** The rules this desk has: the six, then the cap and fee of each further currency, in `Desk.all`'s order. */
+export function ruleKeysOf(desk: Desk): RuleKey[] {
+  return [...RULE_KEYS, ...desk.more.flatMap((_, i) => Object.values(currencyRuleKeys(i + 1)) as RuleKey[])];
+}
+
+/** The script behind a rule key. */
+export function scriptOf(desk: Desk, key: RuleKey): PlutusScript {
+  const script = desk.all[ruleKeysOf(desk).indexOf(key)];
+  if (!script) throw new Error(`this desk has no ${key} rule`);
+  return script;
+}
 
 /** The limits an admin may change. Token units, lovelace, lovelace. */
-export type Limits = { tokenMax: number; adaMax: number; maxFee: number };
+export type Limits = { tokenMax: number; adaMax: number; maxFee: number; tokenMax2?: number };
 
 export const limitsOfConfig = (c: Desk["config"]): Limits => ({
   tokenMax: c.tokenCap.maxSpend,
   adaMax: c.adaCap.maxSpend,
   maxFee: c.maxFee,
+  ...(c.moreCurrencies?.[0] ? { tokenMax2: c.moreCurrencies[0].tokenCap.maxSpend } : {}),
 });
 
 export type RulesChange = {
@@ -98,6 +111,8 @@ export type RulesChange = {
    * explicitly only when rebuilding a desk from a recorded version.
    */
   tokenPrevious?: string | null;
+  /** The same for the second currency's cap. */
+  tokenPrevious2?: string | null;
 };
 
 /** The same desk with the supplier list and/or limits changed; nothing else moves. */
@@ -114,17 +129,26 @@ export function withChanges(desk: Desk, change: RulesChange): Desk {
       : tokenChanged
         ? desk.hashes.tokenCap // replacing the cap: it must start from the live cap's count
         : base.config.tokenCap.previous;
+  const second = base.config.moreCurrencies?.[0];
+  if (!second && change.limits?.tokenMax2 !== undefined) throw new Error("this desk has no second currency");
+  const previous2 =
+    change.tokenPrevious2 !== undefined
+      ? (change.tokenPrevious2 ?? undefined)
+      : second && l.tokenMax2 !== second.tokenCap.maxSpend
+        ? desk.hashes.tokenCap2
+        : second?.tokenCap.previous;
   return buildDesk({
     ...base.config,
+    ...(second ? { moreCurrencies: [{ ...second, tokenCap: { ...second.tokenCap, maxSpend: l.tokenMax2!, previous: previous2 } }] } : {}),
     tokenCap: { ...base.config.tokenCap, maxSpend: l.tokenMax, previous },
     adaCap: { ...base.config.adaCap, maxSpend: l.adaMax },
     maxFee: l.maxFee,
   });
 }
 
-/** Which of the six rule scripts differ between two desks. */
+/** Which rule scripts differ between two desks of the same currencies. */
 export function changedRules(a: Desk, b: Desk): RuleKey[] {
-  return RULE_KEYS.filter((k) => a.hashes[k] !== b.hashes[k]);
+  return ruleKeysOf(a).filter((k) => a.hashes[k] !== b.hashes[k]);
 }
 
 export type RulesChangeRequest = Omit<SupplierChangeRequest, "newDesk"> & { newDesk: Desk };
@@ -136,7 +160,7 @@ export type RulesChangeRequest = Omit<SupplierChangeRequest, "newDesk"> & { newD
 export function rulesChangeParts(req: RulesChangeRequest): PartEntry[] {
   const changed = changedRules(req.oldDesk, req.newDesk);
   if (changed.length === 0) throw new Error("nothing changes");
-  for (const k of ["assets", "treasuryFee"] as const) {
+  for (const k of ["assets", "treasuryFee", "treasuryFee2"] as const) {
     if (changed.includes(k)) throw new Error(`the ${k} rule may not be changed here`);
   }
   // The new token cap names the one it replaces, so it is added with that script's
@@ -146,6 +170,8 @@ export function rulesChangeParts(req: RulesChangeRequest): PartEntry[] {
     token:
       changed.includes("tokenCap") && !req.newDesk.config.tokenCap.previous ? INITIAL_DESK_STATE.token : req.currentState.token,
     ada: changed.includes("adaCap") ? INITIAL_DESK_STATE.ada : req.currentState.ada,
+    // The second cap, like the first, carries its count into its replacement.
+    ...(req.newDesk.more.length > 0 ? { more: [tokenState(req.currentState, 1)] } : {}),
   };
   return [
     walletUpdatePermissionsParts({
@@ -153,8 +179,8 @@ export function rulesChangeParts(req: RulesChangeRequest): PartEntry[] {
       walletUtxo: req.walletUtxo,
       newDatum: deskDatum(req.newDesk, state),
       admin: req.admin,
-      registerScripts: changed.map((k) => req.newDesk.scripts[k]),
-      deregisterScripts: changed.map((k) => req.oldDesk.scripts[k]),
+      registerScripts: changed.map((k) => scriptOf(req.newDesk, k)),
+      deregisterScripts: changed.map((k) => scriptOf(req.oldDesk, k)),
     }),
   ];
 }

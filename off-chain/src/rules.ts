@@ -26,6 +26,8 @@ export type PaymentContext = {
   payerAddresses?: string[];
   /** policy id + asset name, hex. */
   assetUnit: string;
+  /** The desk's other currencies: a payment in one must not carry any of these to the supplier or treasury. */
+  otherUnits?: string[];
   /** How token amounts read in messages; defaults to raw units. */
   format?: (units: bigint) => string;
 };
@@ -92,6 +94,10 @@ export function checkAgainstInvoice(d: DecodedTx, ctx: PaymentContext, inv: Invo
   else {
     if (d.receipt.hash.toLowerCase() !== inv.fileHash.toLowerCase()) problems.push("The receipt hash is not the invoice file's hash.");
     if (d.receipt.id !== inv.invoiceNumber) problems.push("The receipt invoice number differs from the invoice.");
+  }
+  const carried = d.outputs.filter((o) => o.address !== ctx.walletAddress && !ctx.payerAddresses?.includes(o.address));
+  if (carried.some((o) => (ctx.otherUnits ?? []).some((u) => tokenOf(o, u) > 0n))) {
+    problems.push("The transaction also moves another of the desk's currencies.");
   }
   if (reading.strangers.length > 0) problems.push(`${reading.strangers.length} output(s) go to addresses that are neither the supplier, the treasury nor the wallet.`);
 

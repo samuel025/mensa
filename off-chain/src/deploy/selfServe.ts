@@ -26,6 +26,8 @@ export type NewDeskForm = {
   feeBps: number;
   /** Payment token put into the desk at the start; 0 leaves it empty. */
   depositUnits: number;
+  /** A second currency for the same desk, with its own daily limit. */
+  second?: { asset: { policy: string; name: string }; tokenCapUnits: number; depositUnits: number };
 };
 
 /** ADA the desk's wallet starts with, to cover network fees on payments. */
@@ -69,8 +71,12 @@ export function formProblems(f: NewDeskForm, networkId: 0 | 1 = 0): string[] {
   if (new Set(f.suppliers).size !== f.suppliers.length) out.push("A supplier is listed twice.");
   if (f.suppliers.some((a) => !addr(a))) out.push("A supplier's address is not a valid address on this network.");
   if (!addr(f.treasuryAddress)) out.push("The treasury address is not a valid address on this network.");
-  if (!/^[0-9a-f]{56}$/.test(f.asset.policy) || !/^([0-9a-f]{2})*$/.test(f.asset.name) || f.asset.name.length > 64) {
-    out.push("The payment token is not a valid policy id and name.");
+  const tokenOk = (a: { policy: string; name: string }) => /^[0-9a-f]{56}$/.test(a.policy) && /^([0-9a-f]{2})*$/.test(a.name) && a.name.length <= 64;
+  if (!tokenOk(f.asset) || (f.second && !tokenOk(f.second.asset))) out.push("The payment token is not a valid policy id and name.");
+  if (f.second) {
+    if (f.second.asset.policy + f.second.asset.name === f.asset.policy + f.asset.name) out.push("The two currencies must be different.");
+    if (!Number.isSafeInteger(f.second.tokenCapUnits) || f.second.tokenCapUnits < 1) out.push("The second currency's daily limit must be more than zero.");
+    if (!Number.isSafeInteger(f.second.depositUnits) || f.second.depositUnits < 0) out.push("The starting deposit cannot be negative.");
   }
   if (!Number.isSafeInteger(f.tokenCapUnits) || f.tokenCapUnits < 1) out.push("The daily spending limit must be more than zero.");
   if (!Number.isSafeInteger(f.adaCapLovelace) || f.adaCapLovelace < 1_000_000) out.push("The daily ADA limit must be at least 1 ADA.");
@@ -149,6 +155,7 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
     },
     threshold: form.threshold,
     asset: form.asset,
+    ...(form.second ? { moreCurrencies: [{ asset: form.second.asset, capUnits: form.second.tokenCapUnits, depositUnits: form.second.depositUnits }] } : {}),
     params: {
       tokenCapUnits: form.tokenCapUnits,
       tokenCapIntervalMs: 24 * 3_600_000,

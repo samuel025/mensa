@@ -158,6 +158,6 @@ describe("listDeposits", () => {
         none: { meta: null, inputs: [io(WALLET, "1")], outputs: [io(WALLET, "1")] },
       }),
     });
-    expect(rows).toEqual([{ txHash: "in1", requestId: "req-1", reference: "INV-1", amount: 30n, blockTime: 1_800_000_000 }]);
+    expect(rows).toEqual([{ txHash: "in1", requestId: "req-1", reference: "INV-1", amount: 30n, unit: UNIT, blockTime: 1_800_000_000 }]);
   });
 });

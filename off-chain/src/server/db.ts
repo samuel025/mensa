@@ -32,6 +32,8 @@ export type Invoice = {
   fileHash: string;
   supplierAddress: string;
   amount: string; // token units as a decimal string
+  /** Which of the desk's currencies, as policy id + asset name; blank means its main one. */
+  unit: string;
   dueDate: string; // YYYY-MM-DD
   status: InvoiceStatus;
   unsignedTx: string | null;
@@ -44,8 +46,9 @@ export type Invoice = {
 /** A change to the desk's rules, kept as the complete state after it. Untrusted: readers check it against the chain. */
 export type DeskVersionRow = {
   suppliers: string[];
-  limits: { tokenMax: number; adaMax: number; maxFee: number };
+  limits: { tokenMax: number; adaMax: number; maxFee: number; tokenMax2?: number };
   tokenPrevious?: string;
+  tokenPrevious2?: string;
   hashes: Record<string, string>;
   refs: Record<string, { txHash: string; outputIndex: number }>;
   createdAt: string;
@@ -136,7 +139,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 `;
 
 
-export type PaymentRequest = { id: string; wallet: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
+export type PaymentRequest = { id: string; wallet: string; customer: string; reference: string; amount: string; unit: string; dueDate: string; createdAt: string };
 
 /** A desk's deployment record as published for others to join; untrusted until read against the chain. */
 export type PublishedDeployment = { wallet: string; record: unknown; adminKey: string; memberKeys: string[]; createdAt: string };
@@ -161,6 +164,11 @@ const sqliteDb = (path: string): Db => {
   for (const table of ["desks", "desk_versions", "requests"]) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!cols.some((c) => c.name === "wallet")) db.exec(`ALTER TABLE ${table} ADD COLUMN wallet TEXT NOT NULL DEFAULT ''`);
+  }
+  // Likewise the currency of an invoice or request; rows from before have the desk's main one.
+  for (const table of ["invoices", "requests"]) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === "unit")) db.exec(`ALTER TABLE ${table} ADD COLUMN unit TEXT NOT NULL DEFAULT ''`);
   }
   return {
     run: async (sql, params = []) => void db.prepare(sql).run(...(params as never[])),
@@ -205,6 +213,8 @@ export class Store {
     const schema = SCHEMA.replaceAll("@@SERIAL@@", "BIGSERIAL PRIMARY KEY");
     if (client.exec) await client.exec(schema);
     else await client.query(schema);
+    // Columns added after a hosted database was first made.
+    for (const table of ["invoices", "requests"]) await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT ''`);
     return new Store(pgDb(client));
   }
 
@@ -225,15 +235,15 @@ export class Store {
   // from the chain, never from here.
 
   async insertRequest(r: PaymentRequest): Promise<void> {
-    await this.db.run("INSERT INTO requests (id, wallet, customer, reference, amount, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [
-      r.id, r.wallet, r.customer, r.reference, r.amount, r.dueDate, r.createdAt,
+    await this.db.run("INSERT INTO requests (id, wallet, customer, reference, amount, unit, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+      r.id, r.wallet, r.customer, r.reference, r.amount, r.unit ?? "", r.dueDate, r.createdAt,
     ]);
   }
 
   private requestOf(row: Row): PaymentRequest {
     return {
       id: String(row.id), wallet: String(row.wallet), customer: String(row.customer), reference: String(row.reference),
-      amount: String(row.amount), dueDate: String(row.due_date), createdAt: String(row.created_at),
+      amount: String(row.amount), unit: String(row.unit ?? ""), dueDate: String(row.due_date), createdAt: String(row.created_at),
     };
   }
 
@@ -347,9 +357,9 @@ export class Store {
   async insertInvoice(i: Invoice): Promise<void> {
     await this.db.run(
       `INSERT INTO invoices (id, desk_id, invoice_number, file_hash, supplier_address, amount,
-         due_date, status, unsigned_tx, required_signers, valid_until, tx_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [i.id, i.deskId, i.invoiceNumber, i.fileHash, i.supplierAddress, i.amount, i.dueDate, i.status, i.unsignedTx, JSON.stringify(i.requiredSigners), i.validUntil, i.txHash, i.createdAt],
+         due_date, status, unsigned_tx, required_signers, valid_until, tx_hash, created_at, unit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [i.id, i.deskId, i.invoiceNumber, i.fileHash, i.supplierAddress, i.amount, i.dueDate, i.status, i.unsignedTx, JSON.stringify(i.requiredSigners), i.validUntil, i.txHash, i.createdAt, i.unit ?? ""],
     );
   }
 
@@ -416,6 +426,7 @@ function invoiceOf(r: Row): Invoice {
     fileHash: String(r.file_hash),
     supplierAddress: String(r.supplier_address),
     amount: String(r.amount),
+    unit: String(r.unit ?? ""),
     dueDate: String(r.due_date),
     status: String(r.status) as InvoiceStatus,
     unsignedTx: (r.unsigned_tx as string | null) ?? null,

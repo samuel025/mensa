@@ -229,10 +229,15 @@ export async function lookupReceipt(opts: {
 /** Read a receipt as a payment: who was paid, how much, and the Mensa fee. */
 export function describePayment(
   receipt: Receipt,
-  ctx: { walletAddress: string; treasuryAddress: string; assetUnit: string },
-): { suppliers: { address: string; amount: bigint }[]; fee: bigint; total: bigint } {
+  ctx: { walletAddress: string; treasuryAddress: string; assetUnit: string; moreUnits?: string[] },
+): { suppliers: { address: string; amount: bigint }[]; fee: bigint; total: bigint; unit: string } {
+  // A payment moves one of the desk's currencies: the one that reaches someone other than the wallet.
+  const unit =
+    [ctx.assetUnit, ...(ctx.moreUnits ?? [])].find((u) =>
+      receipt.outputs.some((o) => o.address !== ctx.walletAddress && o.amount.some((a) => a.unit === u)),
+    ) ?? ctx.assetUnit;
   const qty = (o: TxIo) =>
-    o.amount.filter((a) => a.unit === ctx.assetUnit).reduce((n, a) => n + BigInt(a.quantity), 0n);
+    o.amount.filter((a) => a.unit === unit).reduce((n, a) => n + BigInt(a.quantity), 0n);
   let fee = 0n;
   const suppliers: { address: string; amount: bigint }[] = [];
   for (const o of receipt.outputs) {
@@ -242,7 +247,7 @@ export function describePayment(
     else suppliers.push({ address: o.address, amount: q });
   }
   const paid = suppliers.reduce((n, s) => n + s.amount, 0n);
-  return { suppliers, fee, total: paid + fee };
+  return { suppliers, fee, total: paid + fee, unit };
 }
 
 export type PaymentRow = {
@@ -252,6 +257,8 @@ export type PaymentRow = {
   supplier: string;
   amount: bigint;
   fee: bigint;
+  /** The currency paid, as policy id + asset name. */
+  unit: string;
 };
 
 /**
@@ -264,6 +271,8 @@ export async function listPayments(opts: {
   walletAddress: string;
   treasuryAddress: string;
   assetUnit: string;
+  /** The desk's further currencies. */
+  moreUnits?: string[];
   limit?: number;
   maxPages?: number;
 }): Promise<{ payments: PaymentRow[]; truncated: boolean }> {
@@ -284,7 +293,7 @@ export async function listPayments(opts: {
         const info = await opts.source.txInfo(batch[j].txHash);
         const d = describePayment(
           { txHash: batch[j].txHash, invoiceId: typeof m.id === "string" ? m.id : null, blockTime: info.blockTime, feeLovelace: info.feeLovelace, inputs: io.inputs, outputs: io.outputs },
-          { walletAddress: opts.walletAddress, treasuryAddress: opts.treasuryAddress, assetUnit: opts.assetUnit },
+          { walletAddress: opts.walletAddress, treasuryAddress: opts.treasuryAddress, assetUnit: opts.assetUnit, moreUnits: opts.moreUnits },
         );
         if (d.suppliers.length !== 1) continue;
         payments.push({
@@ -294,6 +303,7 @@ export async function listPayments(opts: {
           supplier: d.suppliers[0].address,
           amount: d.suppliers[0].amount,
           fee: d.fee,
+          unit: d.unit,
         });
         if (payments.length >= limit) return { payments, truncated: true };
       }
@@ -307,8 +317,9 @@ export type DepositRow = {
   txHash: string;
   requestId: string;
   reference: string | null;
-  /** What the wallet gained of the payment asset, smallest unit. */
+  /** What the wallet gained of one of its currencies, smallest unit. */
   amount: bigint;
+  unit: string;
   blockTime: number;
 };
 
@@ -321,11 +332,12 @@ export async function listDeposits(opts: {
   source: ReceiptSource;
   walletAddress: string;
   assetUnit: string;
+  moreUnits?: string[];
   maxPages?: number;
 }): Promise<DepositRow[]> {
   const maxPages = opts.maxPages ?? 5;
   const out: DepositRow[] = [];
-  const sum = (xs: TxIo[]) => xs.filter((x) => x.address === opts.walletAddress).reduce((n, x) => n + x.amount.filter((a) => a.unit === opts.assetUnit).reduce((m, a) => m + BigInt(a.quantity), 0n), 0n);
+  const sum = (xs: TxIo[], unit: string) => xs.filter((x) => x.address === opts.walletAddress).reduce((n, x) => n + x.amount.filter((a) => a.unit === unit).reduce((m, a) => m + BigInt(a.quantity), 0n), 0n);
   for (let page = 1; page <= maxPages; page++) {
     const rows = await opts.source.addressTxPage(opts.walletAddress, page);
     if (rows.length === 0) break;
@@ -336,10 +348,12 @@ export async function listDeposits(opts: {
         const m = metas[j] as { id?: unknown; ref?: unknown } | null;
         if (!m || typeof m.id !== "string") continue;
         const io = await opts.source.txIo(batch[j].txHash);
-        const gained = sum(io.outputs) - sum(io.inputs);
-        if (gained <= 0n) continue;
+        const got = [opts.assetUnit, ...(opts.moreUnits ?? [])]
+          .map((unit) => ({ unit, gained: sum(io.outputs, unit) - sum(io.inputs, unit) }))
+          .find((x) => x.gained > 0n);
+        if (!got) continue;
         const info = await opts.source.txInfo(batch[j].txHash);
-        out.push({ txHash: batch[j].txHash, requestId: m.id, reference: typeof m.ref === "string" ? m.ref : null, amount: gained, blockTime: info.blockTime });
+        out.push({ txHash: batch[j].txHash, requestId: m.id, reference: typeof m.ref === "string" ? m.ref : null, amount: got.gained, unit: got.unit, blockTime: info.blockTime });
       }
     }
   }
