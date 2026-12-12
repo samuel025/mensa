@@ -72,7 +72,10 @@ export type DeployContext = {
     depositUnits: number;
     depositLovelace: bigint;
   };
-  /** Pause after each confirmed transaction, so an indexer that lags does not offer spent outputs. */
+  /**
+   * For indexers that lag: after a transaction confirms, wait until the signer's coins
+   * show its change, at most this long, so spent outputs are not offered again.
+   */
   settleMs?: number;
   /** Persisted between runs so a failed deploy resumes instead of repeating steps. */
   state: DeployState;
@@ -112,8 +115,21 @@ export async function waitForTx(provider: DeployContext["provider"], txHash: str
 export async function submit(ctx: DeployContext, who: Account, tx: string): Promise<string> {
   const hash = await who.wallet.submitTx(await who.wallet.signTx(tx, true));
   await waitForTx(ctx.provider, hash);
-  if (ctx.settleMs) await sleep(ctx.settleMs);
+  if (ctx.settleMs) await waitUntilSpendable(ctx.provider, who.address, hash, ctx.settleMs);
   return hash;
+}
+
+/** Returns as soon as `address` holds an output of `txHash` (then one short beat), or after `maxMs`. */
+export async function waitUntilSpendable(provider: Pick<DeployContext["provider"], "fetchAddressUTxOs">, address: string, txHash: string, maxMs: number, pollMs = 1_500) {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    try {
+      if ((await provider.fetchAddressUTxOs(address)).some((u) => u.input.txHash === txHash)) return sleep(Math.min(1_000, maxMs));
+    } catch {
+      // a failed read counts as not visible yet
+    }
+    await sleep(pollMs);
+  }
 }
 
 /** Mint a mock stablecoin: a native-script policy only the admin can use. */

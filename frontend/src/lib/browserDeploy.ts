@@ -87,7 +87,7 @@ export async function makeDesk(opts: {
       return tx;
     },
     txServices: { fetcher: provider, submitter: provider } as never,
-    settleMs: 6_000,
+    settleMs: 15_000,
     state: progress.state,
     save: (s) => saveInProgress({ ...progress, state: s }),
     log: (m) => {

@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { Announcement, AppFooter, Footer, Nav } from "./components/Chrome";
 import { DirectoryProvider } from "./lib/directory";
 import { useRoute } from "./lib/router";
+import { warmUp } from "./lib/warmUp";
+import { useEffect } from "react";
 import { useWallet } from "./lib/wallet";
 import { AuditPage } from "./pages/Audit";
 import { DeskPage } from "./pages/Desk";
@@ -24,6 +26,7 @@ export function App() {
   const route = useRoute();
   const wallet = useWallet();
   const { path, query } = route;
+  useEffect(() => warmUp(path.startsWith("/desk") || path.startsWith("/pay/") || path === "/start"), [path]);
 
   let page: React.ReactNode;
   const pay = /^\/pay\/([\w-]+)$/.exec(path);

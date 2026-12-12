@@ -156,7 +156,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
         <Reveal>
           <div className="eyebrow" style={{ marginBottom: 12 }}>{phase === "done" ? "Done" : "Creating your desk"}</div>
           <h1 className="display" style={{ marginBottom: 12 }}>{phase === "done" ? "Your desk is ready." : "Putting your desk on the network."}</h1>
-          {phase === "working" && <p className="lede">Your wallet will ask you to confirm several times. Each confirmation is one step below. Keep this page open; if you close it, you can pick up where you stopped.</p>}
+          {phase === "working" && <p className="lede">This usually takes 3 to 5 minutes, because each step has to be on the network before the next can start. Your wallet will ask you to confirm each one. Keep this page open; if you close it, you can pick up where you stopped.</p>}
         </Reveal>
         <div className="card" style={{ display: "grid", gap: 16, marginTop: 24 }}>
           <div className="checklist">
@@ -168,7 +168,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                   <span className="num">{done ? "✓" : i + 1}</span>
                   <span>
                     <b>{label}</b>
-                    {active && <small>Confirm in your wallet, then wait for the network. This takes about a minute.</small>}
+                    {active && <small>Confirm in your wallet, then we wait for the network, usually under a minute. <Elapsed key={i} /></small>}
                   </span>
                 </div>
               );
@@ -388,4 +388,14 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="wrap" style={{ maxWidth: 760 }}>{children}</div>
     </div>
   );
+}
+
+/** A running count, so a long wait does not look like a frozen page. */
+function Elapsed() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setSeconds((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="mono">{seconds}s</span>;
 }

@@ -282,7 +282,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 {inv.status === "paid" && inv.txHash && (
                   <div style={{ display: "grid", gap: 10 }}>
                     <Notice kind="good" title="Payment sent">
-                      {units(inv.amount)} USDCx went to {supplier}.
+                      {units(inv.amount)} USDCx went to {supplier}. The network usually confirms it within a minute; balances update then.
                     </Notice>
                     <Link to={`/audit?hash=${inv.fileHash}`} className="btn btn-cloud" style={{ justifyContent: "center" }}>
                       See the proof of payment
