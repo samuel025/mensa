@@ -26,7 +26,10 @@ export function readDeskState(desk: Desk, walletUtxo: UTxO): DeskState {
     return { period: Number(fields[0].int), accSpend: Number(fields[1].int) };
   };
   const state: DeskState = { token: stateOf(desk.hashes.tokenCap), ada: stateOf(desk.hashes.adaCap) };
-  if (desk.more.length > 0) state.more = desk.more.map((_, i) => stateOf(desk.hashes[currencyRuleKeys(i + 1).tokenCap]));
+  // Read from the hashes alone, which is all a deployed record has to give.
+  const further = [];
+  for (let i = 1; desk.hashes[currencyRuleKeys(i).tokenCap]; i++) further.push(stateOf(desk.hashes[currencyRuleKeys(i).tokenCap]));
+  if (further.length > 0) state.more = further;
   return state;
 }
 
