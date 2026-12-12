@@ -9,6 +9,7 @@ import {
 import { nextAssetPeriodState } from "./assetPeriodLimit.js";
 import { currencyConfigs, type Desk, deskDatum, type DeskState, tokenState } from "./desk.js";
 import { type DeskRefs, deskSpendParts } from "./deskParts.js";
+import { BATCH_LINE_LOVELACE, MAX_BATCH_LINES, totalOf } from "./batch.js";
 
 import { RECEIPT_LABEL } from "./receipt.js";
 
@@ -27,6 +28,11 @@ export type PaymentRequest = {
   supplierAddress: string;
   /** Token units paid to the supplier (the fee is added on top). */
   amount: number;
+  /**
+   * A batch: several suppliers paid by this one transaction, under one receipt.
+   * When given, `amount` must be their total and `supplierAddress` is not used.
+   */
+  lines?: { supplierAddress: string; amount: number | string }[];
   /** Which of the desk's currencies to pay in, as policy id + asset name; the main one if omitted. */
   unit?: string;
   /** Fee in basis points, taken on top of `amount` (50 = 0.5%). */
@@ -83,13 +89,23 @@ export function buildPaymentParts(req: PaymentRequest): {
   const paid = currencies.findIndex((c) => c.asset.policy + c.asset.name === unit);
   if (paid < 0) throw new Error("this desk does not hold that currency");
   const total = req.amount + fee;
+  const lines = req.lines;
+  if (lines) {
+    if (lines.length < 1 || lines.length > MAX_BATCH_LINES) throw new Error(`a batch holds 1 to ${MAX_BATCH_LINES} payments`);
+    if (!lines.every((l) => Number.isSafeInteger(Number(l.amount)) && Number(l.amount) > 0)) throw new Error("every amount in a batch must be a positive integer of token units");
+    if (totalOf(lines) !== BigInt(req.amount)) throw new Error("the batch total does not match its lines");
+  }
   // Every cap runs on every spend, so every state moves to the current period; only the paid one grows.
   const capAfter = (i: number) => nextAssetPeriodState(tokenState(req.currentState, i), req.validFrom, currencies[i].tokenCap.interval, i === paid ? total : 0);
 
-  const supplierPayout: Asset[] = [
-    { unit, quantity: String(req.amount) },
-    { unit: "lovelace", quantity: OUTPUT_ADA.toString() },
-  ];
+  const lineAda = lines ? BATCH_LINE_LOVELACE : OUTPUT_ADA;
+  const supplierPayouts = (lines ?? [{ supplierAddress: req.supplierAddress, amount: req.amount }]).map((l) => ({
+    address: l.supplierAddress,
+    amount: [
+      { unit, quantity: String(l.amount) },
+      { unit: "lovelace", quantity: lineAda.toString() },
+    ] as Asset[],
+  }));
   const feePayout: Asset[] = [
     { unit, quantity: String(fee) },
     { unit: "lovelace", quantity: OUTPUT_ADA.toString() },
@@ -104,12 +120,12 @@ export function buildPaymentParts(req: PaymentRequest): {
       req.currentState.ada,
       req.validFrom,
       desk.config.adaCap.interval,
-      Number(OUTPUT_ADA) * 2,
+      Number(OUTPUT_ADA) + Number(lineAda) * supplierPayouts.length,
     ),
   };
   const datum = deskDatum(desk, nextState);
 
-  const change = minus(minus(req.walletUtxo.output.amount, supplierPayout), feePayout);
+  const change = [...supplierPayouts.map((p) => p.amount), feePayout].reduce(minus, req.walletUtxo.output.amount);
 
   const parts: PartEntry[] = [
     deskSpendParts({
@@ -117,7 +133,7 @@ export function buildPaymentParts(req: PaymentRequest): {
       settingsUtxo: req.settingsUtxo,
       datum,
       payouts: [
-        { address: req.supplierAddress, amount: nonZero(supplierPayout) },
+        ...supplierPayouts.map((p) => ({ address: p.address, amount: nonZero(p.amount) })),
         { address: desk.config.treasuryAddress, amount: nonZero(feePayout) },
       ],
       changeAmount: change,

@@ -215,12 +215,21 @@ function Outcome({ r, makeReceipt }: { r: VerifyResult; makeReceipt: ((r: Verify
 
       {p && (
         <div className="sumrows">
+          {p.payees.length > 1 ? (
+            p.payees.map((x, i) => (
+              <div key={i}>
+                <Person id={x.address} size={32} />
+                <span>{units(x.amount)} {r.symbol}</span>
+              </div>
+            ))
+          ) : (
+            <div>
+              <span>Paid to</span>
+              <Person id={p.supplier} size={32} />
+            </div>
+          )}
           <div>
-            <span>Paid to</span>
-            <Person id={p.supplier} size={32} />
-          </div>
-          <div>
-            <span>Supplier received</span>
+            <span>{p.payees.length > 1 ? "Suppliers received" : "Supplier received"}</span>
             <span>{units(p.amount)} {r.symbol}</span>
           </div>
           <div>

@@ -189,13 +189,15 @@ function Result({ f }: { f: Found }) {
       </div>
       {f.payment && supplier ? (
         <div>
-          <div className="out-row">
-            <div>
-              <small>Paid to</small>
-              <Person id={supplier.address} size={32} />
+          {f.payment.suppliers.map((s, i) => (
+            <div className="out-row" key={i}>
+              <div>
+                <small>Paid to</small>
+                <Person id={s.address} size={32} />
+              </div>
+              <b>{money(s.amount, f.payment!.unit)}</b>
             </div>
-            <b>{money(supplier.amount, f.payment.unit)}</b>
-          </div>
+          ))}
           <div className="out-row">
             <div>
               <small>Mensa fee</small>

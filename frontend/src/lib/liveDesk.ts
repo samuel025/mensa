@@ -77,8 +77,12 @@ function deskStatus(
     }
     return { unit: asset.unit, balance: held, limit: BigInt(cap.maxSpend), used, resetsAt };
   });
+  // Each output of a payment carries ADA out of the wallet, so it is held and limited too.
+  const adaHeld = BigInt(walletUtxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+  const adaLimit = BigInt(record.desk.config.adaCap.maxSpend);
+  const adaUsed = state?.ada && Date.now() < state.ada.period ? BigInt(state.ada.accSpend) : 0n;
   // The main currency's figures at the top level; every currency in `currencies`.
-  return { ...each[0], currencies: each };
+  return { ...each[0], currencies: each, ada: { held: adaHeld, limit: adaLimit, used: adaUsed } };
 }
 
 // The public Koios tier occasionally answers a lookup with nothing; a second try almost always works.

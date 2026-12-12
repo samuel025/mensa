@@ -6,6 +6,8 @@ export async function buildFromRecord(input: {
   amount: number;
   /** Which of the desk's currencies; blank for the main one. */
   unit?: string;
+  /** A batch payment; `amount` is then the total of the lines. */
+  lines?: { supplierAddress: string; amount: string }[] | null;
   invoiceHash: string;
   invoiceId: string;
   signers: string[];
@@ -27,6 +29,7 @@ export async function buildFromRecord(input: {
     supplierAddress: input.supplierAddress,
     amount: input.amount,
     unit: input.unit || undefined,
+    lines: input.lines ?? undefined,
     invoiceHash: input.invoiceHash,
     invoiceId: input.invoiceId,
     signers: input.signers,

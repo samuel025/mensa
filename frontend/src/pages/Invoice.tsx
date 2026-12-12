@@ -1,9 +1,10 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 
-import { checkAgainstInvoice, type CheckResult, type DecodedTx } from "@mensa/rules";
+import { checkAgainstInvoice, type CheckResult, type DecodedTx, paysLines } from "@mensa/rules";
 
 import { ErrorNotice, Loading, Notice } from "../components/bits";
+import { BatchTable } from "../components/BatchTable";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { config, deskConfigured } from "../config";
@@ -101,6 +102,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
         fileHash: inv.fileHash,
         invoiceNumber: inv.invoiceNumber,
         feeBps: config.feeBps,
+        ...(inv.lines ? { lines: inv.lines.map((l) => ({ supplierAddress: l.supplierAddress, amount: BigInt(l.amount) })) } : {}),
       }),
     );
   }, [decoded, ctx, inv]);
@@ -110,7 +112,8 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
   const iSigned = Boolean(mine && inv.progress.signed.includes(mine));
   const expired = inv.validUntil !== null && inv.validUntil <= Date.now();
   const outdated = useOutdated(inv);
-  const supplier = nameOf(inv.supplierAddress);
+  /** Who is paid, in words: one supplier's name, or how many payments a batch makes. */
+  const supplier = inv.lines ? `${inv.lines.length} suppliers' payments` : nameOf(inv.supplierAddress);
   const fee = (BigInt(inv.amount) * BigInt(config.feeBps)) / 10_000n;
 
   async function act(name: string, fn: () => Promise<unknown>) {
@@ -168,9 +171,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
             <div className="eyebrow" style={{ marginBottom: 12 }}>
               <Link to="/desk/payments">Payments</Link> / {inv.invoiceNumber}
             </div>
-            <h1>
-              Pay {supplier}
-            </h1>
+            <h1>{inv.lines ? `Pay ${inv.lines.length} at once` : `Pay ${supplier}`}</h1>
           </div>
           <Badge status={inv.status} />
         </div>
@@ -194,11 +195,11 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                   {units(inv.amount)}
                   <small>{currencyOf(inv.unit).symbol}</small>
                 </div>
-                <Person id={inv.supplierAddress} sub="Supplier" size={44} />
+                {inv.lines ? <span className="subtle">{inv.lines.length} payments</span> : <Person id={inv.supplierAddress} sub="Supplier" size={44} />}
               </div>
               <div className="sumrows">
                 <div>
-                  <span>Invoice</span>
+                  <span>{inv.lines ? "Batch" : "Invoice"}</span>
                   <span>{inv.invoiceNumber}</span>
                 </div>
                 <div>
@@ -206,7 +207,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                   <span>{inv.dueDate}</span>
                 </div>
                 <div>
-                  <span>Supplier receives</span>
+                  <span>{inv.lines ? "Suppliers receive" : "Supplier receives"}</span>
                   <span>{money(inv.amount, inv.unit)}</span>
                 </div>
                 <div>
@@ -220,6 +221,12 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
               </div>
             </div>
           </Reveal>
+
+          {inv.lines && (
+            <Reveal>
+              <BatchTable lines={inv.lines} unit={inv.unit} />
+            </Reveal>
+          )}
 
           {inv.status === "registered" && <Build inv={inv} desk={desk} wallet={wallet} reload={reload} />}
 
@@ -281,7 +288,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 {inv.status === "ready" && (
                   <div style={{ display: "grid", gap: 8 }}>
                     <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired || outdated} onClick={() => void send()}>
-                      {busy === "send" ? "Sending…" : `Send ${money(inv.amount, inv.unit)} to ${supplier}`} <Arrow />
+                      {busy === "send" ? "Sending…" : inv.lines ? `Send ${money(inv.amount, inv.unit)} in ${inv.lines.length} payments` : `Send ${money(inv.amount, inv.unit)} to ${supplier}`} <Arrow />
                     </button>
                     <span className="help">Everyone has approved. Anyone with a connected wallet can send it, and the desk's rules are checked once more as it goes.</span>
                   </div>
@@ -289,7 +296,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 {inv.status === "paid" && inv.txHash && (
                   <div style={{ display: "grid", gap: 10 }}>
                     <Notice kind="good" title="Payment sent">
-                      {money(inv.amount, inv.unit)} went to {supplier}. The network usually confirms it within a minute; balances update then.
+                      {money(inv.amount, inv.unit)} went to {inv.lines ? "the suppliers listed" : supplier}. The network usually confirms it within a minute; balances update then.
                     </Notice>
                     <Link to={`/audit?hash=${inv.fileHash}`} className="btn btn-cloud" style={{ justifyContent: "center" }}>
                       See the proof of payment
@@ -338,6 +345,7 @@ function friendly(e: unknown): string {
 function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decoded; check: CheckResult | null; fee: bigint }) {
   const { nameOf } = useDirectory();
   const supplier = nameOf(inv.supplierAddress);
+  const lines = inv.lines?.map((l) => ({ supplierAddress: l.supplierAddress, amount: BigInt(l.amount) })) ?? null;
   const currency = currencyOf(inv.unit);
   const tx = decoded && "tx" in decoded ? decoded.tx : null;
   const r = check?.reading;
@@ -355,9 +363,13 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
   const items: { state: "ok" | "bad" | "wait"; text: string }[] = !tx || !r
     ? [{ state: "wait", text: "Reading the payment…" }]
     : [
-        r.supplierPaid.length === 1 && r.supplierPaid[0].address === inv.supplierAddress && r.supplierPaid[0].amount === BigInt(inv.amount)
-          ? { state: "ok", text: `${supplier} is paid exactly ${money(inv.amount, inv.unit)}` }
-          : { state: "bad", text: `The amount or the supplier is not what the invoice says` },
+        lines
+          ? paysLines(r.supplierPaid, lines)
+            ? { state: "ok", text: `All ${lines.length} payments are exactly as listed, ${money(inv.amount, inv.unit)} in all` }
+            : { state: "bad", text: "The payments are not the ones listed" }
+          : r.supplierPaid.length === 1 && r.supplierPaid[0].address === inv.supplierAddress && r.supplierPaid[0].amount === BigInt(inv.amount)
+            ? { state: "ok", text: `${supplier} is paid exactly ${money(inv.amount, inv.unit)}` }
+            : { state: "bad", text: `The amount or the supplier is not what the invoice says` },
         r.feePaid === fee
           ? { state: "ok", text: `The Mensa fee is ${money(fee, inv.unit)}, as agreed` }
           : { state: "bad", text: `The Mensa fee is ${money(r.feePaid, inv.unit)}, expected ${units(fee)}` },
@@ -376,7 +388,8 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
           : []),
       ];
   const asset = inv.unit || deployment?.asset.unit;
-  const supplierOuts = tx ? tx.outputs.filter((o) => o.address === inv.supplierAddress) : [];
+  const payees = new Set(lines?.map((l) => l.supplierAddress) ?? [inv.supplierAddress]);
+  const supplierOuts = tx ? tx.outputs.filter((o) => payees.has(o.address)) : [];
   const supplierOnlyAsset = supplierOuts.length > 0 && supplierOuts.every((o) => o.assets.length > 0 && o.assets.every((a) => a.unit === asset));
   const paid = r && r.supplierPaid.length === 1 ? r.supplierPaid[0] : null;
   const maxFee = deployment?.desk.config.maxFee;
@@ -384,8 +397,15 @@ function Review({ inv, decoded, check, fee }: { inv: InvoiceView; decoded: Decod
   const rows: { what: string; invoice: string; actual: string; same: boolean | null }[] =
     tx && r
       ? [
-          { what: "Supplier", invoice: supplier, actual: paid ? nameOf(paid.address) : "not one supplier", same: paid?.address === inv.supplierAddress },
-          { what: "Amount to supplier", invoice: money(inv.amount, inv.unit), actual: paid ? money(paid.amount, inv.unit) : "-", same: paid ? paid.amount === BigInt(inv.amount) : false },
+          ...(lines
+            ? [
+                { what: "Payments", invoice: `${lines.length}`, actual: `${r.supplierPaid.length}`, same: paysLines(r.supplierPaid, lines) },
+                { what: "Amount to suppliers", invoice: money(inv.amount, inv.unit), actual: money(r.supplierPaid.reduce((n, p) => n + p.amount, 0n), inv.unit), same: r.supplierPaid.reduce((n, p) => n + p.amount, 0n) === BigInt(inv.amount) },
+              ]
+            : [
+                { what: "Supplier", invoice: supplier, actual: paid ? nameOf(paid.address) : "not one supplier", same: paid?.address === inv.supplierAddress },
+                { what: "Amount to supplier", invoice: money(inv.amount, inv.unit), actual: paid ? money(paid.amount, inv.unit) : "-", same: paid ? paid.amount === BigInt(inv.amount) : false },
+              ]),
           {
             what: "Asset",
             invoice: currency.symbol,
@@ -544,6 +564,7 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
         supplierAddress: inv.supplierAddress,
         amount: Number(inv.amount),
         unit: inv.unit,
+        lines: inv.lines,
         invoiceHash: inv.fileHash,
         invoiceId: inv.invoiceNumber,
         signers: desk.approvers.slice(0, desk.threshold),

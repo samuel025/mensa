@@ -56,9 +56,14 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
             </div>
             <h1>{desk.name}</h1>
           </div>
-          <button className="btn btn-aqua btn-lg" onClick={() => go(`/desk/new?desk=${desk.id}`)}>
-            New payment <Arrow />
-          </button>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button className="btn btn-cloud btn-lg" onClick={() => go(`/desk/batch?desk=${desk.id}`)}>
+              Pay from a file
+            </button>
+            <button className="btn btn-aqua btn-lg" onClick={() => go(`/desk/new?desk=${desk.id}`)}>
+              New payment <Arrow />
+            </button>
+          </div>
         </div>
       </Reveal>
 
@@ -176,9 +181,7 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
                     tabIndex={0}
                     onKeyDown={(e) => e.key === "Enter" && go(`/desk/invoice/${i.id}`)}
                   >
-                    <td>
-                      <Person id={i.supplierAddress} size={32} />
-                    </td>
+                    <td>{i.lines ? <b>{i.lines.length} payments</b> : <Person id={i.supplierAddress} size={32} />}</td>
                     <td>{i.invoiceNumber}</td>
                     <td style={{ textAlign: "right", fontWeight: 600 }}>{money(i.amount, i.unit)}</td>
                     <td>{i.dueDate}</td>

@@ -52,6 +52,8 @@ export type BuildPaymentInput = {
   amount: number;
   /** Which of the desk's currencies to pay in; the main one if omitted. */
   unit?: string;
+  /** A batch payment; `amount` is then the total of the lines. */
+  lines?: { supplierAddress: string; amount: number | string }[];
   invoiceHash: string;
   invoiceId: string;
   /** Key hashes that will sign; at least the Settings threshold. */
@@ -120,6 +122,7 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
     supplierAddress: input.supplierAddress,
     amount: input.amount,
     unit: input.unit,
+    lines: input.lines,
     feeBps: input.feeBpsOverride ?? record.desk.config.feeBps,
     invoiceHash: input.invoiceHash,
     invoiceId: input.invoiceId,
@@ -168,6 +171,8 @@ export type BuildDepositInput = {
   unit?: string;
   requestId: string;
   reference: string;
+  /** ADA (lovelace) to add to the wallet; with this set, `amount` may be 0. */
+  lovelace?: bigint;
   /** Whoever pays: their address and spendable outputs. Needs no key of the desk. */
   payer: { address: string; utxos: UTxO[] };
 };
@@ -190,6 +195,7 @@ export async function buildDeposit(input: BuildDepositInput): Promise<{ tx: stri
     unit: input.unit,
     requestId: input.requestId,
     reference: input.reference,
+    lovelace: input.lovelace,
   });
   const { tx } = await new TxBuilder({ network: "preprod", provider }).build(parts as PartEntry[], {
     payer: { changeAddress: input.payer.address, utxos: input.payer.utxos },

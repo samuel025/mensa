@@ -73,7 +73,8 @@ export type VerifyResult = {
   checks: Check[];
   /** "deposit" when the transaction put money into the wallet against a payment request. */
   kind: "payment" | "deposit";
-  payment: { supplier: string; amount: bigint; fee: bigint; total: bigint } | null;
+  /** `supplier` is the first payee; a batch payment has several in `payees`, and `amount` is their total. */
+  payment: { supplier: string; amount: bigint; fee: bigint; total: bigint; payees: { address: string; amount: bigint }[] } | null;
   /** The currency paid or deposited, and its name. */
   unit: string;
   symbol: string;
@@ -219,19 +220,28 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
   const fee = toTreasury.reduce((n, o) => n + qty(o, unit), 0n);
   const payees = tx.outputs.filter((o) => addr(o) !== ctx.walletAddress && addr(o) !== ctx.treasuryAddress && qty(o, unit) > 0n);
   let payment: VerifyResult["payment"] = null;
-  if (payees.length !== 1) {
-    add("payee", payees.length === 0 ? "No supplier received the payment asset" : `${payees.length} different addresses received the payment asset`, "fail");
+  if (payees.length === 0) {
+    add("payee", "No supplier received the payment asset", "fail");
   } else {
-    const supplier = addr(payees[0]);
-    const amount = qty(payees[0], unit);
-    payment = { supplier, amount, fee, total: amount + fee };
-    add("payee", `The supplier received ${units(amount)} ${symbol}`, "pass", short(supplier, 14, 8));
-    const listed = ctx.knownSuppliers.includes(supplier);
+    // One receipt can cover a batch: several suppliers paid by the one approved transaction.
+    const paid = payees.map((o) => ({ address: addr(o), amount: qty(o, unit) }));
+    const amount = paid.reduce((n, p) => n + p.amount, 0n);
+    payment = { supplier: paid[0].address, amount, fee, total: amount + fee, payees: paid };
+    if (paid.length === 1) add("payee", `The supplier received ${units(amount)} ${symbol}`, "pass", short(paid[0].address, 14, 8));
+    else add("payee", `${paid.length} supplier payments, ${units(amount)} ${symbol} in all`, "pass", paid.map((p) => `${short(p.address, 14, 8)} ${units(p.amount)}`).join(", "));
+    const unlisted = paid.filter((p) => !ctx.knownSuppliers.includes(p.address)).length;
+    const one = paid.length === 1;
     add(
       "supplier",
-      listed ? "The supplier is on the desk's approved list" : "The supplier is not on the list recorded at set-up",
-      listed ? "pass" : "info",
-      listed ? undefined : "The list can be changed later; the wallet's own allow-list rule is what enforced it.",
+      unlisted === 0
+        ? one
+          ? "The supplier is on the desk's approved list"
+          : "Every payee is on the desk's approved list"
+        : one
+          ? "The supplier is not on the list recorded at set-up"
+          : `${unlisted} of the payees are not on the list recorded at set-up`,
+      unlisted === 0 ? "pass" : "info",
+      unlisted === 0 ? undefined : "The list can be changed later; the wallet's own allow-list rule is what enforced it.",
     );
     const expected = (amount * BigInt(ctx.feeBps)) / 10_000n;
     add(
@@ -301,6 +311,8 @@ export type PaymentReceiptFile = {
   paidAt: string | null;
   wallet: string;
   supplier: string | null;
+  /** Every payee of a batch payment; absent when one supplier was paid. */
+  payees?: { address: string; amount: string }[];
   asset: string;
   amount: string | null;
   mensaFee: string | null;
@@ -328,6 +340,7 @@ export function receiptFile(r: VerifyResult, ctx: VerifyContext, network = "card
     paidAt: r.at ? new Date(r.at * 1000).toISOString() : null,
     wallet: ctx.walletAddress,
     supplier: r.payment?.supplier ?? null,
+    ...(r.payment && r.payment.payees.length > 1 ? { payees: r.payment.payees.map((p) => ({ address: p.address, amount: p.amount.toString() })) } : {}),
     asset: r.unit,
     amount: r.payment ? r.payment.amount.toString() : null,
     mensaFee: r.payment ? r.payment.fee.toString() : null,

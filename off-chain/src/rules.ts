@@ -39,7 +39,17 @@ export type InvoiceFacts = {
   fileHash: string;
   invoiceNumber: string;
   feeBps: number;
+  /** A batch: what each supplier is owed. `amount` is their total and `supplierAddress` is not used. */
+  lines?: { supplierAddress: string; amount: bigint }[];
 };
+
+/** Whether the suppliers paid are exactly these lines, in any order, each as often as it appears. */
+export function paysLines(paid: { address: string; amount: bigint }[], lines: { supplierAddress: string; amount: bigint }[]): boolean {
+  const key = (address: string, amount: bigint) => `${address} ${amount}`;
+  const a = paid.map((p) => key(p.address, p.amount)).sort();
+  const b = lines.map((l) => key(l.supplierAddress, l.amount)).sort();
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
 
 export type PaymentReading = {
   supplierPaid: { address: string; amount: bigint }[];
@@ -81,7 +91,12 @@ export function checkAgainstInvoice(d: DecodedTx, ctx: PaymentContext, inv: Invo
   const problems: string[] = [];
   const f = ctx.format ?? String;
 
-  if (reading.supplierPaid.length !== 1) {
+  if (inv.lines) {
+    if (inv.lines.reduce((n, l) => n + l.amount, 0n) !== inv.amount) problems.push("The batch total does not match its lines.");
+    if (!paysLines(reading.supplierPaid, inv.lines)) {
+      problems.push(`The transaction does not pay exactly the ${inv.lines.length} lines of the batch (it makes ${reading.supplierPaid.length} supplier payments).`);
+    }
+  } else if (reading.supplierPaid.length !== 1) {
     problems.push(`Expected one supplier payment, found ${reading.supplierPaid.length}.`);
   } else {
     const [paid] = reading.supplierPaid;

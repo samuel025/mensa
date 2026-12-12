@@ -198,7 +198,7 @@ export function TreasuryPage() {
                   <b>{p.invoiceId ?? "Payment"}</b>
                   <span className="help" style={{ display: "block" }}>{when(p.blockTime * 1000)}</span>
                 </span>
-                <Person id={p.supplier} size={28} />
+                {p.payees.length > 1 ? <span>{p.payees.length} payments</span> : <Person id={p.supplier} size={28} />}
                 <span>{money(p.amount, p.unit)} <span className="help">+ {units(p.fee)} fee</span></span>
                 <Link to={`/verify?tx=${p.txHash}`}>Check</Link>
               </div>

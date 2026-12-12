@@ -102,7 +102,7 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
               </div>
               <h1>New payment</h1>
               <p className="subtle" style={{ marginTop: 12 }}>
-                Add the invoice you want to pay. Nothing is sent yet: your approvers review it first.
+                Add the invoice you want to pay. Nothing is sent yet: your approvers review it first. Paying several at once? <Link to={deskId ? `/desk/batch?desk=${deskId}` : "/desk/batch"}>Upload a CSV file</Link>.
               </p>
             </div>
           </div>

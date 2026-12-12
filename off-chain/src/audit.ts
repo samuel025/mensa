@@ -254,8 +254,10 @@ export type PaymentRow = {
   txHash: string;
   invoiceId: string | null;
   blockTime: number;
+  /** The first payee; a batch payment has several in `payees`, and `amount` is their total. */
   supplier: string;
   amount: bigint;
+  payees: { address: string; amount: bigint }[];
   fee: bigint;
   /** The currency paid, as policy id + asset name. */
   unit: string;
@@ -295,13 +297,14 @@ export async function listPayments(opts: {
           { txHash: batch[j].txHash, invoiceId: typeof m.id === "string" ? m.id : null, blockTime: info.blockTime, feeLovelace: info.feeLovelace, inputs: io.inputs, outputs: io.outputs },
           { walletAddress: opts.walletAddress, treasuryAddress: opts.treasuryAddress, assetUnit: opts.assetUnit, moreUnits: opts.moreUnits },
         );
-        if (d.suppliers.length !== 1) continue;
+        if (d.suppliers.length === 0) continue;
         payments.push({
           txHash: batch[j].txHash,
           invoiceId: typeof m.id === "string" ? m.id : null,
           blockTime: info.blockTime,
           supplier: d.suppliers[0].address,
-          amount: d.suppliers[0].amount,
+          amount: d.suppliers.reduce((n, s) => n + s.amount, 0n),
+          payees: d.suppliers,
           fee: d.fee,
           unit: d.unit,
         });

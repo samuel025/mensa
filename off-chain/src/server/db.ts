@@ -1,3 +1,4 @@
+import type { BatchLine } from "../batch.js";
 import { createRequire } from "node:module";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
 
@@ -32,6 +33,8 @@ export type Invoice = {
   fileHash: string;
   supplierAddress: string;
   amount: string; // token units as a decimal string
+  /** A batch payment's lines; `amount` is their total and `supplierAddress` the first of them. */
+  lines?: BatchLine[] | null;
   /** Which of the desk's currencies, as policy id + asset name; blank means its main one. */
   unit: string;
   dueDate: string; // YYYY-MM-DD
@@ -194,6 +197,10 @@ const sqliteDb = (path: string): Db => {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!cols.some((c) => c.name === "wallet")) db.exec(`ALTER TABLE ${table} ADD COLUMN wallet TEXT NOT NULL DEFAULT ''`);
   }
+  // A batch payment keeps its lines; a single payment leaves the column empty.
+  if (!(db.prepare("PRAGMA table_info(invoices)").all() as { name: string }[]).some((c) => c.name === "batch_lines")) {
+    db.exec("ALTER TABLE invoices ADD COLUMN batch_lines TEXT");
+  }
   // Likewise the currency of an invoice or request; rows from before have the desk's main one.
   for (const table of ["invoices", "requests"]) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -244,6 +251,7 @@ export class Store {
     else await client.query(schema);
     // Columns added after a hosted database was first made.
     for (const table of ["invoices", "requests"]) await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT ''`);
+    await client.query("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS batch_lines TEXT");
     return new Store(pgDb(client));
   }
 
@@ -426,9 +434,9 @@ export class Store {
   async insertInvoice(i: Invoice): Promise<void> {
     await this.db.run(
       `INSERT INTO invoices (id, desk_id, invoice_number, file_hash, supplier_address, amount,
-         due_date, status, unsigned_tx, required_signers, valid_until, tx_hash, created_at, unit)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [i.id, i.deskId, i.invoiceNumber, i.fileHash, i.supplierAddress, i.amount, i.dueDate, i.status, i.unsignedTx, JSON.stringify(i.requiredSigners), i.validUntil, i.txHash, i.createdAt, i.unit ?? ""],
+         due_date, status, unsigned_tx, required_signers, valid_until, tx_hash, created_at, unit, batch_lines)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [i.id, i.deskId, i.invoiceNumber, i.fileHash, i.supplierAddress, i.amount, i.dueDate, i.status, i.unsignedTx, JSON.stringify(i.requiredSigners), i.validUntil, i.txHash, i.createdAt, i.unit ?? "", i.lines ? JSON.stringify(i.lines) : null],
     );
   }
 
@@ -496,6 +504,7 @@ function invoiceOf(r: Row): Invoice {
     supplierAddress: String(r.supplier_address),
     amount: String(r.amount),
     unit: String(r.unit ?? ""),
+    lines: r.batch_lines ? (JSON.parse(String(r.batch_lines)) as BatchLine[]) : null,
     dueDate: String(r.due_date),
     status: String(r.status) as InvoiceStatus,
     unsignedTx: (r.unsigned_tx as string | null) ?? null,

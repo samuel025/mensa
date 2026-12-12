@@ -9,7 +9,9 @@ import { CurrencySelect } from "../components/CurrencySelect";
 import { api, type DeskRecord, type InvoiceView } from "../lib/api";
 import { friendlyError } from "../lib/applyChange";
 import { deployment, isDemoDesk } from "../lib/deployment";
+import type { LiveDesk } from "../lib/liveDesk";
 import { depositError, sendDeposit } from "../lib/depositFlow";
+import { DeskAda } from "../components/DeskAda";
 import { useDirectory } from "../lib/directory";
 import { currencies, multiCurrency } from "../lib/currency";
 import { parseUnits, short, timeUntil, units } from "../lib/format";
@@ -128,7 +130,7 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
 
       {(who === "admin" || who === "approver") && wallet && (
         <Reveal delay={0.06}>
-          <AddFunds wallet={wallet} onDone={() => void live.reload()} />
+          <AddFunds wallet={wallet} live={live.value} onDone={() => void live.reload()} />
         </Reveal>
       )}
 
@@ -276,7 +278,7 @@ function Setup({ desk, live, list, loading }: { desk: DeskRecord; live: Awaited<
   );
 }
 
-function AddFunds({ wallet, onDone }: { wallet: Wallet; onDone: () => void }) {
+function AddFunds({ wallet, live, onDone }: { wallet: Wallet; live?: LiveDesk | null; onDone: () => void }) {
   const [amount, setAmount] = useState("");
   const [unit, setUnit] = useState("");
   const [busy, setBusy] = useState(false);
@@ -310,6 +312,11 @@ function AddFunds({ wallet, onDone }: { wallet: Wallet; onDone: () => void }) {
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <span className="help"><Person id={wallet.address} size={22} /></span>
+      {live && (
+        <div style={{ borderTop: "1px solid rgba(0,0,0,0.08)", paddingTop: 12 }}>
+          <DeskAda live={live} wallet={wallet} onDone={() => setTimeout(onDone, 30_000)} />
+        </div>
+      )}
     </div>
   );
 }

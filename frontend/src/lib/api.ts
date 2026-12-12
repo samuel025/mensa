@@ -17,6 +17,8 @@ export type InvoiceView = {
   supplierAddress: string;
   amount: string;
   unit?: string;
+  /** A batch payment's lines; `amount` is their total. */
+  lines?: import("@mensa/batch").BatchLine[] | null;
   dueDate: string;
   status: InvoiceStatus;
   unsignedTx: string | null;
@@ -119,6 +121,7 @@ export const api = {
     amount: string;
     unit?: string;
     dueDate: string;
+    lines?: import("@mensa/batch").BatchLine[];
   }) => call<InvoiceView>("POST", "/api/invoices", b),
   attachTx: (id: string, b: { unsignedTx: string; requiredSigners: string[]; validUntil: number }) =>
     call<InvoiceView>("PUT", `/api/invoices/${id}/tx`, b),

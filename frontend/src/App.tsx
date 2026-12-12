@@ -21,6 +21,7 @@ import { TreasuryPage } from "./pages/Treasury";
 import { VerifyPage } from "./pages/Verify";
 import { Landing } from "./pages/Landing";
 import { NewInvoicePage } from "./pages/NewInvoice";
+import { NewBatchPage } from "./pages/NewBatch";
 
 export function App() {
   const route = useRoute();
@@ -42,6 +43,7 @@ export function App() {
   else if (path === "/desk/settings") page = <SettingsPage wallet={wallet.wallet} />;
   else if (path === "/desk/team") page = <TeamPage wallet={wallet.wallet} />;
   else if (path === "/desk/new") page = <NewInvoicePage query={query} />;
+  else if (path === "/desk/batch") page = <NewBatchPage query={query} wallet={wallet.wallet} />;
   else if (inv) page = <InvoicePage id={inv[1]} wallet={wallet.wallet} />;
   else if (path === "/treasury") page = <TreasuryPage />;
   else if (path === "/verify") page = <VerifyPage query={query} />;

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { adminKeyHashes, sharedAdminProblems } from "../adminPolicy.js";
+import { type BatchLine, MAX_BATCH_LINES, totalOf } from "../batch.js";
 import { loadDeployment, type DeploymentRecord } from "../deploy/record.js";
 import type { Desk, Invoice, Proposal, Store } from "./db.js";
 import { chainTarget, ProxyRefused } from "./chainProxy.js";
@@ -48,6 +49,21 @@ const MAX_DEPLOYMENTS = 2000;
 const MAX_OPEN_PROPOSALS = 10;
 
 type Json = Record<string, unknown>;
+
+/** The lines of a batch payment, or null for a single one. */
+function batchLines(raw: unknown, total: string): BatchLine[] | null {
+  if (raw === undefined || raw === null) return null;
+  const bad = (why: string) => new HttpError(400, why);
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_BATCH_LINES) throw bad(`lines must list 1 to ${MAX_BATCH_LINES} payments`);
+  const lines = (raw as Partial<BatchLine>[]).map((l) => {
+    if (typeof l?.supplierAddress !== "string" || !l.supplierAddress.startsWith("addr") || l.supplierAddress.length > 200) throw bad("every line needs a bech32 supplierAddress");
+    if (typeof l.amount !== "string" || !/^[1-9]\d{0,29}$/.test(l.amount)) throw bad("every line needs a positive integer amount of token units");
+    if (typeof l.reference !== "string" || l.reference.length > 60) throw bad("every line needs a reference of at most 60 characters (it may be empty)");
+    return { supplierAddress: l.supplierAddress, amount: l.amount, reference: l.reference };
+  });
+  if (totalOf(lines) !== BigInt(total)) throw bad("amount must be the total of the lines");
+  return lines;
+}
 
 /** The currency an invoice or request is in: blank for the desk's main one, else a policy id and asset name in hex. */
 function unitOf(body: Record<string, unknown>): string {
@@ -442,7 +458,8 @@ export function createApp(deps: AppDeps) {
         if (!HEX64.test(fileHash)) throw new HttpError(400, "fileHash must be a SHA-256 as 64 hex characters");
         const dueDate = str(body, "dueDate", 10);
         if (!DATE.test(dueDate) || Number.isNaN(Date.parse(dueDate))) throw new HttpError(400, "dueDate must be YYYY-MM-DD");
-        const supplierAddress = str(body, "supplierAddress", 200);
+        const lines = batchLines(body.lines, amount);
+        const supplierAddress = lines ? lines[0].supplierAddress : str(body, "supplierAddress", 200);
         if (!supplierAddress.startsWith("addr")) throw new HttpError(400, "supplierAddress must be a bech32 address");
         const invoiceNumber = str(body, "invoiceNumber", 64);
         for (const i of await store.listInvoices(desk.id)) {
@@ -456,6 +473,7 @@ export function createApp(deps: AppDeps) {
           fileHash,
           supplierAddress,
           amount,
+          lines,
           unit: unitOf(body),
           dueDate,
           status: "registered",

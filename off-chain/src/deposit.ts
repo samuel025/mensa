@@ -20,6 +20,11 @@ export type DepositRequest = {
   /** The payment request this settles, and the invoice number shown to people. */
   requestId: string;
   reference: string;
+  /**
+   * ADA (lovelace) to add. Every payment leaves the wallet with ADA attached to
+   * each output, so a desk needs topping up with it. With this set, `amount` may be 0.
+   */
+  lovelace?: bigint;
 };
 
 /**
@@ -28,13 +33,18 @@ export type DepositRequest = {
  * spending counter, is carried over unchanged. Anyone's wallet can pay for it.
  */
 export function buildDepositParts(req: DepositRequest): PartEntry[] {
-  if (req.amount <= 0n) throw new Error("the deposit must be more than zero");
+  const lovelace = req.lovelace ?? 0n;
+  if (req.amount < 0n || lovelace < 0n || req.amount + lovelace === 0n) throw new Error("the deposit must be more than zero");
   const units = currencyConfigs(req.desk.config).map((c) => c.asset.policy + c.asset.name);
   const unit = req.unit ?? units[0];
   if (!units.includes(unit)) throw new Error("this desk does not hold that currency");
-  const deposit: Asset[] = [{ unit, quantity: req.amount.toString() }];
+  const deposit: Asset[] = [
+    ...(req.amount > 0n ? [{ unit, quantity: req.amount.toString() }] : []),
+    ...(lovelace > 0n ? [{ unit: "lovelace", quantity: lovelace.toString() }] : []),
+  ];
   return [
     ...deskDepositParts({ walletUtxo: req.walletUtxo, datum: deskDatum(req.desk, req.currentState), deposit, refs: req.refs }),
-    metadata({ metadataLabel: DEPOSIT_LABEL, value: { id: req.requestId, ref: req.reference.slice(0, 60) } }),
+    // ADA alone settles no request, so it carries no request label.
+    ...(req.amount > 0n ? [metadata({ metadataLabel: DEPOSIT_LABEL, value: { id: req.requestId, ref: req.reference.slice(0, 60) } })] : []),
   ];
 }
