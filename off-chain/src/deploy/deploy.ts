@@ -114,6 +114,25 @@ const WALLET_TOKEN_NAME = "57414c4c4554"; // hex "WALLET"
 const TOKEN_NAME = "5553444378"; // hex "USDCx"
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Who the desk's administrator will be. For a shared one this fixes the setup
+ * deadline, once: it is saved, so a resumed deploy builds the same script.
+ */
+export async function adminIdentity(ctx: Pick<DeployContext, "accounts" | "sharedAdmin" | "currentSlot" | "state" | "save">): Promise<Admin> {
+  const keyHash = ctx.accounts.admin.keyHash;
+  const wanted = ctx.sharedAdmin;
+  if (!wanted) return { keyHash };
+  if (!ctx.state.adminSetupEndsSlot) {
+    if (!ctx.currentSlot) throw new Error("a shared administrator needs the current slot");
+    ctx.state.adminSetupEndsSlot = String((await ctx.currentSlot()) + (wanted.setupSlots ?? SETUP_SLOTS));
+    await ctx.save(ctx.state);
+  }
+  return {
+    keyHash,
+    shared: { threshold: wanted.threshold, keyHashes: wanted.keyHashes, creator: keyHash, setupEndsSlot: ctx.state.adminSetupEndsSlot },
+  };
+}
+
 export async function waitForTx(provider: DeployContext["provider"], txHash: string, timeoutMs = 300_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -208,18 +227,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
   const moreTokens = state.moreTokens.slice(0, extras.length);
 
   // The administrator: one key, or a script several people satisfy.
-  let identity: Admin = { keyHash: admin.keyHash };
-  if (ctx.sharedAdmin) {
-    if (!state.adminSetupEndsSlot) {
-      if (!ctx.currentSlot) throw new Error("a shared administrator needs the current slot");
-      state.adminSetupEndsSlot = String((await ctx.currentSlot()) + (ctx.sharedAdmin.setupSlots ?? SETUP_SLOTS));
-      await save();
-    }
-    identity = {
-      keyHash: admin.keyHash,
-      shared: { threshold: ctx.sharedAdmin.threshold, keyHashes: ctx.sharedAdmin.keyHashes, creator: admin.keyHash, setupEndsSlot: state.adminSetupEndsSlot },
-    };
-  }
+  const identity = await adminIdentity(ctx);
   const authority = adminCredential(identity);
   const authorizer = adminAuthorizer(identity);
   const asSetup = adminParts(identity, { setup: true }, ctx.networkId);

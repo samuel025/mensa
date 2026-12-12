@@ -1,7 +1,7 @@
 import { type Admin, adminScript, MAX_ADMINS } from "../adminPolicy.js";
 import { type PartEntry, output, serializeNativeScript, type UTxO } from "@meshsdk/core";
 
-import { type Account, type DeployContext, type DeployState, type Party, runDeploy, submit } from "./deploy.js";
+import { type Account, adminIdentity, type DeployContext, type DeployState, type Party, runDeploy, submit } from "./deploy.js";
 import type { DeploymentRecord } from "./record.js";
 
 // Deploying a desk for a customer from their own wallet.
@@ -31,7 +31,7 @@ export type NewDeskForm = {
    * Share the administrator: `others` plus the person creating the desk, any
    * `threshold` of whom must sign a later change. Omit for one administrator.
    */
-  sharedAdmin?: { others: Party[]; threshold: number };
+  sharedAdmin?: { others: Party[]; threshold: number; setupSlots?: number };
   /** A second currency for the same desk, with its own daily limit. */
   second?: { asset: { policy: string; name: string }; tokenCapUnits: number; depositUnits: number };
 };
@@ -127,7 +127,7 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
 
   const ctx = input as unknown as DeployContext;
   const shared = form.sharedAdmin
-    ? { threshold: form.sharedAdmin.threshold, keyHashes: [owner.keyHash, ...form.sharedAdmin.others.map((a) => a.keyHash)] }
+    ? { threshold: form.sharedAdmin.threshold, setupSlots: form.sharedAdmin.setupSlots, keyHashes: [owner.keyHash, ...form.sharedAdmin.others.map((a) => a.keyHash)] }
     : undefined;
   if (shared && new Set(shared.keyHashes).size !== shared.keyHashes.length) throw new Error("You are already an administrator; add other people.");
   const note = (m: string) => {
@@ -160,6 +160,10 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
     await input.save(state);
   }
 
+  // The stored scripts are held by the administrator itself, so a shared one needs
+  // the same people to take the deposit back.
+  const identity = await adminIdentity({ accounts: { admin: owner } as DeployContext["accounts"], sharedAdmin: shared, currentSlot: input.currentSlot, state, save: input.save });
+
   return runDeploy({
     ...ctx,
     accounts: {
@@ -168,7 +172,7 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
       approvers: form.approvers,
       treasury: { address: form.treasuryAddress },
       suppliers: form.suppliers.map((address) => ({ address })),
-      refHolder: { address: storageAddress(input.networkId, { keyHash: owner.keyHash }) },
+      refHolder: { address: storageAddress(input.networkId, identity) },
     },
     ...(shared ? { sharedAdmin: shared } : {}),
     threshold: form.threshold,

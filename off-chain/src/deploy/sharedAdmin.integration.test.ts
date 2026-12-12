@@ -1,0 +1,118 @@
+// A desk whose administrator is shared, on a devnet: the creator sets it up alone,
+// and after the deadline no one person can change it, the creator included.
+import { walletUpdatePermissionsParts } from "@contracts-library/meshjs";
+import { guard, type SlotConfig, unixTimeToEnclosingSlot, withdrawal } from "@meshsdk/core";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { buildWith, chainNowMs, devnetSlotConfig, fundedAccount, makeProvider, REACHABLE, waitForTx } from "../../test-support/devnet.js";
+import { adminCredential, adminRewardAddress, sharedAdminScript } from "../adminPolicy.js";
+import { deskDatum, INITIAL_DESK_STATE } from "../desk.js";
+import { currentWalletUtxo } from "./chain.js";
+import type { DeployState } from "./deploy.js";
+import { loadDeployment, type DeploymentRecord } from "./record.js";
+import { buildRecoverStorage, storageOutputs } from "./recover.js";
+import { deployDesk, type NewDeskForm, storageAddress } from "./selfServe.js";
+import { buildRulesChange } from "./versions.js";
+
+const UNIT = 1_000_000;
+const SETUP_SLOTS = 150;
+
+describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
+  const provider = makeProvider();
+  let slots: SlotConfig;
+  beforeAll(async () => {
+    slots = await devnetSlotConfig();
+  });
+  const currentSlot = async () => unixTimeToEnclosingSlot(await chainNowMs(), slots);
+
+  it("is set up by its creator, then changes only with two of three", async () => {
+    const owner = await fundedAccount(provider, [400]);
+    const [second, third, approver, treasury, supplier, extra] = [
+      await fundedAccount(provider, [50, 10]),
+      await fundedAccount(provider, [50, 10]),
+      await fundedAccount(provider, [5]),
+      await fundedAccount(provider, [5]),
+      await fundedAccount(provider, [5]),
+      await fundedAccount(provider, [5]),
+    ];
+    const form: NewDeskForm = {
+      approvers: [owner, approver].map((a) => ({ address: a.address, keyHash: a.keyHash })),
+      threshold: 2,
+      suppliers: [supplier.address],
+      treasuryAddress: treasury.address,
+      asset: { policy: "ab".repeat(28), name: "5553444378" },
+      tokenCapUnits: 500 * UNIT,
+      adaCapLovelace: 50_000_000,
+      maxFeeLovelace: 3_000_000,
+      feeBps: 50,
+      depositUnits: 0,
+      sharedAdmin: { others: [second, third].map((a) => ({ address: a.address, keyHash: a.keyHash })), threshold: 2, setupSlots: SETUP_SLOTS },
+    };
+    const state: DeployState = {};
+    const record = await deployDesk({
+      network: "devnet",
+      networkId: 0,
+      provider,
+      build: (payer, parts, utxos) => buildWith(provider, payer, parts, utxos),
+      txServices: { fetcher: provider, submitter: provider },
+      currentSlot,
+      state,
+      save: () => {},
+      log: () => {},
+      owner,
+      form,
+    });
+    const admin = record.roles.admin;
+    expect(admin.shared).toMatchObject({ threshold: 2, creator: owner.keyHash, keyHashes: [owner.keyHash, second.keyHash, third.keyHash] });
+    expect(adminCredential(admin).kind).toBe("script");
+    expect(record.roles.refHolder.address).toBe(storageAddress(0, admin));
+    const loaded = loadDeployment(JSON.parse(JSON.stringify(record)) as DeploymentRecord);
+    expect(loaded.walletAddress).toBe(record.wallet.address);
+    expect(loaded.desk.hashes).toEqual(record.desk.hashes);
+
+    // Past the deadline the creator's own branch is gone.
+    while ((await currentSlot()) <= Number(admin.shared!.setupEndsSlot) + 2) await new Promise((r) => setTimeout(r, 2_000));
+
+    const change = { suppliers: [supplier.address, extra.address] };
+    const payer = async () => ({ address: second.address, utxos: await second.wallet.getUtxos() });
+    const build = (parts: Parameters<typeof buildWith>[2]) => buildWith(provider, second, parts);
+
+    await expect(buildRulesChange({ record, provider, build, admin: await payer(), signing: { signers: [second.keyHash] }, ...change })).rejects.toThrow(/2 administrators/);
+
+    // Bypass the app's own check: build the change by hand for one signer and
+    // send it. The chain itself has to refuse it.
+    const walletUtxo = await currentWalletUtxo(provider, record);
+    for (const alone of [owner, third]) {
+      const attempt = async () => {
+        const tx = await buildWith(provider, alone, [
+          walletUpdatePermissionsParts({
+            script: loaded.wallet,
+            walletUtxo,
+            newDatum: deskDatum(loaded.desk, INITIAL_DESK_STATE),
+            admin: adminCredential(admin),
+            authorizer: { manual: true },
+          }),
+          withdrawal.native({ rewardAddress: adminRewardAddress(admin.shared!, 0), script: sharedAdminScript(admin.shared!), amount: 0n }),
+          guard.pubKey({ keyHash: alone.keyHash }),
+        ]);
+        await alone.wallet.submitTx(await alone.wallet.signTx(tx, true));
+      };
+      // Refused because the administrator script is not satisfied, not for some other fault.
+      await expect(attempt()).rejects.toThrow(/ScriptWitnessNotValidating/);
+    }
+
+    // Two of them together can.
+    const planned = await buildRulesChange({ record, provider, build, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] }, ...change });
+    const signed = await third.wallet.signTx(await second.wallet.signTx(planned.tx, true), true);
+    await waitForTx(provider, await second.wallet.submitTx(signed));
+    const after = await currentWalletUtxo(provider, record);
+    expect(after.input.txHash).not.toBe(walletUtxo.input.txHash);
+
+    // The storage deposit, too, takes two.
+    expect((await storageOutputs(record, provider)).length).toBe(7);
+    await expect(buildRecoverStorage({ record, provider, admin: await payer(), signing: { signers: [second.keyHash] } })).rejects.toThrow(/2 administrators/);
+    const rec = await buildRecoverStorage({ record, provider, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] } });
+    await waitForTx(provider, await second.wallet.submitTx(await third.wallet.signTx(await second.wallet.signTx(rec.tx, true), true)));
+    expect(rec.outputs).toBe(7);
+  }, 900_000);
+});
