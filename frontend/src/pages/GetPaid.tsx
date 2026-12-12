@@ -84,7 +84,7 @@ export function GetPaidPage() {
             <div className="figures">
               <div className="figure">
                 <small>Received so far</small>
-                <b>{deposits.loading ? "…" : received.map((c, i) => <span key={c.unit} style={{ display: "block" }}>{i === 0 || c.total > 0n ? money(c.total, c.unit) : null}</span>)}</b>
+                <b>{deposits.loading ? "…" : received.filter((c, i) => i === 0 || c.total > 0n).map((c) => money(c.total, c.unit)).join(" + ")}</b>
                 <span>Read from the network</span>
               </div>
               <div className="figure">

@@ -101,7 +101,7 @@ export function TreasuryPage() {
 
       <div style={{ display: "grid", gap: 24 }}>
         <Reveal>
-          <div className="figures">
+          <div className={multiCurrency ? "figures pairs" : "figures"}>
             {st.currencies.map((c) => {
               const pct = c.limit > 0n ? Number((c.used * 100n) / c.limit) : 0;
               const currency = currencyOf(c.unit);

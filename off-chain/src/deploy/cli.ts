@@ -8,7 +8,7 @@ type Provider = BlockfrostProvider | KoiosProvider;
 
 import { buildDeposit, buildPayment } from "./build.js";
 import { runDeploy, waitForTx, type Account, type DeployState } from "./deploy.js";
-import { type DeploymentRecord } from "./record.js";
+import { currenciesOf, type DeploymentRecord } from "./record.js";
 import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
 
 // Preprod deployment tool.
@@ -23,8 +23,11 @@ import { FUNDING_ADA, loadOrCreateKeys, ROLES, type Role } from "./keys.js";
 for (const f of ["../.env", ".env.local", ".env"]) if (existsSync(f)) loadDotenv({ path: f, override: false });
 
 const KEYS = "deploy/keys.preprod.json";
-const STATE = "deploy/state.preprod.json";
-const RECORD = "../deployments/preprod.json";
+// DESK=<name> works on a further desk beside the demo one, with its own state, record and payment log.
+const DESK = (process.env.DESK ?? "").trim();
+const SUFFIX = DESK ? `-${DESK}` : "";
+const STATE = `deploy/state.preprod${SUFFIX}.json`;
+const RECORD = `../deployments/preprod${SUFFIX}.json`;
 
 // Koios needs no key on preprod (public, rate-limited). With DEMETER_API_KEY set,
 // Demeter's Blockfrost-compatible endpoint is used instead.
@@ -113,6 +116,7 @@ async function deploy() {
   if (!(await status())) throw new Error("not enough funds yet");
   const acc = await accounts(p);
   const asset = process.env.PAYMENT_ASSET?.trim(); // "policyId.assetNameHex", otherwise a mock token is minted
+  const second = process.env.SECOND_CURRENCY?.trim();
   const state: DeployState = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as DeployState) : {};
   const record = await runDeploy({
     network: "preprod",
@@ -135,6 +139,8 @@ async function deploy() {
     },
     threshold: 2,
     asset: asset ? { policy: asset.split(".")[0], name: asset.split(".")[1] ?? "" } : undefined,
+    // SECOND_CURRENCY=<name> gives the desk a second currency, a mock token of that name.
+    ...(second ? { moreCurrencies: [{ mockName: second, capUnits: 400 * 1_000_000, depositUnits: 1_000 * 1_000_000 }] } : {}),
     params: {
       tokenCapUnits: 500 * 1_000_000,
       tokenCapIntervalMs: 24 * 3_600_000,
@@ -153,9 +159,12 @@ async function deploy() {
     },
     log: (m) => console.log(`• ${m}`),
   });
+  // Reusing the demo desk's token keeps its label: it is our mock, not an issuer's.
+  const demo = DESK && existsSync("../deployments/preprod.json") ? (JSON.parse(readFileSync("../deployments/preprod.json", "utf8")) as DeploymentRecord) : null;
+  if (demo && demo.asset.unit === record.asset.unit) record.asset.mock = demo.asset.mock;
   mkdirSync("../deployments", { recursive: true });
   writeFileSync(RECORD, JSON.stringify(record, null, 2) + "\n");
-  console.log(`\nDeployed. Record written to deployments/preprod.json`);
+  console.log(`\nDeployed. Record written to ${RECORD.slice(3)}`);
   console.log("\nFor frontend/.env.local:");
   console.log(`VITE_WALLET_ADDRESS=${record.wallet.address}`);
   console.log(`VITE_TREASURY_ADDRESS=${record.roles.treasury.address}`);
@@ -167,13 +176,17 @@ async function deploy() {
 // by approvers 1 and 2. `accept` is a valid payment; `nofee` and `stranger` are
 // ones the desk must refuse. A refusal happens when the transaction's scripts
 // are evaluated, before anything is submitted, so it has no transaction hash.
-const PAYMENTS = "../deployments/preprod-payments.json";
+const PAYMENTS = `../deployments/preprod${SUFFIX}-payments.json`;
 type Kind = "accept" | "nofee" | "stranger";
 
 async function pay(kind: Kind, amountUnits: number) {
   const p = provider();
   const acc = await accounts(p);
   const record = JSON.parse(readFileSync(RECORD, "utf8")) as DeploymentRecord;
+  // CURRENCY=<symbol> pays in another of the desk's currencies.
+  const wanted = process.env.CURRENCY?.trim();
+  const currency = wanted ? currenciesOf(record).find((c) => c.symbol === wanted) : currenciesOf(record)[0];
+  if (!currency) throw new Error(`this desk does not hold ${wanted}`);
   const supplier = kind === "stranger" ? acc.refHolder.address : record.roles.suppliers[0].address;
   const invoiceId = `INV-PREPROD-${kind.toUpperCase()}-${Date.now().toString(36)}`;
   // `nofee` is the same payment with the fee left out: the desk's scripts are
@@ -187,6 +200,7 @@ async function pay(kind: Kind, amountUnits: number) {
       feeBpsOverride: kind === "nofee" ? 0 : undefined,
       provider: p as never,
       supplierAddress: supplier,
+      unit: currency.unit,
       amount: amountUnits * 1_000_000,
       invoiceHash: createHash("sha256").update(invoiceId).digest("hex"), // stands in for the invoice file
       invoiceId,
@@ -209,9 +223,9 @@ async function pay(kind: Kind, amountUnits: number) {
   console.log(`submitted ${hash}; waiting for it to land`);
   await waitForTx(p, hash);
   const log = existsSync(PAYMENTS) ? (JSON.parse(readFileSync(PAYMENTS, "utf8")) as unknown[]) : [];
-  log.push({ at: new Date().toISOString(), invoiceId, supplier, amount: amountUnits, fee: built.fee / 1e6, txHash: hash });
+  log.push({ at: new Date().toISOString(), invoiceId, supplier, currency: currency.symbol, amount: amountUnits, fee: built.fee / 1e6, txHash: hash });
   writeFileSync(PAYMENTS, JSON.stringify(log, null, 2) + "\n");
-  console.log(`paid ${amountUnits} USDCx to ${supplier} plus ${built.fee / 1e6} fee to the treasury\ntx ${hash}`);
+  console.log(`paid ${amountUnits} ${currency.symbol} to ${supplier} plus ${built.fee / 1e6} fee to the treasury\ntx ${hash}`);
 }
 
 // Give a test wallet some mock USDCx and test ADA from the admin, so a person can try the pay page.
@@ -239,9 +253,13 @@ async function deposit(units: number, requestId: string, reference: string) {
   const acc = await accounts(p);
   const record = JSON.parse(readFileSync(RECORD, "utf8")) as DeploymentRecord;
   const payer = acc.supplier;
+  const wanted = process.env.CURRENCY?.trim();
+  const currency = wanted ? currenciesOf(record).find((c) => c.symbol === wanted) : currenciesOf(record)[0];
+  if (!currency) throw new Error(`this desk does not hold ${wanted}`);
   const { tx } = await buildDeposit({
     record,
     provider: p as never,
+    unit: currency.unit,
     amount: BigInt(Math.round(units * 1_000_000)),
     requestId,
     reference,
@@ -250,7 +268,7 @@ async function deposit(units: number, requestId: string, reference: string) {
   const hash = await payer.wallet.submitTx(await payer.wallet.signTx(tx, false));
   console.log(`submitted ${hash}; waiting for it to land`);
   await waitForTx(p, hash);
-  console.log(`deposited ${units} USDCx into the desk for request ${requestId} (${reference})\ntx ${hash}`);
+  console.log(`deposited ${units} ${currency.symbol} into the desk for request ${requestId} (${reference})\ntx ${hash}`);
 }
 
 const cmd = process.argv[2];

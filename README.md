@@ -34,6 +34,7 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | Making a desk from the browser, invitation links, several desks on one backend, taking the storage deposit back | New (`deploy/selfServe.ts`, `deploy/recover.ts`, the Start and Join pages) |
 | Customer payment requests and deposits into a desk | New (the Get paid and Pay pages) |
 | Web app: landing, home, payments, suppliers, team, settings | New (`frontend/`) |
+| Two currencies in one desk, each with its own daily limit and fee rule | New (`desk.ts`; the cap and fee scripts above, applied a second time) |
 
 The `docs/DECISIONS.md` log records each design choice with its reason.
 
@@ -64,6 +65,8 @@ The backend stores invoices and merges signatures. It never holds keys, and an a
 | Spending cap per period | `asset_spending_period_limit` | Period total over the cap, or a falsified total |
 | Treasury fee (0.5%) | `treasury_fee` script (new) | No fee output, or below 0.5% of the payment |
 | Network fee ceiling | `fee_cap` script | Transaction fee above the limit |
+
+A desk may hold **two currencies**, chosen when it is made: the cap and fee scripts are listed once for each, and the asset list names both. An invoice or payment request names its currency, a payment moves one of them, and each has its own daily limit. There is no exchange rate and no combined total.
 
 The running spend lives in the wallet datum and the cap script requires the new total to equal the old one plus this payment. See [`spec/`](spec/) for the full specification.
 
@@ -169,6 +172,21 @@ Both accepted payments above, and the earlier desk's payments, pass the independ
 
 A refused payment is rejected when the transaction's scripts are evaluated, before it is submitted, so it has no transaction hash. The refusal is the script failing, and the error names the script's hash. Run them yourself with `npm run preprod:pay accept|nofee|stranger` in `off-chain/` (it needs the git-ignored deploy keys, so it only works on the deployer's machine). The receipts of these payments hash the invoice ID, standing in for an invoice file.
 
+### A second desk with two currencies
+
+Made with the same code from the command line (`DESK=two-currencies SECOND_CURRENCY=tEUR npm run preprod:deploy`); the record is `deployments/preprod-two-currencies.json`. It holds the mock USDCx and a second mock token, **tEUR** (policy `93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38`, asset name `74455552`), each with its own daily limit and fee rule. Both tokens are ours and have no value. [Its public page](https://mensapay.vercel.app/#/treasury?d=addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv).
+
+Wallet: `addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv`. The second currency's cap script is `f386d4b0ea23ba5908833ea901f07737b63e0030ff424ea889e10fb2`, its fee script `f2900d3b175f3a90155a591a1a68dddcb40eeb7d5412db6ef13b3d6a`.
+
+| What happened | Result | Transaction |
+|---|---|---|
+| Pay a supplier 50 tEUR, 2 of 3 approvers sign | **Accepted.** All 8 rules ran; fee 0.25 tEUR | `35bd330a14317edb4f17ec10bc2f8dbdc553abbd2111ce2d7b86aa4abb0f36d0` |
+| Pay the same supplier 20 USDCx from the same wallet | **Accepted.** Fee 0.1 USDCx | `2829c531791c34f832fd88121f6f129d442eee141d7434a1805cb640ae409d4c` |
+| A customer deposits 10 tEUR against a payment request | **Accepted.** Rules and spending counters unchanged | `e457f301cb1c36df465cbe21c6aa1eb6451551277534b2c9092b00596a2ac2a8` |
+| Pay 10 tEUR with the fee left out | **Refused** by the second currency's fee rule before submission, so there is no transaction | none |
+
+The three accepted transactions pass the independent verifier: `npm run verify -- <transaction id> --record ../deployments/preprod-two-currencies.json`.
+
 ## Status
 
 - Works and tested: the cap and fee scripts (61 Aiken tests; 66 with the five from the template), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
@@ -193,6 +211,7 @@ Written up in more detail in [`docs/SECURITY.md`](docs/SECURITY.md). What this d
 - **The admin key is powerful.** It can change the suppliers and limits, and can remove a rule altogether, which would reset the day's spending count. Use a multi-signature admin. A limit change through the app keeps the count; the ADA limit cannot be changed in the app.
 - **Approvers must read what they sign.** The app decodes the transaction and checks it against the invoice, but a wallet signs whatever it is given.
 - **A receipt proves a payment matches a file**, not that goods were delivered or the invoice was honest.
+- **Two currencies at most, fixed when the desk is made.** An existing desk cannot gain one. Both are assumed to have six decimal places, as stablecoins do. Each extra currency adds about 30 test ADA to the cost of making a desk.
 - **The token is a mock USDCx** on preprod, and the ContractsLibrary release used is a preview. Our new scripts have had no independent audit.
 - **A new desk needs about 100 test ADA of deposit.** The desk's seven scripts are stored as reference outputs at a script address that only the administrator's key can spend from (the native script "signed by the administrator"). Wallets do not watch script addresses, so a stray spend cannot take them, and the administrator can take the ADA back on purpose from Settings ("Close the desk"), which ends the desk. **The app refuses to close a desk that still holds USDCx**, because closing does not move money and afterwards the app cannot pay from that wallet. This is a check in the app, not a rule of the chain: an administrator spending the stored scripts by other means would leave the money behind until the scripts were published again, which we have not built. The small amount of ADA in the desk's wallet stays there. The money that is not returned is the network fees and small minimums, about 6 ADA. The deposit is inherent: each desk's scripts are built from its own parameters, so desks cannot share storage. A desk made before this change (the `Preprod E2E Desk` row) keeps its scripts at an address nobody can spend from, so its deposit is gone for good. Recovery is tested on the devnet; it has not been run on preprod.
 - **Data survives restarts only with a Postgres database.** Set `DATABASE_URL` (for example a free Neon database) on the server and everything is kept: desks, names, requests and payments in progress. Without it the server writes to a file that hosts like Render's free tier clear on every restart; then a desk made in the app is put back automatically the next time its owner opens the app, but payments in progress and requests are lost. Our hosted server uses a Neon database. Both engines are tested with the same checks (Postgres against an in-process copy).

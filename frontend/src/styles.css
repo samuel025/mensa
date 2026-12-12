@@ -1703,6 +1703,10 @@ button {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
 }
+/* A desk with two currencies: each balance sits beside its own limit. */
+.figures.pairs {
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+}
 .figure {
   background: #fff;
   border-radius: var(--r-card);

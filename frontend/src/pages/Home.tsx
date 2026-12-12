@@ -10,7 +10,7 @@ import { friendlyError } from "../lib/applyChange";
 import { deployment, isDemoDesk } from "../lib/deployment";
 import { depositError, sendDeposit } from "../lib/depositFlow";
 import { useDirectory } from "../lib/directory";
-import { currencies } from "../lib/currency";
+import { currencies, multiCurrency } from "../lib/currency";
 import { parseUnits, short, timeUntil, units } from "../lib/format";
 import { loadLiveDeskCached } from "../lib/liveDesk";
 import { go, Link } from "../lib/router";
@@ -107,7 +107,7 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
       {who === "admin" && <Setup desk={desk} live={live.value} list={list} loading={live.loading || invoices.loading} />}
 
       <Reveal delay={0.04}>
-        <div className="figures" style={{ marginBottom: 24 }}>
+        <div className={multiCurrency ? "figures pairs" : "figures"} style={{ marginBottom: 24 }}>
           <CurrencyFigures status={st} failed={Boolean(live.error)} />
           <div className="figure">
             <small>In progress</small>

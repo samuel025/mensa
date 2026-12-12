@@ -56,4 +56,14 @@ describe("decodeTx", () => {
     expect(r.ok).toBe(false);
     expect(r.reading.strangers).toHaveLength(1);
   });
+
+  it("on a two-currency desk, flags the other currency going to the supplier or treasury", () => {
+    const other = "ee".repeat(28) + "74455552";
+    const two = { ...ctx, otherUnits: [other] };
+    expect(checkAgainstInvoice(d, two, facts).ok).toBe(true);
+    for (const to of [f.supplierAddress, f.treasuryAddress]) {
+      const outputs = d.outputs.map((o) => (o.address === to ? { ...o, assets: [...o.assets, { unit: other, quantity: 1n }] } : o));
+      expect(checkAgainstInvoice({ ...d, outputs }, two, facts).problems.join(" ")).toMatch(/another of the desk's currencies/);
+    }
+  });
 });

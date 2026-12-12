@@ -30,6 +30,7 @@ Adapted from `lovelace_spending_period_limit` in contracts-library-aiken v0.2.0 
 
 ## Known limits
 
+- One script caps one asset. A desk with two currencies lists two copies; a spend must satisfy both, including the one whose asset does not move (its state is carried forward with nothing added).
 - The cap counts the asset leaving the wallet, including any fee output to the treasury address.
 - The wallet admin can still replace this script through `UpdatePermissions` or drain the wallet with `Close`. The cap binds spends, not the admin.
 - Validity ranges must sit inside one period, so a payment must be signed and submitted within its validity window.

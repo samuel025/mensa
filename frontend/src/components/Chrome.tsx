@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { committedDeployment } from "../lib/deployment";
+import { currencies, multiCurrency } from "../lib/currency";
 import { config } from "../config";
 import { go, Link } from "../lib/router";
 import { installedWallets, type Wallet } from "../lib/wallet";
@@ -234,7 +235,7 @@ export function AppFooter() {
       <div className="wrap" style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
         <span>
           Mensa · stablecoin payments with rules, on Cardano
-          {committedDeployment?.asset.mock && " · the USDCx here is a mock test token, not Circle’s"}
+          {multiCurrency && currencies.every((c) => c.mock) ? " · the currencies here are mock test tokens" : committedDeployment?.asset.mock && " · the USDCx here is a mock test token, not Circle’s"}
         </span>
         <span style={{ display: "flex", gap: 20 }}>
           <a href={`${config.repoUrl}/tree/main/spec`} target="_blank" rel="noreferrer">How it works</a>

@@ -22,7 +22,7 @@ Let `spent` be the net outflow of the asset from NFT-bearing wallet UTxOs (input
 (fee + 1) * 10000 > amount * fee_bps      i.e.  fee >= floor(amount * fee_bps / 10000)
 ```
 
-A spend that moves none of the asset out of the wallet owes no fee. The off-chain builder uses `floor(amount * bps / 10000)`, which is exactly the boundary.
+A spend that moves none of the asset out of the wallet owes no fee. That is what lets a desk with two currencies list one fee script for each: a payment in one owes nothing to the other's rule. The off-chain builder uses `floor(amount * bps / 10000)`, which is exactly the boundary.
 
 ## Invariants covered by tests
 
