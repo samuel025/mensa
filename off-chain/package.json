@@ -1,7 +1,7 @@
 {
   "name": "mensa-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard bindings for mensa \u2014 importable as a library",
+  "description": "Off-chain GiftCard bindings for mensa — importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -44,10 +44,13 @@
     "@contracts-library/meshjs": "^0.2.0",
     "@meshsdk/core": "2.0.1",
     "@meshsdk/core-cst": "^2.0.1",
-    "dotenv": "^16.4.0"
+    "dotenv": "^16.4.0",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0",
     "vitest": "^2.0.0"

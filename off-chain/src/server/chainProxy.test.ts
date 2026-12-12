@@ -39,7 +39,7 @@ describe("chain pass-through over HTTP", () => {
     });
     await new Promise<void>((r) => upstream.listen(0, r));
     const up = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/api/v1`;
-    const app = createApp({ store: new Store(), signatures: { merge: async () => ({ tx: "", signers: [] }) }, chainUpstream: up, chainToken: "tok" });
+    const app = createApp({ store: Store.memory(), signatures: { merge: async () => ({ tx: "", signers: [] }) }, chainUpstream: up, chainToken: "tok" });
     const server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;

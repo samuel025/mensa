@@ -306,7 +306,7 @@ describe.skipIf(!REACHABLE)("payment desk on a devnet", () => {
     expect(checkAgainstInvoice(decoded, ctx, { ...facts, amount: BigInt(51 * UNIT) }).ok).toBe(false);
     expect(checkAgainstInvoice(decoded, ctx, { ...facts, fileHash: "00".repeat(32) }).ok).toBe(false);
 
-    const store = new Store();
+    const store = Store.memory();
     const app = createApp({ store, signatures: meshSignatures });
     const server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));

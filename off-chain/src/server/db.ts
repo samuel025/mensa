@@ -1,13 +1,13 @@
 import { createRequire } from "node:module";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
 
-// `node:sqlite` is loaded through `require` because Vite (used by the test
-// runner) does not know it as a built-in module.
-const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
-
-// SQLite storage for the signature backend. The backend only stores invoices
-// and witness sets and merges them; it holds no private keys and has no
-// authority over the wallet (the chain enforces every rule).
+// Storage for the signature backend. The backend only stores invoices and witness
+// sets and merges them; it holds no private keys and has no authority over the
+// wallet (the chain enforces every rule).
+//
+// Two engines sit behind one `Store`: SQLite (a file or memory; local use and tests) and
+// Postgres (a hosted database that survives restarts, chosen by DATABASE_URL). The
+// queries are written once, in the subset of SQL both understand, over a tiny `Db`.
 
 export type Desk = {
   id: string;
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   status TEXT NOT NULL,
   unsigned_tx TEXT,
   required_signers TEXT NOT NULL DEFAULT '[]',
-  valid_until INTEGER,
+  valid_until BIGINT,
   tx_hash TEXT,
   created_at TEXT NOT NULL,
   UNIQUE (desk_id, invoice_number),
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS approvals (
   PRIMARY KEY (invoice_id, key_hash)
 );
 CREATE TABLE IF NOT EXISTS desk_versions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id @@SERIAL@@,
   wallet TEXT NOT NULL DEFAULT '',
   fingerprint TEXT NOT NULL UNIQUE,
   payload TEXT NOT NULL,
@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS deployments (
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit_log (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id @@SERIAL@@,
   at TEXT NOT NULL,
   invoice_id TEXT,
   event TEXT NOT NULL,
@@ -135,86 +135,135 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 `;
 
-type Row = Record<string, unknown>;
 
 export type PaymentRequest = { id: string; wallet: string; customer: string; reference: string; amount: string; dueDate: string; createdAt: string };
 
 /** A desk's deployment record as published for others to join; untrusted until read against the chain. */
 export type PublishedDeployment = { wallet: string; record: unknown; adminKey: string; memberKeys: string[]; createdAt: string };
 
+type Row = Record<string, unknown>;
+
+/** The two things a query needs. `?` marks a parameter in both engines (Postgres gets `$1…`). */
+type Db = {
+  run(sql: string, params?: unknown[]): Promise<void>;
+  all(sql: string, params?: unknown[]): Promise<Row[]>;
+  close(): Promise<void>;
+};
+
+const sqliteDb = (path: string): Db => {
+  // `node:sqlite` is loaded through `require` because Vite (used by the test
+  // runner) does not know it as a built-in module.
+  const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+  const db: DatabaseSyncType = new DatabaseSync(path);
+  db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
+  db.exec(SCHEMA.replaceAll("@@SERIAL@@", "INTEGER PRIMARY KEY AUTOINCREMENT"));
+  // A database made before desks were told apart gains the column; its rows keep a blank wallet.
+  for (const table of ["desks", "desk_versions", "requests"]) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === "wallet")) db.exec(`ALTER TABLE ${table} ADD COLUMN wallet TEXT NOT NULL DEFAULT ''`);
+  }
+  return {
+    run: async (sql, params = []) => void db.prepare(sql).run(...(params as never[])),
+    all: async (sql, params = []) => db.prepare(sql).all(...(params as never[])) as Row[],
+    close: async () => db.close(),
+  };
+};
+
+type PgLike = { query(sql: string, params?: unknown[]): Promise<{ rows: Row[] }>; exec?(sql: string): Promise<unknown>; end?(): Promise<void>; close?(): Promise<void> };
+const numbered = (sql: string) => {
+  let n = 0;
+  return sql.replace(/\?/g, () => `$${++n}`);
+};
+const pgDb = (client: PgLike): Db => ({
+  run: async (sql, params = []) => void (await client.query(numbered(sql), params)),
+  all: async (sql, params = []) => (await client.query(numbered(sql), params)).rows,
+  close: async () => void (await (client.end ?? client.close)?.call(client)),
+});
+
 export class Store {
-  readonly db: DatabaseSyncType;
+  private constructor(private readonly db: Db) {}
 
-  constructor(path = ":memory:") {
-    this.db = new DatabaseSync(path);
-    this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
-    this.db.exec(SCHEMA);
-    // A database made before desks were told apart gains the column; its rows keep a blank wallet.
-    for (const table of ["desks", "desk_versions", "requests"]) {
-      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-      if (!cols.some((c) => c.name === "wallet")) this.db.exec(`ALTER TABLE ${table} ADD COLUMN wallet TEXT NOT NULL DEFAULT ''`);
-    }
+  /** A SQLite database: a file path, or ":memory:" (the default) for tests. */
+  static sqlite(path = ":memory:"): Store {
+    return new Store(sqliteDb(path));
   }
 
-  close(): void {
-    this.db.close();
+  /** A fresh in-memory SQLite database. */
+  static memory(): Store {
+    return Store.sqlite(":memory:");
   }
 
-  log(invoiceId: string | null, event: string, detail = ""): void {
-    this.db
-      .prepare("INSERT INTO audit_log (at, invoice_id, event, detail) VALUES (?, ?, ?, ?)")
-      .run(new Date().toISOString(), invoiceId, event, detail);
+  /** A hosted Postgres database, from a connection string (for example Neon's). Creates its tables if they are missing. */
+  static async postgres(url: string): Promise<Store> {
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000 });
+    return Store.fromPg(pool as unknown as PgLike);
   }
 
-  auditLog(invoiceId: string): { at: string; event: string; detail: string }[] {
-    return this.db
-      .prepare("SELECT at, event, detail FROM audit_log WHERE invoice_id = ? ORDER BY id")
-      .all(invoiceId) as { at: string; event: string; detail: string }[];
+  /** Any client with `query(sql, params)`; used with an in-process Postgres in tests. */
+  static async fromPg(client: PgLike): Promise<Store> {
+    const schema = SCHEMA.replaceAll("@@SERIAL@@", "BIGSERIAL PRIMARY KEY");
+    if (client.exec) await client.exec(schema);
+    else await client.query(schema);
+    return new Store(pgDb(client));
+  }
+
+  async close(): Promise<void> {
+    await this.db.close();
+  }
+
+  async log(invoiceId: string | null, event: string, detail = ""): Promise<void> {
+    await this.db.run("INSERT INTO audit_log (at, invoice_id, event, detail) VALUES (?, ?, ?, ?)", [new Date().toISOString(), invoiceId, event, detail]);
+  }
+
+  async auditLog(invoiceId: string): Promise<{ at: string; event: string; detail: string }[]> {
+    return (await this.db.all("SELECT at, event, detail FROM audit_log WHERE invoice_id = ? ORDER BY id", [invoiceId])) as { at: string; event: string; detail: string }[];
   }
 
   // ---------------------------------------------------- payment requests
   // What a customer is asked to pay the desk. Whether it has been paid is read
   // from the chain, never from here.
 
-  insertRequest(r: PaymentRequest): void {
-    this.db
-      .prepare("INSERT INTO requests (id, wallet, customer, reference, amount, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(r.id, r.wallet, r.customer, r.reference, r.amount, r.dueDate, r.createdAt);
+  async insertRequest(r: PaymentRequest): Promise<void> {
+    await this.db.run("INSERT INTO requests (id, wallet, customer, reference, amount, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+      r.id, r.wallet, r.customer, r.reference, r.amount, r.dueDate, r.createdAt,
+    ]);
   }
 
-  private requestOf(row: { id: string; wallet: string; customer: string; reference: string; amount: string; due_date: string; created_at: string }): PaymentRequest {
-    return { id: row.id, wallet: row.wallet, customer: row.customer, reference: row.reference, amount: row.amount, dueDate: row.due_date, createdAt: row.created_at };
+  private requestOf(row: Row): PaymentRequest {
+    return {
+      id: String(row.id), wallet: String(row.wallet), customer: String(row.customer), reference: String(row.reference),
+      amount: String(row.amount), dueDate: String(row.due_date), createdAt: String(row.created_at),
+    };
   }
 
-  getRequest(id: string): PaymentRequest | undefined {
-    const row = this.db.prepare("SELECT * FROM requests WHERE id = ?").get(id) as Parameters<Store["requestOf"]>[0] | undefined;
+  async getRequest(id: string): Promise<PaymentRequest | undefined> {
+    const row = (await this.db.all("SELECT * FROM requests WHERE id = ?", [id]))[0];
     return row ? this.requestOf(row) : undefined;
   }
 
-  listRequests(wallet = ""): PaymentRequest[] {
-    const rows = this.db.prepare("SELECT * FROM requests WHERE wallet = ? ORDER BY created_at DESC").all(wallet) as Parameters<Store["requestOf"]>[0][];
-    return rows.map((r) => this.requestOf(r));
+  async listRequests(wallet = ""): Promise<PaymentRequest[]> {
+    return (await this.db.all("SELECT * FROM requests WHERE wallet = ? ORDER BY created_at DESC", [wallet])).map((r) => this.requestOf(r));
   }
 
   // ------------------------------------------------------------ labels
   // Display names for addresses and key hashes ("Acme Ltd", "Priya"). They only
   // make screens readable; nothing that moves money ever reads them.
 
-  setLabel(wallet: string, key: string, name: string, at: string): void {
-    this.db
-      .prepare(
-        "INSERT INTO desk_labels (wallet, key, name, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(wallet, key) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
-      )
-      .run(wallet, key, name, at);
+  async setLabel(wallet: string, key: string, name: string, at: string): Promise<void> {
+    await this.db.run(
+      "INSERT INTO desk_labels (wallet, key, name, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(wallet, key) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+      [wallet, key, name, at],
+    );
   }
 
-  deleteLabel(wallet: string, key: string): void {
-    this.db.prepare("DELETE FROM desk_labels WHERE wallet = ? AND key = ?").run(wallet, key);
+  async deleteLabel(wallet: string, key: string): Promise<void> {
+    await this.db.run("DELETE FROM desk_labels WHERE wallet = ? AND key = ?", [wallet, key]);
   }
 
-  labels(wallet = ""): Record<string, string> {
-    const rows = this.db.prepare("SELECT key, name FROM desk_labels WHERE wallet = ?").all(wallet) as { key: string; name: string }[];
-    return Object.fromEntries(rows.map((r) => [r.key, r.name]));
+  async labels(wallet = ""): Promise<Record<string, string>> {
+    const rows = await this.db.all("SELECT key, name FROM desk_labels WHERE wallet = ?", [wallet]);
+    return Object.fromEntries(rows.map((r) => [String(r.key), String(r.name)]));
   }
 
   // ------------------------------------------------------ desk versions
@@ -223,44 +272,44 @@ export class Store {
   // the authority: readers check each version against the wallet's script hashes
   // before using it.
 
-  insertDeskVersion(fingerprint: string, v: DeskVersionRow, wallet = ""): void {
-    this.db
-      .prepare("INSERT OR IGNORE INTO desk_versions (wallet, fingerprint, payload, created_at) VALUES (?, ?, ?, ?)")
-      .run(wallet, fingerprint, JSON.stringify(v), v.createdAt);
+  async insertDeskVersion(fingerprint: string, v: DeskVersionRow, wallet = ""): Promise<void> {
+    await this.db.run("INSERT INTO desk_versions (wallet, fingerprint, payload, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (fingerprint) DO NOTHING", [
+      wallet, fingerprint, JSON.stringify(v), v.createdAt,
+    ]);
   }
 
   /** Newest first. */
-  listDeskVersions(limit = 50, wallet = ""): DeskVersionRow[] {
-    return (this.db.prepare("SELECT payload FROM desk_versions WHERE wallet = ? ORDER BY id DESC LIMIT ?").all(wallet, limit) as Row[]).map(
+  async listDeskVersions(limit = 50, wallet = ""): Promise<DeskVersionRow[]> {
+    return (await this.db.all("SELECT payload FROM desk_versions WHERE wallet = ? ORDER BY id DESC LIMIT ?", [wallet, limit])).map(
       (r) => JSON.parse(r.payload as string) as DeskVersionRow,
     );
   }
 
   // ------------------------------------------------------------- desks
 
-  insertDesk(d: Desk): void {
-    this.db
-      .prepare("INSERT INTO desks (id, wallet, name, approvers, threshold, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(d.id, d.wallet, d.name, JSON.stringify(d.approvers), d.threshold, d.createdAt);
+  async insertDesk(d: Desk): Promise<void> {
+    await this.db.run("INSERT INTO desks (id, wallet, name, approvers, threshold, created_at) VALUES (?, ?, ?, ?, ?, ?)", [
+      d.id, d.wallet, d.name, JSON.stringify(d.approvers), d.threshold, d.createdAt,
+    ]);
   }
 
-  getDesk(id: string): Desk | undefined {
-    const r = this.db.prepare("SELECT * FROM desks WHERE id = ?").get(id) as Row | undefined;
+  async getDesk(id: string): Promise<Desk | undefined> {
+    const r = (await this.db.all("SELECT * FROM desks WHERE id = ?", [id]))[0];
     return r && deskOf(r);
   }
 
-  listDesks(wallet = ""): Desk[] {
-    return (this.db.prepare("SELECT * FROM desks WHERE wallet = ? ORDER BY created_at").all(wallet) as Row[]).map(deskOf);
+  async listDesks(wallet = ""): Promise<Desk[]> {
+    return (await this.db.all("SELECT * FROM desks WHERE wallet = ? ORDER BY created_at", [wallet])).map(deskOf);
   }
 
   // ------------------------------------------------------- deployments
   // The record of a desk someone made from the app, so the people they invite can open it.
   // Public chain data only; the server checks it is consistent, never that it is genuine.
 
-  insertDeployment(d: PublishedDeployment): void {
-    this.db
-      .prepare("INSERT INTO deployments (wallet, record, admin_key, member_keys, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(d.wallet, JSON.stringify(d.record), d.adminKey, JSON.stringify(d.memberKeys), d.createdAt);
+  async insertDeployment(d: PublishedDeployment): Promise<void> {
+    await this.db.run("INSERT INTO deployments (wallet, record, admin_key, member_keys, created_at) VALUES (?, ?, ?, ?, ?)", [
+      d.wallet, JSON.stringify(d.record), d.adminKey, JSON.stringify(d.memberKeys), d.createdAt,
+    ]);
   }
 
   private deploymentOf(r: Row): PublishedDeployment {
@@ -273,87 +322,69 @@ export class Store {
     };
   }
 
-  getDeployment(wallet: string): PublishedDeployment | undefined {
-    const r = this.db.prepare("SELECT * FROM deployments WHERE wallet = ?").get(wallet) as Row | undefined;
+  async getDeployment(wallet: string): Promise<PublishedDeployment | undefined> {
+    const r = (await this.db.all("SELECT * FROM deployments WHERE wallet = ?", [wallet]))[0];
     return r && this.deploymentOf(r);
   }
 
   /** Desks that name this key as administrator or approver, newest first. */
-  deploymentsFor(keyHash: string): PublishedDeployment[] {
-    return (this.db.prepare("SELECT * FROM deployments ORDER BY created_at DESC").all() as Row[])
+  async deploymentsFor(keyHash: string): Promise<PublishedDeployment[]> {
+    return (await this.db.all("SELECT * FROM deployments ORDER BY created_at DESC"))
       .map((r) => this.deploymentOf(r))
       .filter((d) => d.adminKey === keyHash || d.memberKeys.includes(keyHash));
   }
 
-  countDeployments(): number {
-    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM deployments").get() as Row).n);
+  async countDeployments(): Promise<number> {
+    return Number((await this.db.all("SELECT COUNT(*) AS n FROM deployments"))[0].n);
   }
 
   // ---------------------------------------------------------- invoices
 
-  insertInvoice(i: Invoice): void {
-    this.db
-      .prepare(
-        `INSERT INTO invoices (id, desk_id, invoice_number, file_hash, supplier_address, amount,
-           due_date, status, unsigned_tx, required_signers, valid_until, tx_hash, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        i.id, i.deskId, i.invoiceNumber, i.fileHash, i.supplierAddress, i.amount, i.dueDate,
-        i.status, i.unsignedTx, JSON.stringify(i.requiredSigners), i.validUntil, i.txHash, i.createdAt,
-      );
+  async insertInvoice(i: Invoice): Promise<void> {
+    await this.db.run(
+      `INSERT INTO invoices (id, desk_id, invoice_number, file_hash, supplier_address, amount,
+         due_date, status, unsigned_tx, required_signers, valid_until, tx_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [i.id, i.deskId, i.invoiceNumber, i.fileHash, i.supplierAddress, i.amount, i.dueDate, i.status, i.unsignedTx, JSON.stringify(i.requiredSigners), i.validUntil, i.txHash, i.createdAt],
+    );
   }
 
-  getInvoice(id: string): Invoice | undefined {
-    const r = this.db.prepare("SELECT * FROM invoices WHERE id = ?").get(id) as Row | undefined;
+  async getInvoice(id: string): Promise<Invoice | undefined> {
+    const r = (await this.db.all("SELECT * FROM invoices WHERE id = ?", [id]))[0];
     return r && invoiceOf(r);
   }
 
-  listInvoices(deskId?: string): Invoice[] {
+  async listInvoices(deskId?: string): Promise<Invoice[]> {
     const rows = deskId
-      ? this.db.prepare("SELECT * FROM invoices WHERE desk_id = ? ORDER BY created_at DESC").all(deskId)
-      : this.db.prepare("SELECT * FROM invoices ORDER BY created_at DESC").all();
-    return (rows as Row[]).map(invoiceOf);
+      ? await this.db.all("SELECT * FROM invoices WHERE desk_id = ? ORDER BY created_at DESC", [deskId])
+      : await this.db.all("SELECT * FROM invoices ORDER BY created_at DESC");
+    return rows.map(invoiceOf);
   }
 
-  attachTx(id: string, unsignedTx: string, requiredSigners: string[], validUntil: number): void {
-    this.db
-      .prepare(
-        "UPDATE invoices SET unsigned_tx = ?, required_signers = ?, valid_until = ?, status = 'awaiting_approval' WHERE id = ?",
-      )
-      .run(unsignedTx, JSON.stringify(requiredSigners), validUntil, id);
+  async attachTx(id: string, unsignedTx: string, requiredSigners: string[], validUntil: number): Promise<void> {
+    await this.db.run("UPDATE invoices SET unsigned_tx = ?, required_signers = ?, valid_until = ?, status = 'awaiting_approval' WHERE id = ?", [
+      unsignedTx, JSON.stringify(requiredSigners), validUntil, id,
+    ]);
   }
 
-  setStatus(id: string, status: InvoiceStatus, txHash?: string): void {
-    this.db
-      .prepare("UPDATE invoices SET status = ?, tx_hash = COALESCE(?, tx_hash) WHERE id = ?")
-      .run(status, txHash ?? null, id);
+  async setStatus(id: string, status: InvoiceStatus, txHash?: string): Promise<void> {
+    await this.db.run("UPDATE invoices SET status = ?, tx_hash = COALESCE(?, tx_hash) WHERE id = ?", [status, txHash ?? null, id]);
   }
 
   /** Forget the attached transaction and its signatures (it expired or is being rebuilt). */
-  resetTx(id: string): void {
-    this.db.prepare("DELETE FROM approvals WHERE invoice_id = ?").run(id);
-    this.db
-      .prepare(
-        "UPDATE invoices SET unsigned_tx = NULL, required_signers = '[]', valid_until = NULL, status = 'registered' WHERE id = ?",
-      )
-      .run(id);
+  async resetTx(id: string): Promise<void> {
+    await this.db.run("DELETE FROM approvals WHERE invoice_id = ?", [id]);
+    await this.db.run("UPDATE invoices SET unsigned_tx = NULL, required_signers = '[]', valid_until = NULL, status = 'registered' WHERE id = ?", [id]);
   }
 
   // --------------------------------------------------------- approvals
 
-  insertApproval(a: Approval): void {
-    this.db
-      .prepare("INSERT INTO approvals (invoice_id, key_hash, witness, created_at) VALUES (?, ?, ?, ?)")
-      .run(a.invoiceId, a.keyHash, a.witness, a.createdAt);
+  async insertApproval(a: Approval): Promise<void> {
+    await this.db.run("INSERT INTO approvals (invoice_id, key_hash, witness, created_at) VALUES (?, ?, ?, ?)", [a.invoiceId, a.keyHash, a.witness, a.createdAt]);
   }
 
-  approvals(invoiceId: string): Approval[] {
-    return (
-      this.db
-        .prepare("SELECT * FROM approvals WHERE invoice_id = ? ORDER BY created_at")
-        .all(invoiceId) as Row[]
-    ).map((r) => ({
+  async approvals(invoiceId: string): Promise<Approval[]> {
+    return (await this.db.all("SELECT * FROM approvals WHERE invoice_id = ? ORDER BY created_at", [invoiceId])).map((r) => ({
       invoiceId: String(r.invoice_id),
       keyHash: String(r.key_hash),
       witness: String(r.witness),
@@ -385,7 +416,7 @@ function invoiceOf(r: Row): Invoice {
     status: String(r.status) as InvoiceStatus,
     unsignedTx: (r.unsigned_tx as string | null) ?? null,
     requiredSigners: JSON.parse(String(r.required_signers)) as string[],
-    validUntil: r.valid_until === null ? null : Number(r.valid_until),
+    validUntil: r.valid_until === null || r.valid_until === undefined ? null : Number(r.valid_until),
     txHash: (r.tx_hash as string | null) ?? null,
     createdAt: String(r.created_at),
   };

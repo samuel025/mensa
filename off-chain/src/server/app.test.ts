@@ -37,7 +37,7 @@ describe("signature backend", () => {
 
   beforeEach(async () => {
     clock = 1_000_000;
-    const app = createApp({ store: new Store(), signatures: fake, now: () => clock });
+    const app = createApp({ store: Store.memory(), signatures: fake, now: () => clock });
     server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));
     base = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -170,7 +170,7 @@ describe("signature backend", () => {
 
 describe("desk versions", () => {
   it("stores a version, lists newest first, and rejects malformed input", async () => {
-    const app = createApp({ store: new Store(), signatures: fake });
+    const app = createApp({ store: Store.memory(), signatures: fake });
     const server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -213,7 +213,7 @@ describe("desk versions", () => {
 
 describe("labels", () => {
   it("stores, renames and clears display names, and rejects bad keys", async () => {
-    const app = createApp({ store: new Store(), signatures: fake });
+    const app = createApp({ store: Store.memory(), signatures: fake });
     const server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -238,7 +238,7 @@ describe("labels", () => {
 
 describe("payment requests", () => {
   it("creates, lists and fetches a request, and rejects bad ones", async () => {
-    const app = createApp({ store: new Store(), signatures: fake });
+    const app = createApp({ store: Store.memory(), signatures: fake });
     const server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -274,7 +274,7 @@ describe("several desks on one backend", () => {
   const OTHER = "addr_test1wpfdc02rkmfyvh5kzzwwwk4kr2l9a8qa3g7feehl3ga022qez7f2d";
 
   async function withServer<T>(fn: (call: (m: string, p: string, b?: unknown) => Promise<{ status: number; body: any }>) => Promise<T>): Promise<T> {
-    const app = createApp({ store: new Store(), signatures: fake });
+    const app = createApp({ store: Store.memory(), signatures: fake });
     const server = createServer((req, res) => void app(req, res));
     await new Promise<void>((r) => server.listen(0, r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

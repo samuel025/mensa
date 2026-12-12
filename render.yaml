@@ -10,5 +10,11 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22.18.0"
+      # Where data is kept. With DATABASE_URL (a Postgres connection string, for example from
+      # Neon) data survives restarts; it is a secret, so it is set in Render's dashboard and
+      # never written here. Without it the server falls back to a file on temporary storage,
+      # which Render clears at every restart.
+      - key: DATABASE_URL
+        sync: false
       - key: DB_PATH
         value: /tmp/mensa.sqlite

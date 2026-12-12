@@ -73,25 +73,25 @@ export function createApp(deps: AppDeps) {
   const { store, signatures } = deps;
   const now = deps.now ?? (() => Date.now());
 
-  function deskOrFail(id: string): Desk {
-    const d = store.getDesk(id);
+  async function deskOrFail(id: string): Promise<Desk> {
+    const d = await store.getDesk(id);
     if (!d) throw new HttpError(404, "desk not found");
     return d;
   }
-  function invoiceOrFail(id: string): Invoice {
-    const i = store.getInvoice(id);
+  async function invoiceOrFail(id: string): Promise<Invoice> {
+    const i = await store.getInvoice(id);
     if (!i) throw new HttpError(404, "invoice not found");
     return i;
   }
 
-  function view(invoice: Invoice) {
-    const desk = deskOrFail(invoice.deskId);
-    const approvals = store.approvals(invoice.id);
+  async function view(invoice: Invoice) {
+    const desk = await deskOrFail(invoice.deskId);
+    const approvals = await store.approvals(invoice.id);
     return {
       ...invoice,
       progress: progress(invoice, desk, approvals.map((a) => a.keyHash)),
       approvals: approvals.map((a) => ({ keyHash: a.keyHash, at: a.createdAt })),
-      log: store.auditLog(invoice.id),
+      log: await store.auditLog(invoice.id),
     };
   }
 
@@ -140,32 +140,32 @@ export function createApp(deps: AppDeps) {
           threshold: threshold as number,
           createdAt: new Date(now()).toISOString(),
         };
-        store.insertDesk(desk);
-        store.log(null, "desk_created", desk.id);
+        await store.insertDesk(desk);
+        await store.log(null, "desk_created", desk.id);
         return ok(desk, 201);
       }
-      if (method === "GET" && seg.length === 2) return ok(store.listDesks(walletOf(query, body)));
-      if (method === "GET" && seg.length === 3) return ok(deskOrFail(seg[2]));
+      if (method === "GET" && seg.length === 2) return ok(await store.listDesks(walletOf(query, body)));
+      if (method === "GET" && seg.length === 3) return ok(await deskOrFail(seg[2]));
     }
 
     // ------------------------------------------------------- labels
     if (seg[1] === "labels" && seg.length === 2) {
-      if (method === "GET") return ok(store.labels(walletOf(query, body)));
+      if (method === "GET") return ok(await store.labels(walletOf(query, body)));
       if (method === "PUT") {
         const key = str(body, "key", 130);
         if (!/^(addr(_test)?1[0-9a-z]{20,}|[0-9a-f]{56})$/.test(key)) throw new HttpError(400, "key must be an address or a 56-character key hash");
         const name = typeof body.name === "string" ? body.name.trim() : "";
         if (name.length > 60) throw new HttpError(400, "name must be at most 60 characters");
         const wallet = walletOf(query, body);
-        if (name === "") store.deleteLabel(wallet, key);
-        else store.setLabel(wallet, key, name, new Date(now()).toISOString());
+        if (name === "") await store.deleteLabel(wallet, key);
+        else await store.setLabel(wallet, key, name, new Date(now()).toISOString());
         return ok({ key, name });
       }
     }
 
     // ------------------------------------------------ payment requests
     if (seg[1] === "requests") {
-      if (seg.length === 2 && method === "GET") return ok(store.listRequests(walletOf(query, body)));
+      if (seg.length === 2 && method === "GET") return ok(await store.listRequests(walletOf(query, body)));
       if (seg.length === 2 && method === "POST") {
         const customer = str(body, "customer", 80);
         const reference = str(body, "reference", 60);
@@ -174,11 +174,11 @@ export function createApp(deps: AppDeps) {
         const dueDate = str(body, "dueDate", 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new HttpError(400, "dueDate must be YYYY-MM-DD");
         const r = { id: randomUUID(), wallet: walletOf(query, body), customer, reference, amount, dueDate, createdAt: new Date(now()).toISOString() };
-        store.insertRequest(r);
+        await store.insertRequest(r);
         return ok(r, 201);
       }
       if (seg.length === 3 && method === "GET") {
-        const r = store.getRequest(seg[2]);
+        const r = await store.getRequest(seg[2]);
         if (!r) throw new HttpError(404, "no such payment request");
         return ok(r);
       }
@@ -186,7 +186,7 @@ export function createApp(deps: AppDeps) {
 
     // -------------------------------------------------- desk versions
     if (seg[1] === "versions" && seg.length === 2) {
-      if (method === "GET") return ok(store.listDeskVersions(50, walletOf(query, body)));
+      if (method === "GET") return ok(await store.listDeskVersions(50, walletOf(query, body)));
       if (method === "POST") {
         const list = body.suppliers;
         if (
@@ -228,8 +228,8 @@ export function createApp(deps: AppDeps) {
           refs,
           createdAt: new Date(now()).toISOString(),
         };
-        store.insertDeskVersion(RULES.map((k) => hashes[k]).join(""), row, walletOf(query, body));
-        store.log(null, "desk_version", hashes.recipients);
+        await store.insertDeskVersion(RULES.map((k) => hashes[k]).join(""), row, walletOf(query, body));
+        await store.log(null, "desk_version", hashes.recipients);
         return ok(row, 201);
       }
     }
@@ -239,45 +239,48 @@ export function createApp(deps: AppDeps) {
       if (method === "POST" && seg.length === 2) {
         const record = checkRecord(body.record);
         const wallet = record.wallet.address;
-        const existing = store.getDeployment(wallet);
+        const existing = await store.getDeployment(wallet);
         if (existing) {
           if (JSON.stringify(existing.record) !== JSON.stringify(record)) throw new HttpError(409, "a different record is already published for this wallet");
           return ok({ wallet });
         }
-        if (store.countDeployments() >= MAX_DEPLOYMENTS) throw new HttpError(503, "this server is not taking new desks right now");
-        store.insertDeployment({
+        if (await store.countDeployments() >= MAX_DEPLOYMENTS) throw new HttpError(503, "this server is not taking new desks right now");
+        await store.insertDeployment({
           wallet,
           record,
           adminKey: record.roles.admin.keyHash,
           memberKeys: record.roles.approvers.map((a) => a.keyHash),
           createdAt: new Date(now()).toISOString(),
         });
-        store.log(null, "desk_published", wallet);
+        await store.log(null, "desk_published", wallet);
         return ok({ wallet }, 201);
       }
       if (method === "GET" && seg.length === 2) {
         const member = (query.get("member") ?? "").toLowerCase();
         if (!KEY_HASH.test(member)) throw new HttpError(400, "member must be a 56-character key hash");
+        const mine = await store.deploymentsFor(member);
         return ok(
-          store.deploymentsFor(member).map((d) => ({
-            wallet: d.wallet,
-            record: d.record,
-            name: store.listDesks(d.wallet)[0]?.name ?? null,
-            createdAt: d.createdAt,
-          })),
+          await Promise.all(
+            mine.map(async (d) => ({
+              wallet: d.wallet,
+              record: d.record,
+              name: (await store.listDesks(d.wallet))[0]?.name ?? null,
+              createdAt: d.createdAt,
+            })),
+          ),
         );
       }
       if (method === "GET" && seg.length === 3) {
-        const d = store.getDeployment(seg[2]);
+        const d = await store.getDeployment(seg[2]);
         if (!d) throw new HttpError(404, "no desk is published for that wallet");
-        return ok({ wallet: d.wallet, record: d.record, name: store.listDesks(d.wallet)[0]?.name ?? null, createdAt: d.createdAt });
+        return ok({ wallet: d.wallet, record: d.record, name: (await store.listDesks(d.wallet))[0]?.name ?? null, createdAt: d.createdAt });
       }
     }
 
     // ----------------------------------------------------- invoices
     if (seg[1] === "invoices") {
       if (method === "POST" && seg.length === 2) {
-        const desk = deskOrFail(str(body, "deskId", 64));
+        const desk = await deskOrFail(str(body, "deskId", 64));
         const amount = str(body, "amount", 30);
         if (!/^[1-9]\d*$/.test(amount)) throw new HttpError(400, "amount must be a positive integer of token units");
         const fileHash = str(body, "fileHash", 64).toLowerCase();
@@ -287,7 +290,7 @@ export function createApp(deps: AppDeps) {
         const supplierAddress = str(body, "supplierAddress", 200);
         if (!supplierAddress.startsWith("addr")) throw new HttpError(400, "supplierAddress must be a bech32 address");
         const invoiceNumber = str(body, "invoiceNumber", 64);
-        for (const i of store.listInvoices(desk.id)) {
+        for (const i of await store.listInvoices(desk.id)) {
           if (i.invoiceNumber === invoiceNumber) throw new HttpError(409, "duplicate invoice number for this desk");
           if (i.fileHash === fileHash) throw new HttpError(409, "an invoice with this file hash already exists");
         }
@@ -306,19 +309,19 @@ export function createApp(deps: AppDeps) {
           txHash: null,
           createdAt: new Date(now()).toISOString(),
         };
-        store.insertInvoice(invoice);
-        store.log(invoice.id, "registered", invoiceNumber);
-        return ok(view(invoice), 201);
+        await store.insertInvoice(invoice);
+        await store.log(invoice.id, "registered", invoiceNumber);
+        return ok(await view(invoice), 201);
       }
       if (method === "GET" && seg.length === 2) {
         const deskId = query.get("deskId") ?? undefined;
-        return ok(store.listInvoices(deskId).map(view));
+        return ok(await Promise.all((await store.listInvoices(deskId)).map(view)));
       }
-      const invoice = seg[2] ? invoiceOrFail(seg[2]) : undefined;
+      const invoice = seg[2] ? await invoiceOrFail(seg[2]) : undefined;
       if (invoice) {
-        const desk = deskOrFail(invoice.deskId);
+        const desk = await deskOrFail(invoice.deskId);
 
-        if (method === "GET" && seg.length === 3) return ok(view(invoice));
+        if (method === "GET" && seg.length === 3) return ok(await view(invoice));
 
         // Attach the unsigned payment transaction built by the requester.
         if (method === "PUT" && seg[3] === "tx") {
@@ -338,9 +341,9 @@ export function createApp(deps: AppDeps) {
             throw new HttpError(400, "unsignedTx is not a valid transaction");
           }
           if (existing.length > 0) throw new HttpError(400, "the attached transaction must carry no signatures yet");
-          store.attachTx(invoice.id, unsignedTx, requiredSigners, validUntil as number);
-          store.log(invoice.id, "tx_attached", `required: ${requiredSigners.length}`);
-          return ok(view(invoiceOrFail(invoice.id)));
+          await store.attachTx(invoice.id, unsignedTx, requiredSigners, validUntil as number);
+          await store.log(invoice.id, "tx_attached", `required: ${requiredSigners.length}`);
+          return ok(await view(await invoiceOrFail(invoice.id)));
         }
 
         // An approver's witness set, as returned by their wallet's signTx(tx, true).
@@ -349,7 +352,7 @@ export function createApp(deps: AppDeps) {
           if (invoice.validUntil !== null && invoice.validUntil <= now()) throw new HttpError(410, "the transaction's validity window has passed; reset the invoice and rebuild it");
           const witness = str(body, "witness", 64 * 1024).toLowerCase();
           if (!HEX.test(witness)) throw new HttpError(400, "witness must be hex");
-          const prior = store.approvals(invoice.id);
+          const prior = await store.approvals(invoice.id);
           let merged: { tx: string; signers: string[] };
           try {
             merged = await signatures.merge(invoice.unsignedTx as string, [...prior.map((a) => a.witness), witness]);
@@ -363,21 +366,21 @@ export function createApp(deps: AppDeps) {
           if (outsiders.length > 0) throw new HttpError(403, "the witness is signed by a key that is not an approver of this desk");
           // One row per signer; every row of a multi-key witness keeps the same witness text.
           for (const keyHash of added) {
-            store.insertApproval({ invoiceId: invoice.id, keyHash, witness, createdAt: new Date(now()).toISOString() });
-            store.log(invoice.id, "approved", keyHash);
+            await store.insertApproval({ invoiceId: invoice.id, keyHash, witness, createdAt: new Date(now()).toISOString() });
+            await store.log(invoice.id, "approved", keyHash);
           }
           const signed = new Set([...before, ...added]);
           if (invoice.requiredSigners.every((k) => signed.has(k))) {
-            store.setStatus(invoice.id, "ready");
-            store.log(invoice.id, "ready");
+            await store.setStatus(invoice.id, "ready");
+            await store.log(invoice.id, "ready");
           }
-          return ok(view(invoiceOrFail(invoice.id)), 201);
+          return ok(await view(await invoiceOrFail(invoice.id)), 201);
         }
 
         // The transaction with every collected signature merged in.
         if (method === "GET" && seg[3] === "signed") {
           if (!invoice.unsignedTx) throw new HttpError(409, "no transaction attached");
-          const witnesses = [...new Set(store.approvals(invoice.id).map((a) => a.witness))];
+          const witnesses = [...new Set((await store.approvals(invoice.id)).map((a) => a.witness))];
           const merged = await signatures.merge(invoice.unsignedTx, witnesses);
           return ok({
             tx: merged.tx,
@@ -392,17 +395,17 @@ export function createApp(deps: AppDeps) {
           if (invoice.status !== "ready") throw new HttpError(409, "invoice is not ready to be paid");
           const txHash = str(body, "txHash", 64).toLowerCase();
           if (!HEX64.test(txHash)) throw new HttpError(400, "txHash must be 64 hex characters");
-          store.setStatus(invoice.id, "paid", txHash);
-          store.log(invoice.id, "paid", txHash);
-          return ok(view(invoiceOrFail(invoice.id)));
+          await store.setStatus(invoice.id, "paid", txHash);
+          await store.log(invoice.id, "paid", txHash);
+          return ok(await view(await invoiceOrFail(invoice.id)));
         }
 
         // Drop an expired or replaced transaction and its signatures.
         if (method === "POST" && seg[3] === "reset") {
           if (invoice.status === "paid") throw new HttpError(409, "a paid invoice cannot be reset");
-          store.resetTx(invoice.id);
-          store.log(invoice.id, "reset");
-          return ok(view(invoiceOrFail(invoice.id)));
+          await store.resetTx(invoice.id);
+          await store.log(invoice.id, "reset");
+          return ok(await view(await invoiceOrFail(invoice.id)));
         }
       }
     }

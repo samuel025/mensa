@@ -6,11 +6,13 @@ import { meshSignatures } from "./signatures.js";
 
 // Entry point: `npm run server`. Configuration comes from the environment:
 //   PORT     (default 8787)
-//   DB_PATH  (default ./mensa.sqlite)
+//   DATABASE_URL  a Postgres connection string (for example Neon's); when set, data survives restarts
+//   DB_PATH  (default ./mensa.sqlite) the SQLite file used when DATABASE_URL is not set
 //   KOIOS_URL    base URL the chain pass-through forwards to (default public preprod Koios)
 //   KOIOS_TOKEN  optional Koios token, added server-side to forwarded reads
 const port = Number(process.env.PORT ?? 8787);
-const store = new Store(process.env.DB_PATH ?? "./mensa.sqlite");
+const store = process.env.DATABASE_URL ? await Store.postgres(process.env.DATABASE_URL) : Store.sqlite(process.env.DB_PATH ?? "./mensa.sqlite");
+console.log(process.env.DATABASE_URL ? "storing data in Postgres" : "storing data in a local SQLite file");
 const handler = createApp({
   store,
   signatures: meshSignatures,
