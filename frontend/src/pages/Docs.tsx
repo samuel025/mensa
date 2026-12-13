@@ -44,15 +44,17 @@ export function DocsPage() {
     });
 </script>`;
 
-  const check = `# your desk's record, once
-curl -s ${API_URL}/api/deployments/${desk} | jq .record > desk.json
+  const record = isDemoDesk()
+    ? "# the demo desk's record ships with the source\ncp ../deployments/preprod.json desk.json"
+    : `# your desk's record, once\ncurl -s ${API_URL}/api/deployments/${desk} | jq .record > desk.json`;
+  const check = `${record}
 
 # for each payment, from the off-chain folder of the source
 npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
 
   return (
     <div className="app">
-      <div className="wrap" style={{ maxWidth: 760, display: "grid", gap: 24 }}>
+      <div className="wrap" style={{ maxWidth: 760, display: "grid", gap: 24, gridTemplateColumns: "minmax(0, 1fr)" }}>
         <div>
           <div className="eyebrow" style={{ marginBottom: 10 }}>Docs</div>
           <h1 style={{ fontSize: 34 }}>Take payments on your own site</h1>
@@ -68,7 +70,7 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
           </Notice>
         )}
 
-        <section style={{ display: "grid", gap: 12 }}>
+        <section style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
           <h2 className="section-title">1. Add the button</h2>
           <Code>{button}</Code>
           <div className="sumrows">
@@ -82,7 +84,7 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
           </p>
         </section>
 
-        <section style={{ display: "grid", gap: 12 }}>
+        <section style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
           <h2 className="section-title">2. Check the payment on your server</h2>
           <Notice kind="warn" title="Do not send goods on onPaid alone">
             A buyer's browser can say anything, and they can change the amount in the window's address. Check the transaction against your order first.
