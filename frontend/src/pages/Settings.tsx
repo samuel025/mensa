@@ -250,6 +250,11 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                     : "Added to each payment and sent to the Mensa treasury. It is set when the desk is created and is not changed here."
                 }
               />
+              <Rule
+                title="Fee on money paid in"
+                value={cfg.collection ? `${cfg.collection.feeBps / 100}%` : "None"}
+                note={cfg.collection ? "Taken from what others pay into the desk. The administrator's own top-ups are free." : "This desk was made before the collection fee."}
+              />
               <Rule title="Network funds limit" value={`${ada(cfg.adaCap.maxSpend)} ADA a day`} note="A cap on the ADA the wallet can spend, so a mistake cannot drain it." />
               <Rule title="Network fee ceiling" value={`${ada(cfg.maxFee)} ADA`} note="The most the desk allows a single payment to pay in network fees." />
               <Rule
