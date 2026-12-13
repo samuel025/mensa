@@ -13,6 +13,7 @@ import { loadLiveDeskCached } from "../lib/liveDesk";
 import { receiptSource, providerReady } from "../lib/provider";
 import { go, Link } from "../lib/router";
 import { CurrencySelect } from "../components/CurrencySelect";
+import { Local } from "../components/Local";
 
 export function NewInvoicePage({ query }: { query: URLSearchParams }) {
   const { nameOf } = useDirectory();
@@ -170,6 +171,7 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
             {value && (
               <span className="help">
                 The supplier receives {money(value, unit)}. Mensa adds a fee of {money(fee, unit)}, so {money(value + fee, unit)} leaves the desk.
+                <Local amount={value + fee} unit={unit} prefix="That is about " />
               </span>
             )}
           </div>

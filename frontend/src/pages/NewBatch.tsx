@@ -18,6 +18,7 @@ import { providerReady, receiptSource } from "../lib/provider";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
+import { Local } from "../components/Local";
 
 /** What travels with the fee's output. */
 const FEE_OUTPUT_LOVELACE = 2_000_000n;
@@ -185,6 +186,7 @@ export function NewBatchPage({ query, wallet }: { query: URLSearchParams; wallet
               </table>
               <p className="help" style={{ marginTop: 10 }}>
                 {lines.length} payment{lines.length > 1 ? "s" : ""}, {money(total, unit)} in all. Mensa adds a fee of {money(fee, unit)}, so {money(total + fee, unit)} leaves the desk.
+                <Local amount={total + fee} unit={unit} prefix="That is about " />
               </p>
             </div>
           )}

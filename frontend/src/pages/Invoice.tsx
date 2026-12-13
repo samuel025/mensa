@@ -19,6 +19,7 @@ import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
 import { eventWord, REFUSAL, STAGES, stageOf, STATUS_HINT, STATUS_WORD } from "../lib/words";
+import { Local, LocalNote } from "../components/Local";
 
 export function InvoicePage({ id, wallet }: { id: string; wallet: Wallet | null }) {
   const inv = useAsync(() => api.invoice(id), [id], (v) => (v && (v.status === "awaiting_approval" || v.status === "ready") ? 4000 : null));
@@ -195,6 +196,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 <div className="hero-amount">
                   {units(inv.amount)}
                   <small>{currencyOf(inv.unit).symbol}</small>
+                  <Local amount={inv.amount} unit={inv.unit} block />
                 </div>
                 {inv.lines ? <span className="subtle">{inv.lines.length} payments</span> : <Person id={inv.supplierAddress} sub="Supplier" size={44} />}
               </div>
@@ -209,17 +211,18 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 </div>
                 <div>
                   <span>{inv.lines ? "Suppliers receive" : "Supplier receives"}</span>
-                  <span>{money(inv.amount, inv.unit)}</span>
+                  <span>{money(inv.amount, inv.unit)}<Local amount={inv.amount} unit={inv.unit} /></span>
                 </div>
                 <div>
                   <span>Mensa fee ({config.feeBps / 100}%)</span>
-                  <span>{money(fee, inv.unit)}</span>
+                  <span>{money(fee, inv.unit)}<Local amount={fee} unit={inv.unit} /></span>
                 </div>
                 <div className="total">
                   <span>Leaves the desk wallet</span>
-                  <span>{money(BigInt(inv.amount) + fee, inv.unit)}</span>
+                  <span>{money(BigInt(inv.amount) + fee, inv.unit)}<Local amount={BigInt(inv.amount) + fee} unit={inv.unit} /></span>
                 </div>
               </div>
+              <LocalNote />
             </div>
           </Reveal>
 

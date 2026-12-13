@@ -11,6 +11,7 @@ import { Avatar } from "./people";
 import { DeskMenu } from "./DeskMenu";
 import { Caret } from "./Caret";
 import { Arrow, LogoMark } from "./ui";
+import { CurrencyPicker, RateCredit } from "./Local";
 
 export function scrollToSection(id: string) {
   const el = document.getElementById(id);
@@ -188,6 +189,7 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
               GitHub
             </a>
           )}
+          {inApp && <CurrencyPicker />}
           {inApp && <span className="netflag" title="Payments here use test money on the Cardano test network">Testnet</span>}
           {inApp ? (
             <WalletButton w={wallet} />
@@ -243,6 +245,7 @@ export function AppFooter() {
           <Link to="/treasury">Public page</Link>
           <Link to="/verify">Check a payment</Link>
           <Link to="/">Home</Link>
+          <RateCredit />
         </span>
       </div>
     </footer>

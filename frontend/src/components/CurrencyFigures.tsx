@@ -1,6 +1,7 @@
 import { currencyOf, multiCurrency } from "../lib/currency";
 import { timeUntil, units } from "../lib/format";
 import type { LiveDesk } from "../lib/liveDesk";
+import { Local } from "./Local";
 
 // The balance and today's limit of each currency the desk holds. Each has its own
 // limit on chain and nothing is added across them: there is no exchange rate here.
@@ -20,6 +21,7 @@ export function CurrencyFigures({ status, failed, held = "in the desk's wallet" 
             <span>
               {symbol} {held}
             </span>
+            {c && <Local amount={c.balance} unit={c.unit} block />}
           </div>,
           <div className="figure" key={`limit-${i}`}>
             <small>{multiCurrency ? `Today's ${symbol} limit` : "Today's spending limit"}</small>

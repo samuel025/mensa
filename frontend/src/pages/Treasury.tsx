@@ -14,6 +14,7 @@ import { currencies, currencyOf, money, multiCurrency } from "../lib/currency";
 import { providerReady, receiptSource } from "../lib/provider";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
+import { Local } from "../components/Local";
 
 // A page to share with members, auditors or investors. It needs no wallet and
 // no login. Everything on it is read from the chain: the wallet's datum for the
@@ -109,6 +110,7 @@ export function TreasuryPage() {
                 <div className="figure" key={`balance-${c.unit}`}>
                   <small>Balance</small>
                   <b>{money(c.balance, c.unit)}</b>
+                  <Local amount={c.balance} unit={c.unit} block />
                   <span>{currency.mock ? "Mock token on the test network" : "On the test network"}</span>
                 </div>,
                 <div className="figure" key={`limit-${c.unit}`}>
@@ -179,7 +181,7 @@ export function TreasuryPage() {
                     <span className="help" style={{ display: "block" }}>{when(d.blockTime * 1000)}</span>
                   </span>
                   <span />
-                  <span>{money(d.amount, d.unit)}</span>
+                  <span>{money(d.amount, d.unit)}<Local amount={d.amount} unit={d.unit} block /></span>
                   <Link to={`/verify?tx=${d.txHash}`}>Check</Link>
                 </div>
               ))}
@@ -199,7 +201,7 @@ export function TreasuryPage() {
                   <span className="help" style={{ display: "block" }}>{when(p.blockTime * 1000)}</span>
                 </span>
                 {p.payees.length > 1 ? <span>{p.payees.length} payments</span> : <Person id={p.supplier} size={28} />}
-                <span>{money(p.amount, p.unit)} <span className="help">+ {units(p.fee)} fee</span></span>
+                <span>{money(p.amount, p.unit)} <span className="help">+ {units(p.fee)} fee</span><Local amount={p.amount} unit={p.unit} block /></span>
                 <Link to={`/verify?tx=${p.txHash}`}>Check</Link>
               </div>
             ))}

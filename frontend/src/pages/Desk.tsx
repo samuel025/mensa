@@ -17,6 +17,7 @@ import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
 import { STATUS_WORD } from "../lib/words";
 import { Restore } from "./Restore";
+import { Local } from "../components/Local";
 
 const SEL = "mensa.desk";
 
@@ -187,7 +188,7 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
                     <td>
                       <Link to={`/desk/invoice/${i.id}`}>{i.invoiceNumber}</Link>
                     </td>
-                    <td style={{ textAlign: "right", fontWeight: 600 }}>{money(i.amount, i.unit)}</td>
+                    <td style={{ textAlign: "right", fontWeight: 600 }}>{money(i.amount, i.unit)}<Local amount={i.amount} unit={i.unit} block /></td>
                     <td>{i.dueDate}</td>
                     <td className="subtle">{i.status === "registered" ? "—" : `${i.progress.signed.length} of ${desk.threshold}`}</td>
                     <td>

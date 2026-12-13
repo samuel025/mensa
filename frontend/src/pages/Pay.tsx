@@ -12,6 +12,7 @@ import { short, when } from "../lib/format";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
+import { Local, LocalNote } from "../components/Local";
 
 // What a customer sees. They pay the amount of one request, from their own wallet,
 // into the desk. The page needs no account: the request id in the link is all it has.
@@ -63,6 +64,8 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
               <div>
                 <div className="eyebrow" style={{ marginBottom: 10 }}>Payment request</div>
                 <h1 style={{ fontSize: 34 }}>{money(r.amount, r.unit)}</h1>
+                <Local amount={r.amount} unit={r.unit} block />
+                <LocalNote />
                 <p className="subtle" style={{ marginTop: 8 }}>
                   Invoice <b>{r.reference}</b> · for {r.customer} · due {r.dueDate}
                 </p>

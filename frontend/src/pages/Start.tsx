@@ -196,7 +196,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
         <Reveal>
           <div className="eyebrow" style={{ marginBottom: 12 }}>{phase === "done" ? "Done" : "Creating your desk"}</div>
           <h1 className="display" style={{ marginBottom: 12 }}>{phase === "done" ? "Your desk is ready." : "Putting your desk on the network."}</h1>
-          {phase === "working" && <p className="lede">This usually takes 3 to 5 minutes, because each step has to be on the network before the next can start. Your wallet will ask you to confirm each one. Keep this page open; if you close it, you can pick up where you stopped.</p>}
+          {phase === "working" && <p className="lede">This usually takes 5 to 10 minutes, because each step has to be on the network before the next can start. Your wallet will ask you to confirm each one. Keep this page open; if you close it, you can pick up where you stopped.</p>}
         </Reveal>
         <div className="card" style={{ display: "grid", gap: 16, marginTop: 24 }}>
           <div className="checklist">

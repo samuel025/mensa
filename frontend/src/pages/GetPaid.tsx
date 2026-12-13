@@ -10,6 +10,7 @@ import { CurrencySelect } from "../components/CurrencySelect";
 import { parseUnits, units, when } from "../lib/format";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
+import { Local } from "../components/Local";
 
 // Money coming in. The owner asks a customer for an amount; the customer pays from
 // a link into the desk's wallet; whether it was paid is read from the chain.
@@ -151,7 +152,7 @@ export function GetPaidPage() {
                       <b>{r.reference}</b>
                       <span className="help" style={{ display: "block" }}>{r.customer} · due {r.dueDate}</span>
                     </span>
-                    <span>{money(r.amount, r.unit)}</span>
+                    <span>{money(r.amount, r.unit)}<Local amount={r.amount} unit={r.unit} block /></span>
                     <span>
                       {deposits.loading ? <span className="help">checking…</span> : s.paid ? <span className="badge paid">Paid</span> : s.received > 0n ? <span className="badge awaiting_approval">Part paid ({units(s.received)})</span> : <span className="badge registered">Waiting</span>}
                       {s.mine[0] && <span className="help" style={{ display: "block" }}>{when(s.mine[0].blockTime * 1000)}</span>}
