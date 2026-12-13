@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { Caret } from "./Caret";
 import { committedDeployment, deployment, isDemoDesk, readDeskMeta, saveDeskMeta, savedDesks, switchToDesk } from "../lib/deployment";
+import { roleOn } from "../lib/roles";
 import { go } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
@@ -21,7 +22,9 @@ export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
   const here = deployment.wallet.address;
   const names = new Map((mine.value ?? []).map((d) => [d.wallet, d.name]));
   const known = new Map<string, { wallet: string; record: NonNullable<typeof deployment>; name: string | null }>();
-  for (const r of savedDesks()) known.set(r.wallet.address, { wallet: r.wallet.address, record: r, name: names.get(r.wallet.address) ?? null });
+  // With a wallet connected, only the desks it is named on; this browser may have
+  // opened others, under another wallet or from a link.
+  for (const r of savedDesks().filter((r) => !wallet || roleOn(r, wallet.keyHash))) known.set(r.wallet.address, { wallet: r.wallet.address, record: r, name: names.get(r.wallet.address) ?? null });
   for (const d of mine.value ?? []) known.set(d.wallet, { wallet: d.wallet, record: d.record, name: d.name });
   const others = [...known.values()].filter((d) => d.wallet !== here && d.wallet !== committedDeployment?.wallet.address);
   // A name made from the address (an earlier default) reads as noise, so it counts as unnamed.
