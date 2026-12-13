@@ -51,6 +51,11 @@ li{margin-bottom:6px}
 .flow .step span{font-size:16px;color:var(--charcoal);line-height:1.35;display:block}
 .flow .step.ok{background:var(--aqua)}
 .flow .arrow{align-self:center;font-size:26px;color:var(--slate)}
+.stat{font-size:76px;font-weight:600;letter-spacing:-.04em;line-height:1;margin-bottom:12px;color:var(--danger)}
+.src{font-family:"Chivo Mono",monospace;font-size:12px;color:var(--slate);margin-top:14px;display:block}
+.cmp td{text-align:center;font-size:20px}.cmp td:first-child{text-align:left}.cmp th{text-align:center}.cmp th:first-child{text-align:left}
+.cmp td.me{background:var(--aqua)}
+.lead{font-size:28px;line-height:1.35}
 </style>
 </head>
 <body>
@@ -60,186 +65,172 @@ li{margin-bottom:6px}
   <div class="eyebrow">Cardano DevX Hackathon</div>
   <div style="margin-top:auto">
     <h1>Mensa</h1>
-    <p style="font-size:34px;margin-top:22px;max-width:900px;color:#fff;letter-spacing:-.01em">A stablecoin payment desk for organisations, where the spending rules are enforced by the chain, not by trust.</p>
+    <p style="font-size:44px;line-height:1.18;margin-top:24px;max-width:1000px;color:#fff;letter-spacing:-.02em">The company wallet that says <span style="color:var(--aqua)">no</span> to the wrong payment.</p>
+    <p style="font-size:24px;margin-top:8px">Pay suppliers and get paid in digital dollars, with your rules built into the money.</p>
   </div>
-  <div style="margin-top:auto" class="muted mono">Live on Cardano preprod · github.com/samuel025/mensa</div>
+  <div style="margin-top:auto" class="muted mono">Try it: mensapay.vercel.app · running on Cardano's test network</div>
 </section>
 
 <!-- 2 -->
 <section class="slide">
   <div class="eyebrow">The problem</div>
-  <h2>Paying suppliers from one shared account runs on trust.</h2>
-  <div class="grid g3" style="margin-top:12px">
-    <div class="card"><h3>One key, all the money</h3><p>Whoever holds the wallet or the card can pay anyone, any amount, at any time.</p></div>
-    <div class="card"><h3>Approvals live elsewhere</h3><p>Sign-offs sit in email and spreadsheets. Nothing stops a payment that skipped them.</p></div>
-    <div class="card"><h3>Audit is detective, not preventive</h3><p>Finance finds the wrong payment at month end, after the money has left.</p></div>
+  <h2>One bad payment, and the money is gone.</h2>
+  <div class="grid g2" style="margin-top:4px">
+    <div class="card"><div class="stat">$3 billion</div><p style="font-size:21px">lost in 2025 to business email fraud: the fake invoice, the "our bank details have changed" message.</p><span class="src">FBI Internet Crime Report 2025, losses reported in the US</span></div>
+    <div class="card"><div class="stat">$1.5 billion</div><p style="font-size:21px">taken from the exchange Bybit in one day. Its approvers signed what looked like a routine transfer.</p><span class="src">February 2025; the FBI attributed it to North Korea</span></div>
   </div>
-  <p style="margin-top:34px">Organisations that pay contractors and suppliers in stablecoins have the speed of a chain but none of the controls of a bank's approval workflow.</p>
+  <p class="lead" style="margin-top:34px">With digital dollars there is no bank to call and no undo button. Yet many teams protect them with one shared key, a spreadsheet and a "looks good" in chat.</p>
   <div class="foot"><span>Mensa</span><span>2</span></div>
 </section>
 
 <!-- 3 -->
 <section class="slide">
-  <div class="eyebrow">The product</div>
-  <h2>A desk whose rules the chain enforces.</h2>
-  <p>Mensa is a shared wallet with six rules. A payment that breaks any of them is not built, and if forced out anyway, is rejected by the network.</p>
-  <div class="grid g3" style="margin-top:18px">
-    <div class="card"><h3>2-of-3 approvers</h3><p>M-of-N signatures, set on chain.</p></div>
-    <div class="card"><h3>Supplier allow-list</h3><p>Only listed addresses can be paid.</p></div>
-    <div class="card"><h3>Asset allow-list</h3><p>Only the approved stablecoin moves.</p></div>
-    <div class="card"><h3>Spending cap per period</h3><p>500 USDCx a day on the demo desk. <b>New.</b></p></div>
-    <div class="card"><h3>Network-fee ceiling</h3><p>Bounds what a payment can burn in fees.</p></div>
-    <div class="card aq"><h3>Treasury fee</h3><p>Paid to Mensa by script, on payments out and on money collected. <b>New.</b></p></div>
+  <div class="eyebrow">The problem, inside a real team</div>
+  <h2>Every week, someone is trusting and hoping.</h2>
+  <div class="grid g3" style="">
+    <div class="card"><h3>"Who approved this?"</h3><p>Sign-offs live in email and chat. Nothing stops a payment that skipped them.</p></div>
+    <div class="card"><h3>"Is that really their account?"</h3><p>One changed address on one invoice, and the money goes to a stranger.</p></div>
+    <div class="card"><h3>"One person can empty it"</h3><p>Whoever holds the key can send anything, to anyone, at any hour.</p></div>
+    <div class="card"><h3>"We found out at month end"</h3><p>Audits catch mistakes after the money has left.</p></div>
+    <div class="card"><h3>"Did this customer pay?"</h3><p>Someone matches transfers to orders by hand.</p></div>
+    <div class="card"><h3>"Connect what wallet?"</h3><p>Buyers give up when paying is harder than sending money.</p></div>
   </div>
-  <div class="foot"><span>Built on the ContractsLibrary Smart Wallet (Apache-2.0)</span><span>3</span></div>
+  <div class="foot"><span>Mensa</span><span>3</span></div>
 </section>
 
 <!-- 4 -->
 <section class="slide">
-  <div class="eyebrow">How a payment moves</div>
-  <h2>Build, check, sign twice, pay, prove.</h2>
-  <div class="flow">
-    <div class="step"><b>1 · Invoice</b><span>File hashed in the browser. Supplier and amount recorded.</span></div><div class="arrow">→</div>
-    <div class="step"><b>2 · Build</b><span>Rules run before anyone is asked to sign. A refused payment never reaches approvers.</span></div><div class="arrow">→</div>
-    <div class="step"><b>3 · Check</b><span>Each approver's screen decodes the transaction itself and compares it with the invoice.</span></div><div class="arrow">→</div>
-    <div class="step"><b>4 · Sign</b><span>Two of three approvers, each in their own wallet.</span></div><div class="arrow">→</div>
-    <div class="step ok"><b>5 · Receipt</b><span>The invoice hash is written into the payment. Anyone can later prove which payment settled which invoice.</span></div>
+  <div class="eyebrow">The solution</div>
+  <h2>Set the rules once. The money obeys.</h2>
+  <p class="lead">Mensa is a shared company wallet. A payment that breaks your rules does not get a warning. It simply <b>cannot happen</b>.</p>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="card"><h3>Two heads, not one</h3><p>You choose who approves and how many must agree, for example 2 of 3.</p></div>
+    <div class="card"><h3>Only people you know</h3><p>Money can go only to suppliers on your list. A surprise new account is refused.</p></div>
+    <div class="card"><h3>A daily limit</h3><p>Spending stops at the cap, however many people sign.</p></div>
+    <div class="card"><h3>See what you sign</h3><p>Each approver sees the real payment checked against the invoice.</p></div>
+    <div class="card aq"><h3>A receipt that cannot be edited</h3><p>Anyone can check which payment settled which invoice.</p></div>
+    <div class="card aq"><h3>Your money stays yours</h3><p>Mensa never holds your keys and cannot move your funds.</p></div>
   </div>
-  <p style="margin-top:34px">Not a mock-up. Every step above was run on Cardano preprod, including signing with a real browser wallet.</p>
   <div class="foot"><span>Mensa</span><span>4</span></div>
 </section>
 
 <!-- 5 -->
 <section class="slide">
-  <div class="eyebrow">Built around how a finance team works</div>
-  <h2>More than one payment at a time, and more than one person in charge.</h2>
-  <div class="grid g3" style="margin-top:6px">
-    <div class="card"><h3>Pay a whole list</h3><p>Upload a CSV of up to 20 suppliers. Approved once, paid in one transaction, all or nothing.</p></div>
-    <div class="card"><h3>Shared control</h3><p>Changing suppliers or limits, or withdrawing everything and closing, can take, say, 2 of 3 people. No single key.</p></div>
-    <div class="card"><h3>People come and go</h3><p>Add or remove approvers from the app. Announced on chain, in force after a delay.</p></div>
-    <div class="card"><h3>Money in</h3><p>Send a payment link. Customers connect a wallet or simply transfer.</p></div>
-    <div class="card"><h3>Open books</h3><p>A public treasury page, and a proof-of-payment check that reads only the chain.</p></div>
-    <div class="card"><h3>Sign in with a wallet</h3><p>No passwords. The server takes changes to a desk only from that desk's people.</p></div>
+  <div class="eyebrow">Paying out</div>
+  <h2>From invoice to paid in four steps.</h2>
+  <div class="flow" style="margin-top:20px">
+    <div class="step"><b>1 · Upload</b><span>Add the invoice and pick the supplier. Or upload a list of up to 20 at once.</span></div><div class="arrow">→</div>
+    <div class="step"><b>2 · Checked</b><span>Your rules run first. A payment that breaks one never even reaches your approvers.</span></div><div class="arrow">→</div>
+    <div class="step"><b>3 · Approved</b><span>Your people confirm it from their own wallets.</span></div><div class="arrow">→</div>
+    <div class="step ok"><b>4 · Paid and proven</b><span>The supplier is paid, with a receipt tied to the invoice.</span></div>
   </div>
-  <p class="muted" style="font-size:17px;margin-top:26px">A desk can hold two currencies. Amounts can also be read in naira, cedi and more, as estimates.</p>
+  <p class="lead" style="margin-top:44px">No bank queue, no cut-off times, no chasing signatures across five apps.</p>
   <div class="foot"><span>Mensa</span><span>5</span></div>
 </section>
 
 <!-- 6 -->
-<section class="slide dark">
-  <div class="eyebrow">Business model</div>
-  <h2>Two plans, and the chain collects both.</h2>
-  <div class="grid g2" style="margin-top:6px">
-    <div class="card"><div class="big" style="color:var(--aqua)">0.5%</div><h3 style="margin-top:14px">Starter</h3><p>of every supplier payment. No subscription: a small team pays only when it pays someone.</p></div>
-    <div class="card"><div class="big" style="color:var(--aqua)">0.1% + $149</div><h3 style="margin-top:14px">Business</h3><p>of every payment, plus 149 USDCx with the first payment in each 30 days. A month with no payments is free.</p></div>
+<section class="slide">
+  <div class="eyebrow">Getting paid</div>
+  <h2>Send money. That is the whole checkout.</h2>
+  <div class="grid g3" style="">
+    <div class="card"><h3>Payment link</h3><p>Send it to a customer. It marks itself paid.</p></div>
+    <div class="card"><h3>Button for your website</h3><p>Add one script, and shoppers pay without leaving your shop.</p></div>
+    <div class="card aq"><h3>Just transfer</h3><p>No wallet to connect. Each order gets its own address, and the money can only end up with you.</p></div>
   </div>
-  <p style="margin-top:30px"><b>Collecting is charged too:</b> 0.5% of money others pay into a desk through payment links, checkout or order addresses, on both plans. The owner's own top-ups are free.</p>
-  <p>Each is a rule of the desk, written in a validator: <span class="mono">treasury_fee</span>, <span class="mono">plan_fee</span> or <span class="mono">collection_fee</span>. Leave the fee out and the transaction does not validate.</p>
-  <p class="muted" style="font-size:19px">No invoicing, no collections and no billing system: revenue arrives inside the payment.</p>
+  <p class="lead" style="margin-top:36px">Mensa spots the money, moves it into your wallet, ticks the order and tells your shop. <b>Nobody reconciles anything.</b></p>
   <div class="foot"><span>Mensa</span><span>6</span></div>
 </section>
 
 <!-- 7 -->
 <section class="slide">
-  <div class="eyebrow">Unit economics · illustrative, not a forecast</div>
-  <h2>Cheap to start, cheaper as you grow.</h2>
-  <div class="grid g2" style="gap:48px">
-    <div>
-      <table>
-        <tr><th>Paid out a month</th><th class="n">Starter</th><th class="n">Business</th></tr>
-        <tr><td>$10,000</td><td class="n"><b>$50</b></td><td class="n">$159</td></tr>
-        <tr><td>$37,250</td><td class="n">$186</td><td class="n">$186</td></tr>
-        <tr><td>$120,000</td><td class="n">$600</td><td class="n"><b>$269</b></td></tr>
-        <tr><td>$1,000,000</td><td class="n">$5,000</td><td class="n"><b>$1,149</b></td></tr>
-      </table>
-      <p style="font-size:15px;color:var(--slate);margin-top:14px">The network fee, about 0.85 ₳ per payment on preprod, is paid by the approver building it, not by Mensa. Collecting from an order address costs Mensa about 0.73&nbsp;₳, and brings its treasury 1.2&nbsp;₳ (sent along by the buyer) plus the 0.5%.</p>
-    </div>
-    <div>
-      <table>
-        <tr><th>100 desks, $4M a month</th><th class="n">Revenue / month</th></tr>
-        <tr><td>80 Starter × $20k</td><td class="n">$8,000</td></tr>
-        <tr><td>20 Business × $120k</td><td class="n">$5,380</td></tr>
-        <tr><td><b>Built today</b> (about $160k a year)</td><td class="n"><b>$13,380</b></td></tr>
-        <tr><td>Cash-out share, proposed</td><td class="n">$3,600</td></tr>
-        <tr><td>With cash-out (about $204k a year)</td><td class="n">$16,980</td></tr>
-      </table>
-      <p style="font-size:15px;color:var(--slate);margin-top:14px">The desk counts and sizes are our assumptions. Cash-out assumes 30% of the money is converted and a partner shares 0.3% with us. $4M a month is ambitious: all stablecoins on Cardano total about $56M (DefiLlama, 13 December 2026).</p>
-    </div>
-  </div>
+  <div class="eyebrow">Why Mensa</div>
+  <h2>More than a shared wallet.</h2>
+  <table class="cmp">
+    <tr><th></th><th>One shared key</th><th>Basic multi-signature</th><th>Mensa</th></tr>
+    <tr><td>Several people must approve</td><td>✕</td><td>✓</td><td class="me"><b>✓</b></td></tr>
+    <tr><td>Pays only approved suppliers</td><td>✕</td><td>✕</td><td class="me"><b>✓</b></td></tr>
+    <tr><td>Daily spending limit</td><td>✕</td><td>✕</td><td class="me"><b>✓</b></td></tr>
+    <tr><td>Payment checked against the invoice</td><td>✕</td><td>✕</td><td class="me"><b>✓</b></td></tr>
+    <tr><td>Customer payments marked paid for you</td><td>✕</td><td>✕</td><td class="me"><b>✓</b></td></tr>
+  </table>
+  <p style="margin-top:30px">Why Cardano: we know whether a payment will pass <b>before</b> anyone signs or pays a fee, and the rules are enforced by the network itself, not by our website.</p>
   <div class="foot"><span>Mensa</span><span>7</span></div>
 </section>
 
 <!-- 8 -->
-<section class="slide">
-  <div class="eyebrow">Pricing</div>
-  <h2>Earn from the payment first, then from getting it home.</h2>
+<section class="slide dark">
+  <div class="eyebrow">How we make money</div>
+  <h2>We earn only when you move money.</h2>
   <div class="grid g3">
-    <div class="card"><h3>Starter<span class="tag">built</span></h3><p><b>0.5% of payments.</b> Self-serve desk, hosted signature service and audit page.</p></div>
-    <div class="card"><h3>Business<span class="tag">built</span></h3><p><b>0.1% and $149 a month.</b> For larger teams. Accounting export, supplier records and priority support are to be added to it.</p></div>
-    <div class="card"><h3>Cash-out<span class="tag no">proposed</span></h3><p><b>A share of the conversion fee.</b> A licensed partner turns a supplier's stablecoins into naira, cedi and so on.</p></div>
+    <div class="card"><div class="big" style="color:var(--aqua)">0.5%</div><h3 style="margin-top:14px">Starter</h3><p>of each supplier payment. No monthly fee: you pay only when you pay someone.</p></div>
+    <div class="card"><div class="big" style="color:var(--aqua)">$149</div><h3 style="margin-top:14px">Business</h3><p>a month plus 0.1% of payments, for larger teams. Cheaper above about $37,000 a month.</p></div>
+    <div class="card"><div class="big" style="color:var(--aqua)">0.5%</div><h3 style="margin-top:14px">Getting paid</h3><p>of money customers pay you, taken from the seller's side.</p></div>
   </div>
-  <p style="margin-top:28px;font-size:20px">For comparison, checked 13 December 2026: Request Finance charges $50 to $600 a month, with approval workflows from $300; Safe Pro starts at €189 a month. Free multisig wallets exist too, such as Mesh Multisig on Cardano. We charge for the payment desk around the approvals.</p>
-  <p class="muted" style="font-size:16px">The customer also pays the network fee, about 4 ₳ sent along with each payment, and a setup of about 160 test ₳, of which about 115 is a deposit they get back by closing the desk.</p>
+  <p class="lead" style="margin-top:36px">The fee is taken inside the payment itself. <b>No invoices to chase, no billing team, no unpaid accounts.</b></p>
+  <p class="muted" style="font-size:15px">Customers also cover network costs: a few ₳ with each payment, and about 160 test ₳ to set up, of which about 115 is returned on closing.</p>
   <div class="foot"><span>Mensa</span><span>8</span></div>
 </section>
 
 <!-- 9 -->
 <section class="slide">
-  <div class="eyebrow">Why Cardano, why now</div>
-  <h2>The chain can say no on our behalf.</h2>
-  <div class="grid g2">
-    <div class="card"><h3>Deterministic validation</h3><p>The eUTxO model lets us run every rule before submitting. We know a payment will be accepted or refused before anyone signs, and before any fee is spent.</p></div>
-    <div class="card"><h3>Native stablecoins</h3><p>USDCx and similar assets are first-class on Cardano, so a desk handles them without wrapping or bridges.</p></div>
-    <div class="card"><h3>A reusable base</h3><p>We build on the ContractsLibrary Smart Wallet, which gives the M-of-N, allow-list and cap primitives. Our new work is the per-period token cap, the on-chain fee, and the product around them.</p></div>
-    <div class="card"><h3>Proof, not promises</h3><p>The receipt is written into the payment itself. An auditor needs only the invoice file and the chain.</p></div>
+  <div class="eyebrow">The numbers · our assumptions, not a forecast</div>
+  <h2>Profitable with a small base of customers.</h2>
+  <div class="grid g2" style="gap:48px">
+    <div>
+      <table>
+        <tr><th>100 customers, $4M a month</th><th class="n">Revenue / month</th></tr>
+        <tr><td>80 small teams × $20k</td><td class="n">$8,000</td></tr>
+        <tr><td>20 larger teams × $120k</td><td class="n">$5,380</td></tr>
+        <tr><td><b>About $160k a year</b></td><td class="n"><b>$13,380</b></td></tr>
+        <tr><td>Later: share of cash-out to local currency</td><td class="n">$3,600</td></tr>
+        <tr><td><b>About $204k a year</b></td><td class="n"><b>$16,980</b></td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="card aq"><div class="big">15</div><h3 style="margin-top:12px">customers to break even</h3><p>Small teams paying $20,000 a month each bring $100, covering an assumed $1,500 a month for hosting and part-time support.</p></div>
+      <p style="font-size:18px;margin-top:20px">Costs stay low: network fees are mostly paid by those transacting, and there is no sales or billing machinery to run.</p>
+    </div>
   </div>
+  <p class="muted" style="font-size:14px;margin-top:26px">Customer numbers and sizes are assumptions. Cash-out assumes 30% of money is converted and a partner shares 0.3%. $4M a month is ambitious: all stablecoins on Cardano total about $56M (DefiLlama, 13 December 2026). Order-address collections cost Mensa about 0.73 ₳ and bring back 1.2 ₳ plus the fee.</p>
   <div class="foot"><span>Mensa</span><span>9</span></div>
 </section>
 
 <!-- 10 -->
 <section class="slide">
-  <div class="eyebrow">Go to market</div>
-  <h2>Start where stablecoin payroll already exists.</h2>
-  <div class="grid g2">
-    <div>
-      <ul>
-        <li><b>First:</b> DAOs, foundations and crypto-native companies that already pay contractors in stablecoins from a multisig.</li>
-        <li><b>Next:</b> small companies paying overseas suppliers, who want approvals, limits and an audit trail without running a chain node.</li>
-        <li><b>Distribution:</b> open source and self-serve. A desk is set up from the app by answering five questions and signing.</li>
-      </ul>
-    </div>
-    <div class="card"><h3>Any website can sell into a desk<span class="tag">built</span></h3><p style="margin-bottom:8px">One script and one call put a checkout button on a shop. The buyer pays from their own wallet; the shop's server checks the payment on chain.</p><p style="margin-bottom:8px">Or each order gets its own address: the buyer just sends money, and a contract lets it go only into the shop's desk.</p><p>Each sale earns Mensa 0.5%.</p></div>
+  <div class="eyebrow">Who buys first</div>
+  <h2>Teams already paying in digital dollars.</h2>
+  <div class="grid g3" style="">
+    <div class="card"><h3>1 · Crypto-native teams</h3><p>Foundations, DAOs and startups already paying contractors from a shared wallet. They feel the risk today.</p></div>
+    <div class="card"><h3>2 · Cross-border businesses</h3><p>Companies paying suppliers abroad who want speed without giving up approvals and records.</p></div>
+    <div class="card"><h3>3 · Online sellers</h3><p>Shops that want to accept digital dollars without building payment plumbing.</p></div>
   </div>
+  <p style="margin-top:32px">Self-serve from day one: answer five questions, sign, and your company wallet is live. Open source, so trust is checkable.</p>
+  <p class="muted" style="font-size:18px">For comparison: Request Finance $50 to $600 a month (approvals from $300), Safe Pro from €189 a month (checked 13 December 2026). Free multi-signature wallets exist; we charge for everything around the signatures.</p>
   <div class="foot"><span>Mensa</span><span>10</span></div>
 </section>
 
 <!-- 11 -->
 <section class="slide">
-  <div class="eyebrow">Honest status</div>
-  <h2>What exists today, and what does not.</h2>
+  <div class="eyebrow">Where we are</div>
+  <h2>Not a mock-up. You can use it today.</h2>
   <div class="grid g2" style="gap:36px">
     <div>
       <table class="tight">
-        <tr><td>Desk live on preprod, paid by two approvers with a real browser wallet<span class="tag">done</span></td></tr>
-        <tr><td>Fee-less and unlisted-supplier payments refused<span class="tag">done</span></td></tr>
-        <tr><td>Business plan enforced on chain, paid on preprod<span class="tag">done</span></td></tr>
-        <tr><td>Batch payment, shared administrator and team change run on preprod with stand-in wallets<span class="tag">done</span></td></tr>
-        <tr><td>Supplier, limit, pause, batch and sign-in signed with a real browser wallet<span class="tag">done</span></td></tr>
-        <tr><td>Anyone can check a payment from the chain alone<span class="tag">done</span></td></tr>
-        <tr><td>Checkout button for other sites, paid from a demo shop with a real wallet<span class="tag">done</span></td></tr>
-        <tr><td>Plain transfer from a real wallet, collected by itself<span class="tag">done</span></td></tr>
-        <tr><td>Withdraw everything and close a desk, run with a real browser wallet<span class="tag">done</span></td></tr>
+        <tr><td>Suppliers paid with two approvers, using real browser wallets<span class="tag">done</span></td></tr>
+        <tr><td>Payments breaking the rules refused by the network<span class="tag">done</span></td></tr>
+        <tr><td>Payment links and website button paid from real wallets<span class="tag">done</span></td></tr>
+        <tr><td>Plain transfer marked paid on the live site, no clicks<span class="tag">done</span></td></tr>
+        <tr><td>Both plans enforced by the network<span class="tag">done</span></td></tr>
+        <tr><td>Shop notifications delivered from the live server<span class="tag">done</span></td></tr>
       </table>
     </div>
     <div>
       <table class="tight">
-        <tr><td>Real USDCx (our desks hold a mock token)<span class="tag no">not yet</span></td></tr>
-        <tr><td>Mainnet deployment and a third-party audit<span class="tag no">not yet</span></td></tr>
-        
-        <tr><td>Open source means a customer could fork and set the fee to 0. The fee pays for the hosted service, the audit page and support.</td></tr>
-        <tr><td>Cash-out to local currency (needs a licensed partner)<span class="tag no">not yet</span></td></tr>
-        <tr><td>100 tests for our five new validators · 127 off-chain tests incl. devnet · 12 web app tests</td></tr>
+        <tr><td>Real money: today it is a test token on a test network<span class="tag no">not yet</span></td></tr>
+        <tr><td>Independent security audit<span class="tag no">not yet</span></td></tr>
+        <tr><td>Cash-out to naira, cedi and so on, through a licensed partner<span class="tag no">not yet</span></td></tr>
       </table>
+      <p class="muted" style="font-size:16px;margin-top:22px">Built in the open with 100 tests on our new on-chain rules and 127 on the payment software, on the open-source ContractsLibrary smart wallet.</p>
     </div>
   </div>
   <div class="foot"><span>Mensa</span><span>11</span></div>
@@ -247,25 +238,26 @@ li{margin-bottom:6px}
 
 <!-- 12 -->
 <section class="slide">
-  <div class="eyebrow">What is next · none of this is built</div>
-  <h2>From a payment desk to a way to get paid.</h2>
-  <div class="grid g3">
-    <div class="card aq"><h3>Order addresses</h3><p>More currencies, and many collections at once.</p></div>
-    <div class="card"><h3>Checkout</h3><p>Refunds, more currencies, and no extra ADA for buyers.</p></div>
+  <div class="eyebrow">What is next</div>
+  <h2>Next: money that gets home.</h2>
+  <div class="grid g3" style="">
+    <div class="card aq"><h3>Go live</h3><p>Independent audit, then real digital dollars.</p></div>
+    <div class="card"><h3>First pilot teams</h3><p>A handful of companies running real payroll and supplier runs.</p></div>
     <div class="card"><h3>Cash-out</h3><p>Suppliers receive naira, cedi and so on through a licensed partner.</p></div>
-    <div class="card"><h3>Plans</h3><p>Change plan on an existing desk. Accounting export, supplier records and support for Business.</p></div>
-    <div class="card"><h3>Controls</h3><p>Approval rules that depend on the amount.</p></div>
-    <div class="card"><h3>Going live</h3><p>Real USDCx, mainnet and an independent audit.</p></div>
+    <div class="card"><h3>More for sellers</h3><p>Refunds, more currencies, and smoother checkout.</p></div>
+    <div class="card"><h3>More for finance teams</h3><p>Accounting export, supplier records and approval rules by amount.</p></div>
+    <div class="card"><h3>Flexible plans</h3><p>Change plan on an existing wallet.</p></div>
   </div>
   <div class="foot"><span>Mensa</span><span>12</span></div>
 </section>
 
 <!-- 13 -->
 <section class="slide dark">
-  <div class="eyebrow">Thank you</div>
-  <h2 style="font-size:64px">Rules the chain enforces.<br/>A fee the chain collects.</h2>
+  <div class="eyebrow">Mensa</div>
+  <h2 style="font-size:68px">Move money like a startup.<br/>Control it like a bank.</h2>
+  <p class="lead" style="margin-top:8px">We are looking for pilot teams, an audit partner and a licensed cash-out partner.</p>
   <div style="margin-top:auto" class="grid g2">
-    <div><p class="mono" style="color:#fff">github.com/samuel025/mensa</p><p class="muted mono" style="font-size:15px">Deployed addresses, script hashes and the payment transactions are listed in the README.</p></div>
+    <div><p class="mono" style="color:#fff">mensapay.vercel.app</p><p class="muted mono" style="font-size:15px">github.com/samuel025/mensa</p></div>
     <div><p style="color:#fff">Samuel (<span class="mono">@samuel025</span>)</p></div>
   </div>
 </section>
