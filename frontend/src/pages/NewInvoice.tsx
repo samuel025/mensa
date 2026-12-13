@@ -187,7 +187,7 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
           )}
           {err && <Notice kind="bad">{err}</Notice>}
           <div>
-            <button className="btn btn-aqua btn-lg" disabled={busy || !file || !value || !deskId || !supplier || (paid !== null && paid !== "unknown" && !override)}>
+            <button className="btn btn-aqua btn-lg" disabled={busy || !file || !value || !deskId || !supplier || (paid !== null && paid !== "unknown" && !override)} aria-busy={Boolean(busy)}>
               {busy ? "Saving…" : "Continue"} <Arrow />
             </button>
           </div>

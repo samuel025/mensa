@@ -114,6 +114,7 @@ export const api = {
   proposalSubmitted: (id: string, txHash: string) => call<ProposalView>("POST", `/api/proposals/${id}/submitted`, { txHash }),
   cancelProposal: (id: string) => call<ProposalView>("POST", `/api/proposals/${id}/cancel`, {}),
   desks: () => call<DeskRecord[]>("GET", forDesk("/api/desks")),
+  deleteInvoice: (id: string) => call<{ deleted: string }>("DELETE", `/api/invoices/${id}`),
   renameDesk: (id: string, name: string) => call<DeskRecord>("PUT", `/api/desks/${id}`, { name }),
   createDesk: (b: { name: string; approvers: string[]; threshold: number }) => call<DeskRecord>("POST", forDesk("/api/desks"), b),
   /** Publish a desk's record so the people invited to it can open it. */

@@ -47,7 +47,7 @@ export function DeskAda({ live, wallet, need, onDone }: { live: LiveDesk; wallet
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <input className="input" inputMode="numeric" aria-label="ADA to add" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ maxWidth: 110 }} />
         <span className="subtle">ADA</span>
-        <button type="button" className="btn btn-cloud btn-sm" disabled={!wallet || lovelace <= 0n || step !== null} onClick={() => void add()}>
+        <button type="button" className="btn btn-cloud btn-sm" disabled={!wallet || lovelace <= 0n || step !== null} onClick={() => void add()} aria-busy={step === "signing"}>
           {step === "signing" ? "Check your wallet…" : step ? "Adding…" : "Add ADA to the desk"}
         </button>
       </div>

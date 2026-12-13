@@ -84,7 +84,7 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
                   {err && <Notice kind="bad">{err}</Notice>}
                   {step === "waiting" && <Notice kind="info" title="Sent. Waiting for the network">This usually takes under a minute. You can leave this page open.</Notice>}
                   <div>
-                    <button className="btn btn-aqua btn-lg" disabled={!wallet || busy || step === "waiting" || !deployment} onClick={() => void pay()}>
+                    <button className="btn btn-aqua btn-lg" disabled={!wallet || busy || step === "waiting" || !deployment} onClick={() => void pay()} aria-busy={step === "building"}>
                       {step === "building" ? "Preparing…" : step === "signing" ? "Confirm in your wallet…" : step === "waiting" ? "Waiting…" : `Pay ${money(r.amount, r.unit)}`} <Arrow />
                     </button>
                   </div>

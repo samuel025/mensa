@@ -12,7 +12,7 @@ import { loadDeposits } from "../lib/deposits";
 import { loadLiveDeskCached } from "../lib/liveDesk";
 import { currencies, currencyOf, money, multiCurrency } from "../lib/currency";
 import { providerReady, receiptSource } from "../lib/provider";
-import { Link } from "../lib/router";
+import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 
 // A page to share with members, auditors or investors. It needs no wallet and
@@ -173,7 +173,7 @@ export function TreasuryPage() {
             <div className="card" style={{ display: "grid", gap: 4 }}>
               <h2 className="section-title">Money received</h2>
               {(deps.value ?? []).map((d) => (
-                <div key={d.txHash} className="tx-line">
+                <div key={d.txHash} className="tx-line open" onClick={() => go(`/verify?tx=${d.txHash}`)}>
                   <span>
                     <b>{d.reference ?? "Deposit"}</b>
                     <span className="help" style={{ display: "block" }}>{when(d.blockTime * 1000)}</span>
@@ -193,7 +193,7 @@ export function TreasuryPage() {
             <h2 className="section-title">Payments</h2>
             {pays.error ? <Notice kind="bad">The payment list could not be read: {String((pays.error as Error).message)}</Notice> : null}
             {(pays.value?.payments ?? []).map((p) => (
-              <div key={p.txHash} className="tx-line">
+              <div key={p.txHash} className="tx-line open" onClick={() => go(`/verify?tx=${p.txHash}`)}>
                 <span>
                   <b>{p.invoiceId ?? "Payment"}</b>
                   <span className="help" style={{ display: "block" }}>{when(p.blockTime * 1000)}</span>

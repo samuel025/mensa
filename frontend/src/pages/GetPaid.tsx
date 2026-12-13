@@ -8,7 +8,7 @@ import { loadDeposits, settled } from "../lib/deposits";
 import { currencies, money } from "../lib/currency";
 import { CurrencySelect } from "../components/CurrencySelect";
 import { parseUnits, units, when } from "../lib/format";
-import { Link } from "../lib/router";
+import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 
 // Money coming in. The owner asks a customer for an amount; the customer pays from
@@ -124,7 +124,7 @@ export function GetPaidPage() {
               </div>
               {err && <Notice kind="bad">{err}</Notice>}
               <div>
-                <button className="btn btn-aqua btn-lg" disabled={busy || !value}>
+                <button className="btn btn-aqua btn-lg" disabled={busy || !value} aria-busy={Boolean(busy)}>
                   {busy ? "Saving…" : "Create request"} <Arrow />
                 </button>
               </div>
@@ -146,7 +146,7 @@ export function GetPaidPage() {
               {list.map((r) => {
                 const s = settled(r.id, BigInt(r.amount), deps, r.unit);
                 return (
-                  <div key={r.id} className="tx-line">
+                  <div key={r.id} className="tx-line open" onClick={() => go(`/pay/${r.id}`)}>
                     <span>
                       <b>{r.reference}</b>
                       <span className="help" style={{ display: "block" }}>{r.customer} · due {r.dueDate}</span>
@@ -156,7 +156,8 @@ export function GetPaidPage() {
                       {deposits.loading ? <span className="help">checking…</span> : s.paid ? <span className="badge paid">Paid</span> : s.received > 0n ? <span className="badge awaiting_approval">Part paid ({units(s.received)})</span> : <span className="badge registered">Waiting</span>}
                       {s.mine[0] && <span className="help" style={{ display: "block" }}>{when(s.mine[0].blockTime * 1000)}</span>}
                     </span>
-                    <span style={{ display: "flex", gap: 10 }}>
+                    <span style={{ display: "flex", gap: 10, alignItems: "center" }} onClick={(e) => e.stopPropagation()}>
+                      <Link to={`/pay/${r.id}`}>Open</Link>
                       <button type="button" className="btn" onClick={() => void copy(r.id)}>{copied === r.id ? "Copied" : "Copy link"}</button>
                       {s.mine[0] && <Link to={`/verify?tx=${s.mine[0].txHash}`}>Chain</Link>}
                     </span>

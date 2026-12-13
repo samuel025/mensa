@@ -129,7 +129,7 @@ export function AuditPage({ query }: { query: URLSearchParams }) {
             </div>
           </details>
           <div>
-            <button className="btn btn-aqua" onClick={() => void look()} disabled={!ready || busy}>
+            <button className="btn btn-aqua" onClick={() => void look()} disabled={!ready || busy} aria-busy={Boolean(busy)}>
               {busy ? "Searching…" : "Look for the payment"} <Arrow />
             </button>
           </div>

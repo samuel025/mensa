@@ -227,7 +227,7 @@ export function NewBatchPage({ query, wallet }: { query: URLSearchParams; wallet
           )}
           {err && <Notice kind="bad">{err}</Notice>}
           <div>
-            <button className="btn btn-aqua btn-lg" disabled={busy || !lines || !deskId || blockers.length > 0 || lowAda || (paid !== null && !override)}>
+            <button className="btn btn-aqua btn-lg" disabled={busy || !lines || !deskId || blockers.length > 0 || lowAda || (paid !== null && !override)} aria-busy={Boolean(busy)}>
               {busy ? "Saving…" : "Continue"} <Arrow />
             </button>
           </div>

@@ -46,7 +46,11 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
       token: held.get(demo.asset.unit) ?? 0n,
       tokens: held,
     };
-  }, [wallet?.address], (v) => (!v || v.ada < BigInt(NEED_ADA) * 1_000_000n ? 8000 : null));
+    // Keep reading: money can arrive while the form is open, in ADA or in tokens.
+  }, [wallet?.address], () => 10_000);
+
+  const [checking, setChecking] = useState(false);
+  const recheck = async () => (setChecking(true), await funds.reload(), setChecking(false));
 
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
@@ -456,6 +460,14 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                 {!enough && !funds.loading && <> Get test ADA free from <a href={FAUCET} target="_blank" rel="noreferrer">the Cardano test faucet</a>, sent to your wallet's address, then come back.</>}
               </Notice>
               <span className="help">Your wallet will ask you to confirm about seven times. We never hold your keys; the desk is yours.</span>
+              {wallet && (
+                <p className="help">
+                  This updates on its own, within a minute of money arriving at <span className="mono" style={{ wordBreak: "break-all" }}>{wallet.address}</span>. Money sent to another address of the same wallet is not counted.{" "}
+                  <button type="button" className="btn btn-cloud btn-sm" disabled={checking} aria-busy={checking} onClick={() => void recheck()}>
+                    {checking ? "Checking…" : "Check now"}
+                  </button>
+                </p>
+              )}
               {funds.error && <ErrorNotice error={funds.error} />}
             </>
           )}
@@ -472,7 +484,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
           </div>
         </div>
       )}
-      {funds.loading && wallet && <Loading />}
+      {funds.loading && !funds.value && wallet && <Loading />}
       <p className="help" style={{ marginTop: 16 }}>
         Just exploring? <button className="linklike" onClick={() => switchToDesk(null)}>Open the demo desk</button> instead.
       </p>

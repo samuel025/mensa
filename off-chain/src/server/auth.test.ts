@@ -96,6 +96,24 @@ describe("signing in with a wallet", () => {
     expect((await call("PUT", `/api/labels${q}`, label, session.token)).status).toBe(401);
   });
 
+  it("deletes a payment that was never sent, for the desk's people only", async () => {
+    const member = (await signIn(await wallet())).res.body;
+    const outsider = (await signIn(await wallet())).res.body.token;
+    await store.insertDesk({ id: "d1", wallet: demo.wallet.address, name: "Demo", approvers: [member.keyHash], threshold: 1, createdAt: "2026-12-13" });
+    const made = await call(
+      "POST",
+      "/api/invoices",
+      { deskId: "d1", amount: "5", fileHash: "a".repeat(64), dueDate: "2026-12-20", supplierAddress: demo.roles.suppliers[0].address, invoiceNumber: "X-1" },
+      member.token,
+    );
+    expect(made.status).toBe(201);
+    const path = `/api/invoices/${made.body.id}`;
+    expect((await call("DELETE", path)).status).toBe(401);
+    expect((await call("DELETE", path, undefined, outsider)).status).toBe(403);
+    expect((await call("DELETE", path, undefined, member.token)).status).toBe(200);
+    expect((await call("GET", path)).status).toBe(404);
+  });
+
   it("publishes a desk only for someone it names", async () => {
     const outsider = (await signIn(await wallet())).res.body.token;
     expect((await call("POST", "/api/deployments", { record: demo })).status).toBe(401);

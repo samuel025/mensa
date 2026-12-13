@@ -66,6 +66,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
   const [newName, setNewName] = useState("");
   const [newAddress, setNewAddress] = useState("");
   const [addErr, setAddErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -149,10 +150,13 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
     if (!ADDRESS.test(address)) return setAddErr("That does not look like a Cardano test-network address. It starts with addr_test1.");
     if (draft.includes(address)) return setAddErr("That supplier is already on the list.");
     setAddErr(null);
+    setAdding(true);
     try {
       await rename(address, name);
     } catch {
       // the name is only a label; the list change does not depend on it
+    } finally {
+      setAdding(false);
     }
     setDraft((d) => [...d, address]);
     setNewName("");
@@ -239,8 +243,8 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
             </div>
             {addErr && <Notice kind="bad">{addErr}</Notice>}
             <div>
-              <button className="btn btn-cloud" type="submit" disabled={busy}>
-                Add to the list
+              <button className="btn btn-cloud" type="submit" disabled={adding || busy} aria-busy={adding}>
+                {adding ? "Adding…" : "Add to the list"}
               </button>
             </div>
           </form>
@@ -299,7 +303,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
                 </Notice>
               )}
               <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void apply()}>
+                <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void apply()} aria-busy={Boolean(busy)}>
                   {busy ? "Working…" : "Save changes"} <Arrow />
                 </button>
                 <button className="btn btn-cloud" onClick={() => setDraft(current)} disabled={busy}>

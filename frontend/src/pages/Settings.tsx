@@ -317,7 +317,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
             {done && !proposed && <Notice kind="good" title="Settings updated">New payments now follow the new limits.</Notice>}
             {done && proposed && <Notice kind="good" title="Waiting for the others">Nothing changes until everyone you picked has signed. They will find it at the top of this page.</Notice>}
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void save()}>
+              <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void save()} aria-busy={Boolean(busy)}>
                 {busy ? "Working…" : "Save changes"} <Arrow />
               </button>
               {differs && (
@@ -430,7 +430,7 @@ function PauseCard({ live, wallet, isAdmin, reload }: { live: LiveDesk; wallet: 
       {blocked && <span className="help">{blocked}</span>}
       {shared && !blocked && <CoSigners record={live.record} me={wallet!.keyHash} value={coSigners} onChange={setPicked} />}
       <div>
-        <button className={paused ? "btn btn-aqua btn-lg" : "btn btn-lg"} disabled={busy || Boolean(blocked) || (paused && before.length === 0) || Boolean(shared && coSigners.length < shared.threshold - 1)} onClick={() => void go()}>
+        <button className={paused ? "btn btn-aqua btn-lg" : "btn btn-lg"} disabled={busy || Boolean(blocked) || (paused && before.length === 0) || Boolean(shared && coSigners.length < shared.threshold - 1)} onClick={() => void go()} aria-busy={Boolean(busy)}>
           {busy ? "Waiting for your wallet…" : paused ? "Resume payments" : "Pause payments"}
         </button>
       </div>
@@ -516,7 +516,7 @@ function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet |
             <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand this ends the desk and cannot be undone.
           </label>
           <div>
-            <button className="btn btn-lg" disabled={busy || !sure || blocked !== null || Boolean(shared && coSigners.length < shared.threshold - 1)} onClick={() => void recover()}>
+            <button className="btn btn-lg" disabled={busy || !sure || blocked !== null || Boolean(shared && coSigners.length < shared.threshold - 1)} onClick={() => void recover()} aria-busy={Boolean(busy)}>
               {busy ? "Waiting for your wallet…" : "Take back the deposit and close"}
             </button>
           </div>

@@ -5,6 +5,7 @@ import { checkAgainstInvoice, type CheckResult, type DecodedTx, paysLines } from
 
 import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { BatchTable } from "../components/BatchTable";
+import { DeleteButton } from "../components/DeleteButton";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { config, deskConfigured } from "../config";
@@ -278,7 +279,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
 
                 {inv.status === "awaiting_approval" && (
                   <div style={{ display: "grid", gap: 8 }}>
-                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!canSign || busy !== null} onClick={() => void sign()}>
+                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!canSign || busy !== null} onClick={() => void sign()} aria-busy={busy === "sign"}>
                       {busy === "sign" ? "Check your wallet…" : "Approve this payment"} <Arrow />
                     </button>
                     {whyNot && <span className="help">{whyNot}</span>}
@@ -287,7 +288,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                 )}
                 {inv.status === "ready" && (
                   <div style={{ display: "grid", gap: 8 }}>
-                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired || outdated} onClick={() => void send()}>
+                    <button className="btn btn-aqua btn-lg" style={{ justifyContent: "center" }} disabled={!wallet || busy !== null || expired || outdated} onClick={() => void send()} aria-busy={busy === "send"}>
                       {busy === "send" ? "Sending…" : inv.lines ? `Send ${money(inv.amount, inv.unit)} in ${inv.lines.length} payments` : `Send ${money(inv.amount, inv.unit)} to ${supplier}`} <Arrow />
                     </button>
                     <span className="help">Everyone has approved. Anyone on the desk can send it, and the desk's rules are checked once more as it goes.</span>
@@ -308,6 +309,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                     Withdraw this request and start again
                   </button>
                 )}
+                {inv.status !== "paid" && <DeleteButton id={inv.id} approved={inv.progress.signed.length > 0} onDeleted={() => go("/desk/payments")} />}
               </div>
             </Reveal>
           )}
@@ -616,7 +618,7 @@ function Build({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskReco
         {err && <Notice kind="bad">{err}</Notice>}
         <div style={{ display: "grid", gap: 8 }}>
           <div>
-            <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void build()}>
+            <button className="btn btn-aqua btn-lg" disabled={busy || why !== null} onClick={() => void build()} aria-busy={Boolean(busy)}>
               {busy ? "Checking the rules…" : "Send for approval"} <Arrow />
             </button>
           </div>
@@ -684,7 +686,7 @@ function Attach({ inv, desk, reload }: { inv: InvoiceView; desk: DeskRecord; rel
       </div>
       {err && <Notice kind="bad">{err}</Notice>}
       <div>
-        <button className="btn btn-cloud" disabled={busy || !tx.trim() || signers.size < desk.threshold}>
+        <button className="btn btn-cloud" disabled={busy || !tx.trim() || signers.size < desk.threshold} aria-busy={Boolean(busy)}>
           {busy ? "Attaching…" : "Attach and send for approval"}
         </button>
       </div>

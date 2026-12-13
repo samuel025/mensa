@@ -142,7 +142,7 @@ export function VerifyPage({ query }: { query: URLSearchParams }) {
             </div>
           </details>
           <div>
-            <button className="btn btn-aqua btn-lg" disabled={!valid || busy || !deployment || !supported} onClick={() => void run()}>
+            <button className="btn btn-aqua btn-lg" disabled={!valid || busy || !deployment || !supported} onClick={() => void run()} aria-busy={Boolean(busy)}>
               {busy ? "Checking…" : "Check this payment"} <Arrow />
             </button>
           </div>

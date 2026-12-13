@@ -72,6 +72,53 @@ button {
   color: inherit;
   cursor: pointer;
 }
+button[aria-busy="true"] {
+  cursor: progress;
+}
+button[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 8px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -0.12em;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* A link inside text looks like a link. Menus, tabs and buttons set their own look. */
+a:where(:not([class])) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.app a:where(:not([class])) {
+  color: #0b6b63;
+  font-weight: 600;
+}
+.app a:where(:not([class])):hover {
+  text-decoration-thickness: 2px;
+}
+:where(.nav-links, .apptabs, .footer, .app-footer, .seg, .linkgrid, .menu) a {
+  text-decoration: none;
+}
+.app :where(.apptabs, .seg, .linkgrid, .menu) a:where(:not([class])) {
+  color: inherit;
+  font-weight: inherit;
+}
+.tx-line.open {
+  cursor: pointer;
+}
+.tx-line.open:hover {
+  background: var(--cloud);
+}
+
 ::selection {
   background: var(--aqua);
   color: var(--ink);

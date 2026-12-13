@@ -656,6 +656,13 @@ export function createApp(deps: AppDeps) {
           return ok(await view(await invoiceOrFail(invoice.id)));
         }
 
+        if (method === "DELETE" && seg.length === 3) {
+          if (invoice.status === "paid") throw new HttpError(409, "a paid payment cannot be deleted");
+          await store.deleteInvoice(invoice.id);
+          await store.log(null, "invoice_deleted", `${invoice.invoiceNumber} ${invoice.id}`);
+          return ok({ deleted: invoice.id });
+        }
+
         // Drop an expired or replaced transaction and its signatures.
         if (method === "POST" && seg[3] === "reset") {
           if (invoice.status === "paid") throw new HttpError(409, "a paid invoice cannot be reset");
@@ -673,7 +680,7 @@ export function createApp(deps: AppDeps) {
   async function forwardChain(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const cors = {
       "access-control-allow-origin": "*",
-      "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+      "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
       "access-control-allow-headers": "content-type, authorization",
     };
     let target: string;
@@ -719,7 +726,7 @@ export function createApp(deps: AppDeps) {
         "content-type": "application/json",
         // No cookies or ambient credentials are used, so open CORS is safe.
         "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+        "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
         "access-control-allow-headers": "content-type, authorization",
       });
       res.end(JSON.stringify(body));

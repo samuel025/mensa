@@ -14,6 +14,7 @@ export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
   const [open, setOpen] = useState(false);
   const current = useAsync(() => api.desks().then((d) => d[0] ?? null).catch(() => null), []);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const mine = useAsync(() => (wallet ? api.desksFor(wallet.keyHash).catch(() => []) : Promise.resolve([])), [wallet?.keyHash]);
   if (!deployment) return null;
 
@@ -30,8 +31,14 @@ export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
   async function rename() {
     const desk = current.value;
     const name = renaming?.trim();
-    if (!desk || !name) return;
-    await api.renameDesk(desk.id, name);
+    if (!desk || !name || saving) return;
+    setSaving(true);
+    try {
+      await api.renameDesk(desk.id, name);
+    } catch {
+      setSaving(false);
+      return;
+    }
     const meta = readDeskMeta(here);
     saveDeskMeta(here, { name, labels: meta?.labels ?? {} });
     window.location.reload();
@@ -56,14 +63,17 @@ export function DeskMenu({ wallet }: { wallet: Wallet | null }) {
             ) : (
               <form className="menu-head" style={{ gap: 8 }} onSubmit={(e) => (e.preventDefault(), void rename())}>
                 <input className="input" autoFocus maxLength={80} value={renaming} onChange={(e) => setRenaming(e.target.value)} placeholder="Desk name" aria-label="Desk name" />
-                <button className="btn btn-graphite btn-sm" type="submit" disabled={!renaming.trim()}>
-                  Save name
+                <button className="btn btn-graphite btn-sm" type="submit" disabled={saving || !renaming.trim()} aria-busy={saving}>
+                  {saving ? "Saving…" : "Save name"}
                 </button>
               </form>
             ))}
           {others.map((d) => (
             <button key={d.wallet} className="menu-item" role="menuitem" onClick={() => switchToDesk(d.record)}>
-              {d.name && !/^Desk addr/.test(d.name) ? d.name : `Desk ending ${d.wallet.slice(-4)}`}
+              <span style={{ display: "grid", textAlign: "left" }}>
+                {d.name && !/^Desk addr/.test(d.name) ? d.name : "Your desk with no name"}
+                <span className="help mono">ends {d.wallet.slice(-6)}</span>
+              </span>
             </button>
           ))}
           {!isDemoDesk() && committedDeployment && (

@@ -308,7 +308,7 @@ function AddFunds({ wallet, live, onDone }: { wallet: Wallet; live?: LiveDesk | 
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <input className="input" style={{ maxWidth: 180 }} inputMode="decimal" placeholder="100.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to add" />
         <CurrencySelect unit={unit} onChange={setUnit} />
-        <button className="btn btn-aqua" disabled={busy || !value} onClick={() => void add()}>{busy ? "Working…" : "Add funds"}</button>
+        <button className="btn btn-aqua" disabled={busy || !value} onClick={() => void add()} aria-busy={Boolean(busy)}>{busy ? "Working…" : "Add funds"}</button>
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <span className="help"><Person id={wallet.address} size={22} /></span>

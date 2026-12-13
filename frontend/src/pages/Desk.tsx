@@ -5,6 +5,7 @@ import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Person } from "../components/people";
 import { Arrow, Reveal } from "../components/ui";
 import { CurrencyFigures } from "../components/CurrencyFigures";
+import { DeleteButton } from "../components/DeleteButton";
 import { money, multiCurrency } from "../lib/currency";
 import { api, type DeskRecord, type InvoiceStatus, type InvoiceView } from "../lib/api";
 import { deployment, isDemoDesk } from "../lib/deployment";
@@ -167,6 +168,7 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
                   <th>Due</th>
                   <th>Approvals</th>
                   <th>Status</th>
+                  <th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
@@ -181,13 +183,18 @@ function Dashboard({ desk, wallet, invoices }: { desk: DeskRecord; wallet: Walle
                     tabIndex={0}
                     onKeyDown={(e) => e.key === "Enter" && go(`/desk/invoice/${i.id}`)}
                   >
-                    <td>{i.lines ? <b>{i.lines.length} payments</b> : <Person id={i.supplierAddress} size={32} />}</td>
-                    <td>{i.invoiceNumber}</td>
+                    <td>{i.lines ? <b>{i.lines.length === 1 ? "1 payment" : `${i.lines.length} payments`}</b> : <Person id={i.supplierAddress} size={32} />}</td>
+                    <td>
+                      <Link to={`/desk/invoice/${i.id}`}>{i.invoiceNumber}</Link>
+                    </td>
                     <td style={{ textAlign: "right", fontWeight: 600 }}>{money(i.amount, i.unit)}</td>
                     <td>{i.dueDate}</td>
                     <td className="subtle">{i.status === "registered" ? "—" : `${i.progress.signed.length} of ${desk.threshold}`}</td>
                     <td>
                       <span className={`badge ${i.status as InvoiceStatus}`}>{STATUS_WORD[i.status]}</span>
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      {i.status !== "paid" && <DeleteButton small id={i.id} approved={i.progress.signed.length > 0} onDeleted={() => void invoices.reload()} />}
                     </td>
                   </motion.tr>
                 ))}
@@ -331,7 +338,7 @@ export function CreateDesk({ onDone }: { onDone: (d: DeskRecord) => void }) {
         </div>
         {err && <Notice kind="bad">{err}</Notice>}
         <div>
-          <button className="btn btn-aqua btn-lg" disabled={busy || rows.length === 0 || !name.trim() || threshold > rows.length}>
+          <button className="btn btn-aqua btn-lg" disabled={busy || rows.length === 0 || !name.trim() || threshold > rows.length} aria-busy={Boolean(busy)}>
             {busy ? "Setting up…" : "Create my desk"} <Arrow />
           </button>
         </div>

@@ -459,6 +459,12 @@ export class Store {
     );
   }
 
+  /** Forget a payment that was never sent, with the signatures collected for it. */
+  async deleteInvoice(id: string): Promise<void> {
+    await this.db.run("DELETE FROM approvals WHERE invoice_id = ?", [id]);
+    await this.db.run("DELETE FROM invoices WHERE id = ?", [id]);
+  }
+
   async getInvoice(id: string): Promise<Invoice | undefined> {
     const r = (await this.db.all("SELECT * FROM invoices WHERE id = ?", [id]))[0];
     return r && invoiceOf(r);
