@@ -134,7 +134,7 @@ function WalletButton({ w }: { w: WalletState }) {
 
 export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
   const onLanding = path === "/";
-  const isPay = path.startsWith("/pay/");
+  const isPay = path.startsWith("/pay/") || path === "/checkout";
   const bare = isPay || path === "/start" || path.startsWith("/join/");
   const inApp = path.startsWith("/desk") || path === "/audit" || path === "/verify" || path === "/treasury" || bare;
   return (

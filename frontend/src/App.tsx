@@ -14,6 +14,7 @@ import { StartPage } from "./pages/Start";
 import { HomePage } from "./pages/Home";
 import { GetPaidPage } from "./pages/GetPaid";
 import { PayPage } from "./pages/Pay";
+import { CheckoutPage } from "./pages/Checkout";
 import { SettingsPage } from "./pages/Settings";
 import { SuppliersPage } from "./pages/Suppliers";
 import { TeamPage } from "./pages/Team";
@@ -27,7 +28,7 @@ export function App() {
   const route = useRoute();
   const wallet = useWallet();
   const { path, query } = route;
-  useEffect(() => warmUp(path.startsWith("/desk") || path.startsWith("/pay/") || path === "/start"), [path]);
+  useEffect(() => warmUp(path.startsWith("/desk") || path.startsWith("/pay/") || path === "/checkout" || path === "/start"), [path]);
 
   let page: React.ReactNode;
   const pay = /^\/pay\/([\w-]+)$/.exec(path);
@@ -39,6 +40,7 @@ export function App() {
   else if (path === "/desk/payments") page = <DeskPage wallet={wallet.wallet} />;
   else if (path === "/desk/receive") page = <GetPaidPage />;
   else if (pay) page = <PayPage id={pay[1]} wallet={wallet.wallet} />;
+  else if (path === "/checkout") page = <CheckoutPage query={query} wallet={wallet.wallet} />;
   else if (path === "/desk/suppliers") page = <SuppliersPage wallet={wallet.wallet} />;
   else if (path === "/desk/settings") page = <SettingsPage wallet={wallet.wallet} />;
   else if (path === "/desk/team") page = <TeamPage wallet={wallet.wallet} />;

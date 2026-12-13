@@ -52,6 +52,7 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | Wallet sign-in: the backend takes changes to a desk only from that desk's own people | New (`server/auth.ts`, `frontend/src/lib/session.ts`) |
 | `plan_fee`: the Business plan's percentage and monthly charge | New (`plan_fee.ak`, `planFee.ts`) |
 | `collection_fee`: the fee on money others pay into a desk | New (`collection_fee.ak`, `collectionFee.ts`), on the library's depositor mechanism |
+| A checkout button other sites can embed, and the order check for their server | New (`frontend/public/embed.js`, `pages/Checkout.tsx`, `verify --order`) |
 | Two currencies in one desk, each with its own daily limit and fee rule | New (`desk.ts`; the cap and fee scripts above, applied a second time) |
 
 The `docs/DECISIONS.md` log records each design choice with its reason.
@@ -242,6 +243,7 @@ The three accepted transactions pass the independent verifier: `npm run verify -
 
 ## Status
 
+- Done: taking payments on another site. One script and `Mensa.pay` open a window where the buyer pays into a desk; [`docs/EMBED.md`](docs/EMBED.md) has the code and the server-side check, and [a demo shop](https://mensapay.vercel.app/shop.html) shows it. Run on preprod from the demo shop with a stand-in wallet that signs for real (`bf9cfcf02caf9a8b6615417debe2b065f3d6adf65d8f2ae952c57e84cc2912c2`). Not yet signed with a real browser wallet.
 - Done: the collection fee. `collection_fee` runs on every deposit to a desk made from now on and requires 0.5% to the treasury unless the administrator signed. Tested with 9 Aiken tests, on a devnet and on preprod (see above): a deposit without the fee is refused. Not yet signed with a real browser wallet. Desks made earlier, including the preprod desks listed above, take deposits free. Making a desk now takes about 160 test ADA (205 with two currencies).
 - Done: the Business plan. `plan_fee` requires 0.1% of each payment and, with the first payment in each 30 days, 149 USDCx more. Tested with 18 Aiken tests, on a devnet (a payment claiming the month was already paid is refused) and on preprod (see below). The new-desk form offers the plan. In a browser on preprod with a stand-in wallet, a desk was created on it and paid from twice; the first payment took the month's charge and the second did not. Not yet signed with a real browser wallet.
 - Works and tested: the cap and fee scripts (88 Aiken tests; 93 with the five from the template), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
