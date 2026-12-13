@@ -16,7 +16,8 @@ import {
 } from "../../test-support/devnet.js";
 import { currentSettingsUtxo as settingsUtxoOf, currentWalletUtxo } from "./chain.js";
 import { type DeployState, runDeploy } from "./deploy.js";
-import { buildRecoverStorage, storageOutputs } from "./recover.js";
+import { buildCloseDesk, deskHoldings } from "./close.js";
+import { buildRecoverStorage, deskClosed, storageOutputs } from "./recover.js";
 import { deployDesk, type NewDeskForm, REQUIRED_LOVELACE, SECOND_CURRENCY_LOVELACE, storageAddress } from "./selfServe.js";
 import { readDeskState, refusingRule } from "./build.js";
 import {
@@ -556,5 +557,26 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     await pay(eur.unit, 40 * UNIT);
     const raised = readDeskState(loaded.desk, await currentWalletUtxo(provider, record));
     expect(raised.more?.[0].accSpend).toBe(90 * UNIT + UNIT / 4 + UNIT / 5);
+
+    // The administrator takes everything out: both currencies and the ADA, with no
+    // approver, no limit and no fee. Eight rules are unregistered in one transaction.
+    expect(await deskClosed(record, provider)).toBe(false);
+    const inDesk = await deskHoldings(record, provider);
+    const tokens = async (address: string, unit: string) =>
+      (await provider.fetchAddressUTxOs(address)).reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === unit)?.quantity ?? "0"), 0n);
+    const [usdBefore, eurBefore] = [await tokens(admin.address, usd.unit), await tokens(admin.address, eur.unit)];
+    // Someone who is not the administrator cannot.
+    await expect((async () => {
+      const tx = (await buildCloseDesk({ record, provider, build: (parts) => buildWith(provider, a1, parts), admin: { address: a1.address, utxos: await a1.wallet.getUtxos() } })).tx;
+      return a1.wallet.submitTx(await a1.wallet.signTx(tx, true));
+    })()).rejects.toThrow();
+    const closing = await buildCloseDesk({ record, provider, build, admin: await payer() });
+    await asAdmin(closing.tx);
+    expect((await tokens(admin.address, usd.unit)) - usdBefore).toBe(inDesk.currencies[0].units);
+    expect((await tokens(admin.address, eur.unit)) - eurBefore).toBe(inDesk.currencies[1].units);
+    expect(inDesk.currencies.every((c) => c.units > 0n)).toBe(true);
+    await expect(currentWalletUtxo(provider, record)).rejects.toThrow(/not found/);
+    expect(await deskClosed(record, provider)).toBe(true);
+    console.log("close bytes", closing.tx.length / 2);
   }, 600_000);
 });

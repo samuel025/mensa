@@ -1,3 +1,4 @@
+import { CloseDesk, closedRecord } from "../components/CloseDesk";
 import { CoSigners } from "../components/CoSigners";
 import { PendingChanges } from "../components/PendingChanges";
 import { creatorAloneUntil, defaultCoSigners, isAdminKey } from "../lib/admins";
@@ -36,9 +37,25 @@ function parseAda(text: string): number | null {
 export function SettingsPage({ wallet }: { wallet: Wallet | null }) {
   const live = useAsync(() => loadLiveDeskCached(), []);
   if (live.loading) return <Shell><Loading label="Reading the desk's settings from the network" /></Shell>;
-  if (live.error) return <Shell><Notice kind="bad" title="Could not read the network">{String((live.error as Error).message ?? live.error)}</Notice></Shell>;
+  if (live.error) return <Closed wallet={wallet} why={String((live.error as Error).message ?? live.error)} />;
   if (!live.value) return <Shell><Notice kind="warn" title="No desk found">This build is not connected to a desk.</Notice></Shell>;
   return <Editor live={live.value} wallet={wallet} reload={live.reload} />;
+}
+
+/** The desk could not be read: either it is closed, or the network did not answer. */
+function Closed({ wallet, why }: { wallet: Wallet | null; why: string }) {
+  const record = useAsync(() => closedRecord(), []);
+  if (record.loading) return <Shell><Loading label="Reading the desk's settings from the network" /></Shell>;
+  if (!record.value) return <Shell><Notice kind="bad" title="Could not read the network">{why}</Notice></Shell>;
+  return (
+    <Shell>
+      <div style={{ display: "grid", gap: 20 }}>
+        <Notice kind="info" title="This desk is closed">Its money was taken out and it can no longer pay anyone.</Notice>
+        <PendingChanges live={{ record: record.value } as LiveDesk} wallet={wallet} />
+        <CloseDesk record={record.value} live={null} wallet={wallet} isAdmin={isAdminKey(record.value, wallet?.keyHash)} />
+      </div>
+    </Shell>
+  );
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -251,7 +268,7 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
         </Reveal>
 
         <Reveal delay={0.05}>
-          <CloseCard live={live} wallet={wallet} isAdmin={isAdmin} />
+          <CloseDesk record={live.record} live={live} wallet={wallet} isAdmin={isAdmin} />
         </Reveal>
 
         <Reveal delay={0.05}>
@@ -438,90 +455,3 @@ function PauseCard({ live, wallet, isAdmin, reload }: { live: LiveDesk; wallet: 
   );
 }
 
-// Taking back the storage deposit. A desk made in the app keeps its scripts at an address only
-// its administrator can spend from; spending them returns the ADA and ends the desk.
-function CloseCard({ live, wallet, isAdmin }: { live: LiveDesk; wallet: Wallet | null; isAdmin: boolean }) {
-  const [sure, setSure] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const shared = live.record.roles.admin.shared;
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const coSigners = picked ?? defaultCoSigners(live.record, wallet?.keyHash ?? "");
-  const [proposed, setProposed] = useState(false);
-  const held = useAsync(async () => {
-    const [{ storageOutputs }, provider] = await Promise.all([import("@mensa/deploy/recover"), builderProvider()]);
-    try {
-      const outs = await storageOutputs(live.record, provider as never);
-      return { ok: true as const, lovelace: outs.reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"), 0n), count: outs.length };
-    } catch (e) {
-      return { ok: false as const, why: e instanceof Error ? e.message : "Not available." };
-    }
-  }, [live.record.wallet.address]);
-
-  async function recover() {
-    if (!wallet) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const [{ buildRecoverStorage }, provider, mesh] = await Promise.all([import("@mensa/deploy/recover"), builderProvider(), import("@meshsdk/core")]);
-      const utxos = await provider.fetchAddressUTxOs(wallet.address);
-      const signers = shared ? [wallet.keyHash, ...coSigners] : undefined;
-      const { tx } = await buildRecoverStorage({ record: live.record, provider: provider as never, admin: { address: wallet.address, utxos }, ...(signers ? { signing: { signers } } : {}) });
-      const witness = await wallet.api.signTx(tx, true);
-      if (signers) {
-        const p = await api.propose({ kind: "recover", change: null, unsignedTx: tx, signers, createdBy: wallet.keyHash });
-        await api.signProposal(p.id, witness);
-        setProposed(true);
-        announceProposals();
-        return;
-      }
-      setDone(await wallet.api.submitTx(await mesh.addWitnesses(tx, witness)));
-    } catch (e) {
-      setErr(friendlyError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const v = held.value;
-  const holding = live.status.currencies.filter((c) => c.balance > 0n);
-  const blocked =
-    holding.length > 0
-      ? `This desk still holds ${holding.map((c) => money(c.balance, c.unit)).join(" and ")}. Pay it out before closing, or it will be left behind.`
-      : !wallet
-        ? "Connect the administrator's wallet to do this."
-        : !isAdmin
-          ? "Only the administrator can close the desk."
-          : null;
-  return (
-    <div className="card" style={{ display: "grid", gap: 14 }}>
-      <div>
-        <h2 className="section-title">Close the desk</h2>
-        <p className="subtle">
-          When a desk is no longer wanted, the administrator can take back the ADA that stores its rules on the network.{" "}
-          {v?.ok ? <b>About {(Number(v.lovelace) / 1e6).toFixed(1)} ADA comes back.</b> : null}{" "}
-          Afterwards the desk can no longer pay anyone, so it can only be closed once it holds no {currencies.map((c) => c.symbol).join(" or ")}. The small amount of ADA in the desk itself stays behind.
-        </p>
-      </div>
-      {v && !v.ok && <span className="help">{v.why}</span>}
-      {done && <Notice kind="good" title="Sent">The deposit is on its way back to your wallet once the network confirms it ({done.slice(0, 12)}…).</Notice>}
-      {err && <Notice kind="bad">{err}</Notice>}
-      {blocked && <span className="help">{blocked}</span>}
-      {proposed && <Notice kind="good" title="Waiting for the others">The desk stays open until they sign and it is sent. You will find it at the top of this page.</Notice>}
-      {shared && !blocked && !proposed && v?.ok && v.count > 0 && <CoSigners record={live.record} me={wallet!.keyHash} value={coSigners} onChange={setPicked} />}
-      {v?.ok && v.count > 0 && !done && !proposed && (
-        <>
-          <label className="help" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand this ends the desk and cannot be undone.
-          </label>
-          <div>
-            <button className="btn btn-lg" disabled={busy || !sure || blocked !== null || Boolean(shared && coSigners.length < shared.threshold - 1)} onClick={() => void recover()} aria-busy={Boolean(busy)}>
-              {busy ? "Waiting for your wallet…" : "Take back the deposit and close"}
-            </button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}

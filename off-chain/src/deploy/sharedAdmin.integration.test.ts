@@ -13,7 +13,8 @@ import { loadDeployment, type DeploymentRecord } from "./record.js";
 import { buildRecoverStorage, checkRecoveryProposal, storageOutputs } from "./recover.js";
 import { deployDesk, type NewDeskForm, storageAddress } from "./selfServe.js";
 import { rulesChangeParts } from "../supplierChange.js";
-import { buildRulesChange, checkRulesProposal, previewChange } from "./versions.js";
+import { buildCloseDesk, checkCloseProposal, deskHoldings } from "./close.js";
+import { applyDeskVersion, buildRulesChange, buildRulesReferences, checkRulesProposal, findReferenceOutputs, previewChange, versionAfter } from "./versions.js";
 
 const UNIT = 1_000_000;
 const SETUP_SLOTS = 150;
@@ -132,6 +133,23 @@ describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
     const after = await currentWalletUtxo(provider, record);
     expect(after.input.txHash).not.toBe(walletUtxo.input.txHash);
 
+    // Publish the new supplier rule, so the desk as it now stands can be used.
+    const published = await buildRulesReferences({ record, build, admin: await payer(), ...change });
+    const refsTx = await second.wallet.submitTx(await second.wallet.signTx(published.tx));
+    await waitForTx(provider, refsTx);
+    const live = applyDeskVersion(record, versionAfter(record, change, published.changed, await findReferenceOutputs(provider, refsTx, record, published.changed.length)));
+
+    // Taking the money out takes two as well.
+    const holding = (await deskHoldings(record, provider)).lovelace;
+    await expect(buildCloseDesk({ record: live, provider, build, admin: await payer(), signing: { signers: [second.keyHash] } })).rejects.toThrow(/2 administrators/);
+    const closing = await buildCloseDesk({ record: live, provider, build, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] } });
+    const seen = await checkCloseProposal({ record: live, provider, tx: closing.tx, me: third.keyHash });
+    expect(seen.problems).toEqual([]);
+    expect(seen.recipient).toBe(second.address);
+    expect((await checkCloseProposal({ record: live, provider, tx: planned.tx, me: third.keyHash })).problems.length).toBeGreaterThan(0);
+    // One signature is refused by the chain, not only by the app.
+    await expect((async () => second.wallet.submitTx(await second.wallet.signTx(closing.tx, true)))()).rejects.toThrow();
+
     // The storage deposit, too, takes two.
     expect((await storageOutputs(record, provider)).length).toBe(7);
     await expect(buildRecoverStorage({ record, provider, admin: await payer(), signing: { signers: [second.keyHash] } })).rejects.toThrow(/2 administrators/);
@@ -140,7 +158,13 @@ describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
     expect(reviewed.problems).toEqual([]);
     expect(reviewed.recipient).toBe(second.address);
     expect((await checkRecoveryProposal({ record, provider, tx: planned.tx, me: third.keyHash })).problems.length).toBeGreaterThan(0);
-    await waitForTx(provider, await second.wallet.submitTx(await third.wallet.signTx(await second.wallet.signTx(rec.tx, true), true)));
-    expect(rec.outputs).toBe(7);
+    await waitForTx(provider, await second.wallet.submitTx(await third.wallet.signTx(await second.wallet.signTx(closing.tx, true), true)));
+    await expect(currentWalletUtxo(provider, record)).rejects.toThrow(/not found/);
+    const back = (await provider.fetchAddressUTxOs(second.address)).reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")!.quantity), 0n);
+    expect(back).toBeGreaterThan(holding);
+    // With the wallet gone, the deposit can still be taken back.
+    const after2 = await buildRecoverStorage({ record: live, provider, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] } });
+    await waitForTx(provider, await second.wallet.submitTx(await third.wallet.signTx(await second.wallet.signTx(after2.tx, true), true)));
+    expect(after2.outputs).toBe(7);
   }, 900_000);
 });

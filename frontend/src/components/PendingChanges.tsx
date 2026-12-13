@@ -46,7 +46,9 @@ export function PendingChanges({ live, wallet, onDone }: { live: LiveDesk; walle
     try {
       const all = await api.proposals();
       const now: Record<string, Sent> = {};
-      const last = all.find((x) => x.status === "submitted" && x.kind !== "recover");
+      const latest = all.find((x) => x.status === "submitted" && x.kind !== "recover");
+      // A closed desk has nothing left to read, and nothing left to publish.
+      const last = latest?.kind === "close" ? undefined : latest;
       if (last) {
         const fresh = await loadLiveDeskCached(true);
         const recent = Date.now() - Date.parse(last.createdAt) < RECENT_MS;
@@ -106,7 +108,7 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
   const { nameOf } = useDirectory();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [review, setReview] = useState<{ problems: string[]; recipient?: string | null; lovelace?: bigint } | null>(null);
+  const [review, setReview] = useState<{ problems: string[]; recipient?: string | null; lovelace?: bigint; assets?: Record<string, bigint> } | null>(null);
 
   const me = wallet?.keyHash;
   const admin = isAdminKey(live.record, me);
@@ -144,6 +146,9 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
       } else if (p.kind === "rules") {
         const { checkRulesProposal } = await import("@mensa/deploy/versions");
         setReview({ problems: await checkRulesProposal({ record: live.record, provider: provider as never, change: p.change!, tx: p.unsignedTx, me: me! }) });
+      } else if (p.kind === "close") {
+        const { checkCloseProposal } = await import("@mensa/deploy/close");
+        setReview(await checkCloseProposal({ record: live.record, provider: provider as never, tx: p.unsignedTx, me: me! }));
       } else {
         const { checkRecoveryProposal } = await import("@mensa/deploy/recover");
         setReview(await checkRecoveryProposal({ record: live.record, provider: provider as never, tx: p.unsignedTx, me: me! }));
@@ -173,8 +178,10 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
       setBusy("Waiting for the network…");
       const until = Date.now() + 240_000;
       while (Date.now() < until && !(await provider.fetchUTxOs(hash).then((u) => u.length > 0, () => false))) await new Promise((r) => setTimeout(r, 3000));
+      // Closed: the page has nothing left to show, so read it again from the start.
+      if (p.kind === "close") return window.location.reload();
       if (p.kind === "rules" || p.kind === "team") await publish();
-      await loadLiveDeskCached(true);
+      if (p.kind !== "recover") await loadLiveDeskCached(true);
       announceProposals();
       await reload();
     });
@@ -199,6 +206,11 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
       )}
       {review && review.problems.length === 0 && (
         <Notice kind="good" title="The transaction does only what is described above">
+          {p.kind === "close" && (
+            <>
+              It sends {[...Object.entries(review.assets ?? {}).map(([unit, q]) => money(q, unit)), `${ada(review.lovelace ?? 0n)} ADA`].join(" and ")} to <span className="mono" style={{ wordBreak: "break-all" }}>{review.recipient}</span>. Check that you know whose address this is.
+            </>
+          )}
           {p.kind === "recover" && (
             <>
               It sends {ada(review.lovelace ?? 0n)} ADA to <span className="mono" style={{ wordBreak: "break-all" }}>{review.recipient}</span>. Check that you know whose address this is.
@@ -227,7 +239,8 @@ function Waiting({ p, live, wallet, sent, reload }: { p: ProposalView; live: Liv
 /** What the change does, against the desk as it is now. Addresses are shown in full: names can be edited by anyone. */
 function Description({ p, live }: { p: ProposalView; live: LiveDesk }) {
   const { nameOf } = useDirectory();
-  if (p.kind === "recover") return <b>Close the desk and take back the deposit that stores its rules</b>;
+  if (p.kind === "close") return <b>Withdraw everything the desk holds and close it</b>;
+  if (p.kind === "recover") return <b>Take back the deposit that stores the desk's rules</b>;
   if (p.kind === "team") {
     const t = p.change as AnnouncedTeam;
     const until = t.nextApply - live.record.settings.applyDelayMs;

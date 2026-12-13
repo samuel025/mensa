@@ -43,7 +43,7 @@ export type AnnouncedTeam = { members: string[]; threshold: number; addresses: s
 export type ProposalView = {
   id: string;
   wallet: string;
-  kind: "rules" | "team" | "team-apply" | "recover";
+  kind: "rules" | "team" | "team-apply" | "close" | "recover";
   change: (import("@mensa/deploy/versions").RulesChange & Partial<AnnouncedTeam>) | null;
   unsignedTx: string;
   signers: string[];

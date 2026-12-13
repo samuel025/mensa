@@ -168,7 +168,7 @@ export type PublishedDeployment = { wallet: string; record: unknown; adminKey: s
 export type Proposal = {
   id: string;
   wallet: string;
-  kind: "rules" | "team" | "team-apply" | "recover";
+  kind: "rules" | "team" | "team-apply" | "close" | "recover";
   /** The rules change, for kind "rules"; null otherwise. */
   change: Record<string, unknown> | null;
   unsignedTx: string;

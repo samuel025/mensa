@@ -10,7 +10,39 @@ import { storageAddress } from "./selfServe.js";
 // wanted, the administrator spends those outputs and the ADA comes back to them.
 // The desk cannot pay anyone afterwards: its scripts are no longer on the network.
 
-type Reader = { fetchAddressUTxOs(address: string): Promise<UTxO[]> };
+type Reader = {
+  fetchAddressUTxOs(address: string): Promise<UTxO[]>;
+  /** A raw lookup on the provider, used to ask how much of a token still exists. */
+  get?(url: string): Promise<unknown>;
+};
+
+/**
+ * True only when the network says the wallet's marker no longer exists, which is
+ * what closing a desk does. A lookup that fails or answers nothing is not a yes.
+ */
+export async function deskClosed(record: DeploymentRecord, provider: Reader): Promise<boolean> {
+  const { hash, tokenName } = record.wallet;
+  const ask = async (url: string): Promise<unknown> => {
+    try {
+      return await provider.get?.(url);
+    } catch {
+      return undefined;
+    }
+  };
+  // Koios, then a Blockfrost-compatible service, then the devnet's indexer, which
+  // only lists what was minted and burned.
+  const koios = await ask(`asset_info?_asset_policy=${hash}&_asset_name=${tokenName}`);
+  if (Array.isArray(koios)) return koios.length === 1 && (koios[0] as { total_supply?: unknown }).total_supply === "0";
+  const one = await ask(`assets/${hash}${tokenName}`);
+  if (one) return (one as { quantity?: unknown }).quantity === "0";
+  const events = await ask(`assets/${hash}${tokenName}/history`);
+  return (
+    Array.isArray(events) &&
+    events.length > 0 &&
+    events.every((e) => typeof (e as { quantity?: unknown }).quantity === "number") &&
+    events.reduce((n: number, e) => n + (e as { quantity: number }).quantity, 0) === 0
+  );
+}
 
 /** The outputs that hold a desk's scripts, read from the chain. Throws if the desk keeps them out of reach. */
 export async function storageOutputs(record: DeploymentRecord, provider: Reader): Promise<UTxO[]> {
@@ -33,7 +65,11 @@ export async function storageOutputs(record: DeploymentRecord, provider: Reader)
 export async function assertDeskEmpty(record: DeploymentRecord, provider: Reader): Promise<void> {
   const nft = record.wallet.hash + record.wallet.tokenName;
   const wallet = (await provider.fetchAddressUTxOs(record.wallet.address)).find((u) => u.output.amount.some((a) => a.unit === nft));
-  if (!wallet) throw new Error("The desk's wallet could not be read from the network, so it was not closed. Try again in a moment.");
+  if (!wallet) {
+    // Closed already, so there is nothing left in it.
+    if (await deskClosed(record, provider)) return;
+    throw new Error("The desk's wallet could not be read from the network, so it was not closed. Try again in a moment.");
+  }
   for (const c of [record.asset, ...(record.moreAssets ?? [])]) {
     const held = BigInt(wallet.output.amount.find((a) => a.unit === c.unit)?.quantity ?? "0");
     if (held > 0n) {

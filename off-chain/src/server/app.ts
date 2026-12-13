@@ -405,8 +405,8 @@ export function createApp(deps: AppDeps) {
         const wallet = walletOf(query, body);
         const admin = await sharedOf(wallet);
         const kind = body.kind;
-        if (kind !== "rules" && kind !== "recover" && kind !== "team" && kind !== "team-apply") {
-          throw new HttpError(400, "kind must be rules, team, team-apply or recover");
+        if (kind !== "rules" && kind !== "recover" && kind !== "close" && kind !== "team" && kind !== "team-apply") {
+          throw new HttpError(400, "kind must be rules, team, team-apply, close or recover");
         }
         const change = body.change ?? null;
         const described = kind === "rules" || kind === "team";

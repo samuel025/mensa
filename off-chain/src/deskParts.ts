@@ -1,5 +1,7 @@
 import {
   authorizationParts,
+  walletBurnRedeemer,
+  walletCloseRedeemer,
   smartWalletScriptAddress,
   walletDatumToData,
   walletDepositRedeemer,
@@ -190,5 +192,34 @@ export function deskSpendParts(p: DeskSpendParams): PartEntry[] {
       value: p.changeAmount,
       datum: { type: "inline", data: walletDatumToData(p.datum) },
     }),
+  ];
+}
+
+export type DeskCloseParams = {
+  walletUtxo: UTxO;
+  walletTokenName: string;
+  admin: Credential;
+  authorizer?: { manual: true };
+  wallet: RefScript;
+  /** Every script the wallet's datum lists; each one is unregistered. */
+  rules: RefScript[];
+};
+
+/**
+ * The administrator ends the wallet: its NFT is burned, every rule script is
+ * unregistered, and what it held is left for the transaction's change output.
+ * The shape follows `walletCloseParts` from contracts-library (Apache-2.0).
+ */
+export function deskCloseParts(p: DeskCloseParams): PartEntry[] {
+  return [
+    authorizationParts(p.admin, p.authorizer),
+    p.rules.map((r) =>
+      certificate.stakeDeregistration({
+        stake: stake(r),
+        witness: { plutus: r, redeemer: { data: mConStr0([]) } },
+      }),
+    ),
+    spend.plutus({ utxo: p.walletUtxo, script: p.wallet, redeemer: { data: walletCloseRedeemer() } }),
+    mint.plutus({ script: p.wallet, redeemer: { data: walletBurnRedeemer() }, assets: { [p.walletTokenName]: -1n } }),
   ];
 }

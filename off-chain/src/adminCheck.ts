@@ -13,6 +13,8 @@ export type CheckedTx = {
   inputs: { txHash: string; outputIndex: number }[];
   outputs: { address: string; lovelace: bigint; assets: Record<string, bigint>; datum: string | null }[];
   mints: boolean;
+  /** What it creates (positive) or destroys (negative). */
+  minted: Record<string, bigint>;
   withdrawals: { rewardAddress: string; amount: bigint }[];
   certificates: { kind: "register" | "unregister" | "other"; hash: string }[];
   requiredSigners: string[];
@@ -42,6 +44,7 @@ export function readAdminTx(txHex: string): CheckedTx {
       return { address: String(o.address().toBech32()), lovelace: o.amount().coin(), assets, datum: data ? String(data.toCbor()) : null };
     }),
     mints: (body.mint()?.size ?? 0) > 0,
+    minted: Object.fromEntries([...(body.mint()?.entries() ?? [])].map(([unit, q]) => [String(unit), q])),
     withdrawals: [...(body.withdrawals()?.entries() ?? [])].map(([k, v]) => ({ rewardAddress: String(k), amount: v })),
     certificates: (core.certificates ?? []).map((c) => ({
       kind: REGISTERS.has(c.__typename) ? "register" : UNREGISTERS.has(c.__typename) ? "unregister" : "other",
@@ -225,4 +228,54 @@ export async function recoveryProblems(c: RecoveryCheck): Promise<{ problems: st
   if (tx.requiredSigners.some((k) => !c.admin.keyHashes.includes(k))) out.push("It asks for a signature from someone who is not an administrator.");
   if (!tx.requiredSigners.includes(c.me)) out.push("It does not ask for your signature.");
   return { problems: out, recipient: recipients.length === 1 ? recipients[0] : null, lovelace: tx.outputs.reduce((n, o) => n + o.lovelace, 0n) };
+}
+
+export type CloseCheck = Signing & {
+  tx: string;
+  admin: SharedAdmin;
+  networkId: 0 | 1;
+  /** The wallet output as the chain holds it now. */
+  walletUtxo: UTxO;
+  /** The wallet's NFT, which closing destroys. */
+  nft: string;
+  /** Script hashes the wallet lists, all of which closing unregisters. */
+  rules: string[];
+};
+
+/**
+ * Checks closing a desk and taking its money out. Also says where the money would
+ * go, for the co-signer to recognise: the transaction cannot prove that is the
+ * right person.
+ */
+export async function closeProblems(c: CloseCheck): Promise<{ problems: string[]; recipient: string | null; lovelace: bigint; assets: Record<string, bigint> }> {
+  let tx: CheckedTx;
+  try {
+    tx = readAdminTx(c.tx);
+  } catch {
+    return { problems: ["This is not a transaction that can be read."], recipient: null, lovelace: 0n, assets: {} };
+  }
+  const out: string[] = [];
+  const wallet = c.walletUtxo.input;
+  await inputProblems(out, tx, c, [wallet]);
+  if (!tx.inputs.some((i) => i.txHash === wallet.txHash && i.outputIndex === wallet.outputIndex)) {
+    out.push("The desk has moved since this was prepared (a payment or deposit was made). Prepare it again.");
+  }
+  if (Object.keys(tx.minted).length !== 1 || tx.minted[c.nft] !== -1n) out.push("It creates or destroys tokens other than the desk's own marker.");
+  if (tx.governance) out.push("It contains a vote or a donation.");
+  const reward = adminRewardAddress(c.admin, c.networkId);
+  if (tx.withdrawals.length !== 1 || tx.withdrawals[0].rewardAddress !== reward || tx.withdrawals[0].amount !== 0n) {
+    out.push("It withdraws from somewhere other than the desk's administrator script.");
+  }
+  const want = c.rules.map((h) => `unregister:${h}`).sort();
+  if (JSON.stringify(want) !== JSON.stringify(tx.certificates.map((x) => `${x.kind}:${x.hash}`).sort())) {
+    out.push("It adds or removes different rules from the desk's own.");
+  }
+  const recipients = [...new Set(tx.outputs.map((o) => o.address))];
+  if (recipients.length !== 1) out.push("It pays more than one address.");
+  else if (isScript(recipients[0])) out.push("It sends the money to a contract.");
+  if (tx.requiredSigners.some((k) => !c.admin.keyHashes.includes(k))) out.push("It asks for a signature from someone who is not an administrator.");
+  if (!tx.requiredSigners.includes(c.me)) out.push("It does not ask for your signature.");
+  const assets: Record<string, bigint> = {};
+  for (const o of tx.outputs) for (const [u, q] of Object.entries(o.assets)) assets[u] = (assets[u] ?? 0n) + q;
+  return { problems: out, recipient: recipients.length === 1 ? recipients[0] : null, lovelace: tx.outputs.reduce((n, o) => n + o.lovelace, 0n), assets };
 }
