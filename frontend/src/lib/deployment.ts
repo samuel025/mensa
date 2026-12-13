@@ -100,6 +100,12 @@ export function isDemoDesk(): boolean {
   return Boolean(deployment && committedDeployment && deployment.wallet.address === committedDeployment.wallet.address);
 }
 
+/** The desk of their own this browser last used or saved, or null. */
+export function ownDesk(): DeploymentRecord | null {
+  if (deployment && !isDemoDesk()) return deployment;
+  return savedDesks().find((r) => r.wallet.address !== committedDeployment?.wallet.address) ?? null;
+}
+
 /** Fetch a published desk record; null when the backend has none or cannot be reached. */
 export async function fetchPublishedDesk(wallet: string): Promise<{ record: DeploymentRecord; name: string | null } | null> {
   try {

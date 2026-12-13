@@ -3,6 +3,8 @@ import { motion, useReducedMotion } from "motion/react";
 import { HeroDiagram } from "../components/HeroDiagram";
 import { Marquee } from "../components/Chrome";
 import { Arrow, Reveal } from "../components/ui";
+import { DemoDeskButton, OwnDeskButton } from "../components/OpenDesk";
+import { ownDesk } from "../lib/deployment";
 import { go, Link } from "../lib/router";
 import { config } from "../config";
 import { AuditTeaser } from "../sections/AuditTeaser";
@@ -51,12 +53,21 @@ export function Landing() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.7, duration: 0.7 }}
             >
-              <button className="btn btn-aqua" onClick={() => go("/start")}>
-                Make your own desk <Arrow />
-              </button>
-              <Link to="/desk" className="btn btn-cloud">
-                Try the demo desk
-              </Link>
+              {ownDesk() ? (
+                <>
+                  <OwnDeskButton className="btn btn-aqua">
+                    Open your desk <Arrow />
+                  </OwnDeskButton>
+                  <button className="btn btn-cloud" onClick={() => go("/start")}>
+                    Make another desk
+                  </button>
+                </>
+              ) : (
+                <button className="btn btn-aqua" onClick={() => go("/start")}>
+                  Make your own desk <Arrow />
+                </button>
+              )}
+              <DemoDeskButton className="btn btn-cloud">Try the demo desk</DemoDeskButton>
               <Link to="/audit" className="btn btn-cloud">
                 Audit a payment
               </Link>
@@ -105,12 +116,16 @@ export function Landing() {
                 The contracts, the backend and this app are open source. Read the specification, run the tests, or try a payment on your own devnet.
               </p>
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", position: "relative", zIndex: 1 }}>
-                <Link to="/start" className="btn btn-aqua">
-                  Make your own desk <Arrow />
-                </Link>
-                <Link to="/desk" className="btn btn-ghost-dark">
-                  Try the demo desk
-                </Link>
+                {ownDesk() ? (
+                  <OwnDeskButton className="btn btn-aqua">
+                    Open your desk <Arrow />
+                  </OwnDeskButton>
+                ) : (
+                  <Link to="/start" className="btn btn-aqua">
+                    Make your own desk <Arrow />
+                  </Link>
+                )}
+                <DemoDeskButton className="btn btn-ghost-dark">Try the demo desk</DemoDeskButton>
                 <a className="btn btn-ghost-dark" href={config.repoUrl} target="_blank" rel="noreferrer">
                   View the source
                 </a>

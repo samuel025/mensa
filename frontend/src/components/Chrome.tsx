@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import { committedDeployment } from "../lib/deployment";
+import { ownDesk, committedDeployment } from "../lib/deployment";
+import { OwnDeskButton } from "./OpenDesk";
 import { currencies, multiCurrency } from "../lib/currency";
 import { config } from "../config";
 import { go, Link } from "../lib/router";
@@ -199,10 +200,22 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
           {inApp && <span className="netflag" title="Payments here use test money on the Cardano test network">Testnet</span>}
           {inApp ? (
             <WalletButton w={wallet} />
+          ) : ownDesk() ? (
+            <>
+              <Link to="/start" className="textlink">
+                Make a desk
+              </Link>
+              <OwnDeskButton className="btn btn-graphite">Your desk</OwnDeskButton>
+            </>
           ) : (
-            <Link to="/start" className="btn btn-graphite">
-              Make a desk
-            </Link>
+            <>
+              <Link to="/desk" className="textlink">
+                Open the app
+              </Link>
+              <Link to="/start" className="btn btn-graphite">
+                Make a desk
+              </Link>
+            </>
           )}
         </div>
       </div>
