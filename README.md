@@ -1,13 +1,52 @@
 # Mensa
 
-**A stablecoin payment desk for organisations on Cardano.** A company pays its suppliers, and gets paid, from a shared smart wallet whose rules the chain enforces. A payment that breaks a rule is not merely flagged: the network rejects it.
+**The company wallet that says no to the wrong payment.**
 
-- **Live app:** https://mensapay.vercel.app (no wallet needed to look around; the first load can take a minute)
-- **Demo shop with our checkout button:** https://mensapay.vercel.app/shop.html
-- **Pitch:** [`docs/pitch/Mensa-pitch.pdf`](docs/pitch/Mensa-pitch.pdf)
-- **Network:** Cardano **preprod** test network. The demo desk holds a mock USDCx that we mint ourselves.
+Pay suppliers and get paid in stablecoins, with your rules built into the money. A payment that breaks a rule is not flagged for someone to notice later: the Cardano network rejects it.
+
+**[Open the live app](https://mensapay.vercel.app)** · [Demo shop](https://mensapay.vercel.app/shop.html) · [Pitch (PDF)](docs/pitch/Mensa-pitch.pdf)
+
+Runs on Cardano's **preprod** test network with a mock USDCx, so nothing here is real money. No wallet is needed to look around; the first load can take a minute.
+
+[![Mensa's home page: a payment is checked against the desk's rules](docs/images/home.png)](https://mensapay.vercel.app)
 
 **Team:** solo entry, Samuel ([@samuel025](https://github.com/samuel025)).
+
+## The problem
+
+Stablecoin payments are fast and final. There is no bank to call and no undo. Yet many teams protect that money with one shared key, a spreadsheet and a "looks good" in chat.
+
+- **One changed address** on an invoice sends the money to a stranger. Business email fraud cost victims reporting to the FBI [$3 billion in 2025](https://www.ic3.gov/AnnualReport/Reports/2025_IC3Report.pdf).
+- **Approvals live in email**, and nothing stops a payment that skipped them.
+- **Finance finds out at month end**, after the money has left.
+- **Getting paid is manual**: someone matches transfers to orders by hand.
+
+## What you get
+
+**Pay with guard rails**
+- You choose who approves and how many must agree, for example 2 of 3.
+- Money goes only to suppliers on your list, and only up to your daily limit.
+- Each approver sees the real payment checked against the invoice before signing.
+- Pay one supplier, or up to 20 from a CSV file in one transaction.
+- Every payment carries its invoice's fingerprint, so anyone with the file can prove it was paid.
+
+**Get paid without chasing**
+
+<img src="docs/images/checkout.png" alt="A checkout for 25 USDCx: connect a wallet, or send to an address made for this order" width="380" align="right">
+
+- Send a **payment link**; it marks itself paid.
+- Put a [**checkout button**](docs/EMBED.md) on your website with one script.
+- Let buyers **just send money**: each order gets [its own address](spec/virtual_account.md), no wallet to connect. The money can only go into your desk, and Mensa moves it there for you.
+- Your shop is told by [**webhook**](docs/WEBHOOKS.md), and you see a pop-up in the app.
+- Your server makes order addresses with a secret key that cannot move money.
+
+**Stay in control**
+- Make a desk from the browser in a few steps, with no command line.
+- Change suppliers, limits and approvers; pause; withdraw everything and close.
+- Share the administrator, so rule changes need several people.
+- Anyone can check a payment, without our server or database.
+
+<br clear="right">
 
 ## See it in three minutes
 
@@ -18,27 +57,6 @@ No wallet, no test money, nothing to install.
 3. [Check money sent to an order's own address](https://mensapay.vercel.app/#/verify?tx=da75e6ca2577cc25a7447c23c638d957bf26544467dbe5e3e064ed077372cccb&d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu): the buyer only sent money, and the live server moved it into the desk.
 4. [Check a batch payment](https://mensapay.vercel.app/#/verify?tx=3208b95505790501fe9cad233c913c1d450c8882cb6dac04edc19f7c7bca446d): three suppliers in one transaction.
 5. [A desk with two currencies](https://mensapay.vercel.app/#/treasury?d=addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv).
-
-## What it does
-
-**Paying out**
-- Several approvers must sign (for example 2 of 3), and each one's browser decodes the transaction and checks it against the invoice first.
-- Only listed suppliers, only listed currencies, only up to a daily limit.
-- Pay one supplier, or up to 20 from a CSV file in one transaction.
-- Every payment carries the fingerprint of its invoice file, so anyone with the file can find the payment.
-
-**Getting paid**
-- Send a customer a payment link; the request marks itself paid.
-- On a payment link or checkout, the buyer either connects a wallet, or picks **Send from any wallet** and just transfers the money.
-- [Add a checkout button](docs/EMBED.md) to your own website with one script.
-- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, it can only go into your desk, and Mensa moves it there for you. Your server creates these addresses with a secret key that cannot move money.
-- Get [webhooks](docs/WEBHOOKS.md) when money arrives, and a pop-up in the app.
-
-**Running the desk**
-- Make a desk from the browser, with no command line.
-- Change suppliers, limits and approvers; pause; withdraw everything and close.
-- Share the administrator, so rule changes need several people.
-- Anyone can check a payment, without our server or database.
 
 ## Rules the chain enforces
 
