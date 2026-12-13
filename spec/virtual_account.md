@@ -20,6 +20,14 @@ Together, 2 and 3 account for all of `held`, so whoever collects gets back no mo
 
 The desk's own `Deposit` rules run as for any deposit; on a desk with `collection_fee` the one fee output satisfies both. The collection transaction carries the order id in the deposit metadata, so `npm run verify -- <tx> --order <id> --amount <n>` checks it.
 
+## Money arriving is not an order settled
+
+The script says where money may go, **not how much an order costs**. It does not know the amount, so a buyer can send too little, too much or several times. Whoever fulfils the order must check it:
+
+- An order is settled only when what has reached **the desk** for it covers its amount. Money waiting at the address does not count.
+- Which order a collection pays is decided by the account address the money left, never by the order id in the metadata alone. Anyone can collect, and could write another order's id there; such a transaction settles no order (`noteIsHonest`, used by the app, the webhooks and `npm run verify`).
+- Webhooks carry `expected` and `settled` for orders that have an account, and `account.funded` is never settled.
+
 ## Trust and limits
 
 - The server computes and lists addresses. A shop that does not want to trust it can recompute one with `virtualAccountAddress(desk, order)`.

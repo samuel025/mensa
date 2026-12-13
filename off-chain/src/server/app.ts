@@ -414,7 +414,7 @@ export function createApp(deps: AppDeps) {
         if (!(await store.getWebhook(wallet))) throw new HttpError(404, "no webhook address is set");
         const at = now();
         const id = `ping:${at}`;
-        await store.addWebhookEvent(wallet, id, JSON.stringify({ id, type: "ping", desk: wallet, order: null, amount: "0", unit: "", tx: null, at: new Date(at).toISOString() }), at);
+        await store.addWebhookEvent(wallet, id, JSON.stringify({ id, type: "ping", desk: wallet, order: null, amount: "0", unit: "", tx: null, at: new Date(at).toISOString(), expected: null, settled: null }), at);
         await deliver({ store, recordOf, now, allowLocal: deps.allowLocalWebhooks, chain: { deposits: async () => [], waiting: async () => [] } });
         return ok({ queued: true });
       }

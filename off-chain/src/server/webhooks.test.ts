@@ -72,9 +72,18 @@ describe("telling a shop", () => {
     await watchOnce(deps);
     const events = got.map((g) => JSON.parse(g.body));
     expect(events.map((e) => [e.type, e.order, e.amount]).sort()).toEqual([["account.funded", "ORDER-2", "5000000"], ["payment.received", "ORDER-1", "6000000"]]);
+    // Money arriving at an account is not the order settled.
+    expect(events.find((e) => e.type === "account.funded")).toMatchObject({ expected: "5000000", settled: false });
     const [t, v1] = got[0].signature.split(",").map((p) => p.split("=")[1]);
     expect(v1).toBe(createHmac("sha256", "s3cret").update(`${t}.${got[0].body}`).digest("hex"));
     expect(got[0].signature).toBe(signatureOf("s3cret", Number(t), got[0].body));
+  });
+
+  it("calls an order settled only when what reached the desk covers its price", async () => {
+    const { store, deps } = await setup();
+    await store.insertAccount({ wallet, order: "ORDER-1", amount: "7000000", address: "addr_test1other", createdAt: new Date(start).toISOString() });
+    await watchOnce(deps);
+    expect(got.map((g) => JSON.parse(g.body)).find((e) => e.type === "payment.received")).toMatchObject({ order: "ORDER-1", amount: "6000000", expected: "7000000", settled: false });
   });
 
   it("tries again after a wait when the shop does not accept, then stops once it does", async () => {

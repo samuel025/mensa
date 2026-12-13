@@ -331,6 +331,24 @@ export type DepositRow = {
  * (newest first). The amount is what the wallet actually gained, not what the
  * metadata says. A transaction that took money out of the wallet is not a deposit.
  */
+/** The order id's own account address, or null if it can have none. */
+export type AccountOf = (order: string) => string | null | Promise<string | null>;
+
+/**
+ * Whether a deposit may count for the request its note names. The note is written
+ * by whoever sends the transaction, and collecting an account takes no key, so
+ * someone could collect one buyer's money and label it with another order. Money
+ * that left a contract address therefore counts only for the order whose own
+ * account that address is. Money from ordinary wallets is the sender's own.
+ */
+export async function noteIsHonest(inputs: { address: string }[], walletAddress: string, requestId: string, accountOf?: AccountOf): Promise<boolean> {
+  // Payment addresses whose first credential is a script: types 1, 3, 5 and 7.
+  const contracts = inputs.filter((i) => i.address !== walletAddress && /^addr(_test)?1[zx2w]/.test(i.address));
+  if (contracts.length === 0) return true;
+  const own = accountOf ? await accountOf(requestId) : null;
+  return contracts.every((i) => i.address === own);
+}
+
 export async function listDeposits(opts: {
   source: ReceiptSource;
   walletAddress: string;
@@ -338,6 +356,8 @@ export async function listDeposits(opts: {
   moreUnits?: string[];
   /** Where the collection fee goes: what the payer sent is the wallet's gain plus this address's. */
   treasuryAddress?: string;
+  /** Without it, money collected from any contract address settles no request. */
+  accountOf?: AccountOf;
   maxPages?: number;
 }): Promise<DepositRow[]> {
   const maxPages = opts.maxPages ?? 5;
@@ -363,7 +383,8 @@ export async function listDeposits(opts: {
           .find((x) => x.gained > 0n);
         if (!got) continue;
         const info = await opts.source.txInfo(batch[j].txHash);
-        out.push({ txHash: batch[j].txHash, requestId: m.id, reference: typeof m.ref === "string" ? m.ref : null, amount: got.gained + feeTaken(io, got.unit), unit: got.unit, blockTime: info.blockTime });
+        const honest = await noteIsHonest(io.inputs, opts.walletAddress, m.id, opts.accountOf);
+        out.push({ txHash: batch[j].txHash, requestId: honest ? m.id : "", reference: honest && typeof m.ref === "string" ? m.ref : null, amount: got.gained + feeTaken(io, got.unit), unit: got.unit, blockTime: info.blockTime });
       }
     }
   }

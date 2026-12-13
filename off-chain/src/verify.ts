@@ -1,3 +1,5 @@
+import { type AccountOf, noteIsHonest } from "./audit.js";
+import { validOrderId, virtualAccountAddress } from "./virtualAccount.js";
 import { signedKeyHashes } from "@meshsdk/core";
 import { buildRewardAddress, CredentialType } from "@meshsdk/core-cst";
 
@@ -36,6 +38,8 @@ export type VerifyContext = {
   knownSuppliers: string[];
   /** Metadata label the invoice receipt is written under. */
   receiptLabel: number;
+  /** Each order's own account address, to check what a collection says it is for. */
+  accountOf?: AccountOf;
 };
 
 export const RULE_LABELS: Record<string, string> = {
@@ -55,6 +59,7 @@ export function contextFromRecord(record: DeploymentRecord, receiptLabel = 7770)
   return {
     networkId: record.networkId,
     walletAddress: record.wallet.address,
+    accountOf: (order) => (validOrderId(order) ? virtualAccountAddress(record.desk.config, order, record.networkId) : null),
     treasuryAddress: record.roles.treasury.address,
     assetUnit: record.asset.unit,
     currencies: currenciesOf(record).map((c) => ({ unit: c.unit, symbol: c.symbol })),
@@ -172,7 +177,10 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
 
   // A deposit into the wallet names a payment request instead of an invoice receipt.
   const dep = tx.metadata?.["7771"] as { id?: string; ref?: string } | undefined;
-  if (dep && typeof dep.id === "string") return verifyDeposit(tx, dep as { id: string; ref?: string }, ctx, checks, add);
+  if (dep && typeof dep.id === "string") {
+    const honest = await noteIsHonest(tx.inputs.map((i) => ({ address: addr(i) })), ctx.walletAddress, dep.id, ctx.accountOf);
+    return verifyDeposit(tx, dep as { id: string; ref?: string }, honest, ctx, checks, add);
+  }
 
   // 1. It spent from the desk's wallet.
   const walletIn = tx.inputs.find((i) => addr(i) === ctx.walletAddress);
@@ -365,6 +373,7 @@ export function receiptFile(r: VerifyResult, ctx: VerifyContext, network = "card
 function verifyDeposit(
   tx: KoiosTx,
   dep: { id: string; ref?: string },
+  honest: boolean,
   ctx: VerifyContext,
   checks: Check[],
   add: (id: string, label: string, state: CheckState, detail?: string) => void,
@@ -386,7 +395,13 @@ function verifyDeposit(
   const sameDatum = Boolean(walletIn?.datum_hash && walletIn.datum_hash === walletOut?.datum_hash);
   add("datum", sameDatum ? "The wallet's rules and spending counters were left exactly as they were" : "Could not confirm that the wallet's rules and counters are unchanged", sameDatum ? "pass" : "fail");
   if (fee > 0n) add("fee", `Mensa collection fee of ${units(fee)} ${symbol}, out of ${units(gained + fee)} sent`, "info");
-  add("request", `Settles payment request ${dep.id.slice(0, 8)}${dep.ref ? ` (${dep.ref})` : ""}`, "info");
+  add(
+    "request",
+    honest
+      ? `Settles payment request ${dep.id.slice(0, 8)}${dep.ref ? ` (${dep.ref})` : ""}`
+      : "Its note names an order, but the money came from a different contract address, so it settles no order",
+    "info",
+  );
   return {
     txHash: tx.tx_hash,
     verdict: checks.every((c) => c.state !== "fail") ? "verified" : "failed",
@@ -395,7 +410,7 @@ function verifyDeposit(
     payment: null,
     unit,
     symbol,
-    deposit: { amount: gained + fee, requestId: dep.id, reference: dep.ref ?? null },
+    deposit: { amount: gained + fee, requestId: honest ? dep.id : "", reference: honest ? (dep.ref ?? null) : null },
     invoice: null,
     block: tx.block_height,
     at: tx.tx_timestamp,

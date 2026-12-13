@@ -18,7 +18,7 @@ The answer carries a **signing secret**, shown once. `POST /api/webhooks/test` s
 
 ```json
 { "id": "payment:41a4ca8b…", "type": "payment.received", "desk": "addr_test1…",
-  "order": "ORDER-1042", "amount": "25000000", "unit": "…", "tx": "41a4ca8b…", "at": "2026-12-13T12:41:00Z" }
+  "order": "ORDER-1042", "amount": "25000000", "expected": "25000000", "settled": true, "unit": "…", "tx": "41a4ca8b…", "at": "2026-12-13T12:41:00Z" }
 ```
 
 | `type` | When |
@@ -26,6 +26,8 @@ The answer carries a **signing secret**, shown once. `POST /api/webhooks/test` s
 | `account.funded` | Money arrived at an order's address and is waiting to be collected |
 | `payment.received` | A payment reached the desk: a checkout, a payment link or a collection |
 | `ping` | You pressed the test button |
+
+**Ship only when `settled` is `true`.** `account.funded` means money arrived, not that the order is paid: the buyer can send any amount. For an order with a virtual account, `expected` is its price and `settled` says the desk has received at least that. For other payments both are `null`, so compare `amount` with your own price.
 
 Amounts are in millionths. Answer with any 2xx. Otherwise it is sent again after 1, 5, 15, 60 and 240 minutes. The same event can arrive more than once, so act once per `id`.
 

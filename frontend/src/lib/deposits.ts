@@ -4,10 +4,16 @@ import { config } from "../config";
 import { deployment } from "./deployment";
 import { providerReady, receiptSource } from "./provider";
 
+// Loaded only when a deposit's money left a contract address, which is rare.
+async function accountOf(order: string) {
+  const { validOrderId, virtualAccountAddress } = await import("@mensa/virtualAccount");
+  return validOrderId(order) ? virtualAccountAddress(deployment!.desk.config, order, deployment!.networkId) : null;
+}
+
 /** Deposits that name a payment request, read from the chain, retried once because the public index sometimes answers empty. */
 export async function loadDeposits() {
   if (!deployment || !providerReady) return [];
-  const read = () => listDeposits({ source: receiptSource(), walletAddress: deployment!.wallet.address, assetUnit: config.assetUnit, treasuryAddress: deployment!.roles.treasury.address, moreUnits: (deployment!.moreAssets ?? []).map((a) => a.unit) });
+  const read = () => listDeposits({ source: receiptSource(), walletAddress: deployment!.wallet.address, assetUnit: config.assetUnit, treasuryAddress: deployment!.roles.treasury.address, moreUnits: (deployment!.moreAssets ?? []).map((a) => a.unit), accountOf });
   try {
     return await read();
   } catch {

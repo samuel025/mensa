@@ -136,7 +136,7 @@ export function AccountsPage({ wallet }: { wallet: Wallet | null }) {
           {list.map((a) => {
             const here = waiting.value?.get(a.address) ?? 0n;
             const got = settled(a.order, BigInt(a.amount), deposits.value ?? []);
-            const status = here > 0n ? `${money(here)} arrived, not yet collected` : got.paid ? "Paid and in the desk" : got.received > 0n ? `${money(got.received)} in the desk so far` : "Waiting for the buyer";
+            const status = here > 0n ? `${money(here)} of ${money(BigInt(a.amount))} arrived, not yet collected` : got.paid ? "Paid and in the desk" : got.received > 0n ? `${money(got.received)} in the desk so far` : "Waiting for the buyer";
             return (
               <div key={a.order} style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", padding: "12px 0", borderBottom: "1px solid var(--line, #eee)" }}>
                 <span style={{ minWidth: 0 }}>

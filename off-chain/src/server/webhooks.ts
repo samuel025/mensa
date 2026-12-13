@@ -5,6 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 
 import { KoiosSource, listDeposits } from "../audit.js";
+import { validOrderId, virtualAccountAddress } from "../virtualAccount.js";
 import type { DeploymentRecord } from "../deploy/record.js";
 import type { Store } from "./db.js";
 
@@ -23,6 +24,10 @@ export type WebhookEvent = {
   unit: string;
   tx: string | null;
   at: string;
+  /** For an order with a virtual account: the amount it was created for. */
+  expected: string | null;
+  /** True only when what is in the desk for the order covers that amount. Money merely arriving settles nothing. */
+  settled: boolean | null;
 };
 
 /** Minutes to wait before each further try; after the last the event is left undelivered. */
@@ -98,7 +103,7 @@ export type ChainView = {
 export function koiosView(base = "https://preprod.koios.rest/api/v1", token?: string): ChainView {
   const source = new KoiosSource(base, { token });
   return {
-    deposits: (r) => listDeposits({ source, walletAddress: r.wallet.address, assetUnit: r.asset.unit, moreUnits: (r.moreAssets ?? []).map((a) => a.unit), treasuryAddress: r.roles.treasury.address, maxPages: 1 }),
+    deposits: (r) => listDeposits({ source, walletAddress: r.wallet.address, assetUnit: r.asset.unit, moreUnits: (r.moreAssets ?? []).map((a) => a.unit), treasuryAddress: r.roles.treasury.address, accountOf: (order) => (validOrderId(order) ? virtualAccountAddress(r.desk.config, order, r.networkId) : null), maxPages: 1 }),
     async waiting(addresses, unit) {
       const res = await fetch(`${base}/address_utxos`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ _addresses: addresses, _extended: true }) });
       if (!res.ok) throw new Error(`the chain index answered ${res.status}`);
@@ -130,16 +135,20 @@ async function collect(deps: WatcherDeps, now: number): Promise<void> {
       // Only what happened since the address was given: no history is replayed.
       const since = Math.floor(Date.parse(hook.createdAt) / 1000) - 60;
       const events: WebhookEvent[] = [];
-      for (const d of await deps.chain.deposits(record)) {
-        if (d.blockTime < since) continue;
-        events.push({ id: `payment:${d.txHash}`, type: "payment.received", desk: hook.wallet, order: d.requestId, amount: d.amount.toString(), unit: d.unit, tx: d.txHash, at: new Date(d.blockTime * 1000).toISOString() });
-      }
       const accounts = await deps.store.listAccounts(hook.wallet, 100);
+      const asked = new Map(accounts.map((a) => [a.order, BigInt(a.amount)]));
+      const deposits = await deps.chain.deposits(record);
+      const inDesk = (order: string) => deposits.filter((d) => d.requestId === order && d.unit === record.asset.unit).reduce((n, d) => n + d.amount, 0n);
+      for (const d of deposits) {
+        if (d.blockTime < since) continue;
+        const expected = asked.get(d.requestId);
+        events.push({ expected: expected?.toString() ?? null, settled: expected === undefined ? null : inDesk(d.requestId) >= expected, id: `payment:${d.txHash}`, type: "payment.received", desk: hook.wallet, order: d.requestId, amount: d.amount.toString(), unit: d.unit, tx: d.txHash, at: new Date(d.blockTime * 1000).toISOString() });
+      }
       if (accounts.length > 0) {
         const byAddress = new Map(accounts.map((a) => [a.address, a.order]));
         for (const u of await deps.chain.waiting([...byAddress.keys()], record.asset.unit)) {
           if (u.blockTime < since) continue;
-          events.push({ id: `funded:${u.ref}`, type: "account.funded", desk: hook.wallet, order: byAddress.get(u.address) ?? null, amount: u.amount.toString(), unit: record.asset.unit, tx: u.txHash, at: new Date(u.blockTime * 1000).toISOString() });
+          events.push({ expected: asked.get(byAddress.get(u.address)!)?.toString() ?? null, settled: false, id: `funded:${u.ref}`, type: "account.funded", desk: hook.wallet, order: byAddress.get(u.address) ?? null, amount: u.amount.toString(), unit: record.asset.unit, tx: u.txHash, at: new Date(u.blockTime * 1000).toISOString() });
         }
       }
       for (const e of events) await deps.store.addWebhookEvent(hook.wallet, e.id, JSON.stringify(e), now);
