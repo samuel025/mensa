@@ -52,5 +52,25 @@ export async function builderProvider() {
     c.headers.delete("Authorization");
     return c;
   });
+  remember((koios as unknown as { _axiosInstance: Getter })._axiosInstance);
   return koios;
+}
+
+// Building one transaction asks for the network's settings several times, each a
+// round trip through the backend. They change once in five days, so keep them.
+type Getter = { get: (url: string, ...rest: unknown[]) => Promise<unknown> };
+const kept = new Map<string, { at: number; answer: Promise<unknown> }>();
+
+function remember(http: Getter) {
+  const get = http.get.bind(http);
+  http.get = (url, ...rest) => {
+    const keep = /^tip$/.test(url) ? 60_000 : /^epoch_params\?/.test(url) ? 30 * 60_000 : 0;
+    if (!keep) return get(url, ...rest);
+    const had = kept.get(url);
+    if (had && Date.now() - had.at < keep) return had.answer;
+    const answer = get(url, ...rest);
+    kept.set(url, { at: Date.now(), answer });
+    answer.catch(() => kept.delete(url));
+    return answer;
+  };
 }
