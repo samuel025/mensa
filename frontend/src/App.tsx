@@ -7,6 +7,7 @@ import { warmUp } from "./lib/warmUp";
 import { useEffect } from "react";
 import { useWallet } from "./lib/wallet";
 import { AuditPage } from "./pages/Audit";
+import { DemoPage } from "./pages/Demo";
 import { DeskPage } from "./pages/Desk";
 import { InvoicePage } from "./pages/Invoice";
 import { JoinPage } from "./pages/Join";
@@ -37,6 +38,7 @@ export function App() {
   const pay = /^\/pay\/([\w-]+)$/.exec(path);
   const inv = /^\/desk\/invoice\/([\w-]+)$/.exec(path);
   if (path === "/") page = <Landing />;
+  else if (path === "/demo") page = <DemoPage />;
   else if (path === "/start") page = <StartPage wallet={wallet.wallet} business={query.get("plan") === "business"} />;
   else if (path.startsWith("/join/")) page = <JoinPage wallet={path.slice(6)} me={wallet.wallet} />;
   else if (path === "/desk") page = <HomePage wallet={wallet.wallet} />;

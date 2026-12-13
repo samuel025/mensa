@@ -134,6 +134,24 @@ function WalletButton({ w }: { w: WalletState }) {
 }
 
 export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
+  if (path === "/demo")
+    return (
+      <header className="nav">
+        <div className="wrap nav-inner">
+          <Link to="/" className="logo" aria-label="Mensa home">
+            <LogoMark />
+            Mensa
+          </Link>
+          <div className="nav-spacer" />
+          <div className="nav-right">
+            <span className="netflag">Simulated</span>
+            <Link to="/start" className="btn btn-graphite">
+              Make a real desk
+            </Link>
+          </div>
+        </div>
+      </header>
+    );
   const onLanding = path === "/";
   const isPay = path.startsWith("/pay/") || path === "/checkout";
   const bare = isPay || path === "/start" || path.startsWith("/join/");

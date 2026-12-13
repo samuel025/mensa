@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { HeroDiagram } from "../components/HeroDiagram";
 import { Marquee } from "../components/Chrome";
 import { Arrow, Reveal } from "../components/ui";
-import { DemoDeskButton, OwnDeskButton } from "../components/OpenDesk";
+import { OwnDeskButton } from "../components/OpenDesk";
 import { ownDesk } from "../lib/deployment";
 import { go, Link } from "../lib/router";
 import { config } from "../config";
@@ -67,7 +67,9 @@ export function Landing() {
                   Make your own desk <Arrow />
                 </button>
               )}
-              <DemoDeskButton className="btn btn-cloud">Try the demo desk</DemoDeskButton>
+              <Link to="/demo" className="btn btn-cloud">
+                Try the demo, no wallet
+              </Link>
               <Link to="/audit" className="btn btn-cloud">
                 Audit a payment
               </Link>
@@ -125,7 +127,9 @@ export function Landing() {
                     Make your own desk <Arrow />
                   </Link>
                 )}
-                <DemoDeskButton className="btn btn-ghost-dark">Try the demo desk</DemoDeskButton>
+                <Link to="/demo" className="btn btn-ghost-dark">
+                Try the demo, no wallet
+              </Link>
                 <a className="btn btn-ghost-dark" href={config.repoUrl} target="_blank" rel="noreferrer">
                   View the source
                 </a>
