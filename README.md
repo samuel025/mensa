@@ -163,7 +163,7 @@ Design choices and their reasons are in [`docs/DECISIONS.md`](docs/DECISIONS.md)
 
 Working on preprod and tested end to end on a local devnet: 105 Aiken tests (100 ours), 127 off-chain tests and 12 web app tests.
 
-Payments, payment links, batch payment, rule and team changes, sign-in, the collection fee, the checkout button, the Business plan, paying by plain transfer to an order address and closing a desk have all been used with a real wallet. Details are in [`docs/STATUS.md`](docs/STATUS.md).
+Payments, payment links, batch payment, rule and team changes, sign-in, the collection fee, the checkout button, the Business plan, paying by plain transfer to an order address and closing a desk have all been used with a real wallet. The live server has delivered webhooks to a public test address. Details are in [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Planned
 
