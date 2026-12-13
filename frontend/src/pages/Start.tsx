@@ -35,7 +35,7 @@ const nameOfToken = (hex: string) => (hex.match(/../g) ?? []).map((h) => String.
 
 type Person = { name: string; address: string; keyHash: string };
 
-export function StartPage({ wallet }: { wallet: Wallet | null }) {
+export function StartPage({ wallet, business: askedBusiness = false }: { wallet: Wallet | null; business?: boolean }) {
   const demo = committedDeployment;
   const funds = useAsync(async () => {
     if (!wallet || !demo) return null;
@@ -68,7 +68,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
   const [suppliers, setSuppliers] = useState<Person[]>([]);
   const [supplier, setSupplier] = useState({ name: "", address: "" });
   const [dailyLimit, setDailyLimit] = useState("500");
-  const [business, setBusiness] = useState(false);
+  const [business, setBusiness] = useState(askedBusiness);
   const [maxFee, setMaxFee] = useState("3");
   const [adaLimit, setAdaLimit] = useState("50");
   const [startAmount, setStartAmount] = useState("");

@@ -177,6 +177,9 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
           <a href="#/" onClick={(e) => (e.preventDefault(), goSection("how", onLanding))}>
             How it works
           </a>
+          <a href="#/" onClick={(e) => (e.preventDefault(), goSection("pricing", onLanding))}>
+            Pricing
+          </a>
           <Link to="/audit" aria-current={path === "/audit" ? "page" : undefined}>
             Audit
           </Link>

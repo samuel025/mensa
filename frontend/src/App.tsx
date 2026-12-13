@@ -33,7 +33,7 @@ export function App() {
   const pay = /^\/pay\/([\w-]+)$/.exec(path);
   const inv = /^\/desk\/invoice\/([\w-]+)$/.exec(path);
   if (path === "/") page = <Landing />;
-  else if (path === "/start") page = <StartPage wallet={wallet.wallet} />;
+  else if (path === "/start") page = <StartPage wallet={wallet.wallet} business={query.get("plan") === "business"} />;
   else if (path.startsWith("/join/")) page = <JoinPage wallet={path.slice(6)} me={wallet.wallet} />;
   else if (path === "/desk") page = <HomePage wallet={wallet.wallet} />;
   else if (path === "/desk/payments") page = <DeskPage wallet={wallet.wallet} />;

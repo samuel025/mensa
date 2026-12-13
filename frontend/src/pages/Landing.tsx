@@ -9,6 +9,7 @@ import { AuditTeaser } from "../sections/AuditTeaser";
 import { CapGauge } from "../sections/CapGauge";
 import { Edges } from "../sections/Edges";
 import { HowItWorks } from "../sections/HowItWorks";
+import { Pricing } from "../sections/Pricing";
 import { Roles } from "../sections/Roles";
 import { Rules } from "../sections/Rules";
 import { TryBreak } from "../sections/TryBreak";
@@ -90,6 +91,7 @@ export function Landing() {
       <CapGauge />
       <AuditTeaser />
       <HowItWorks />
+      <Pricing />
       <Edges />
 
       <section className="section-tight" style={{ paddingBottom: 96 }}>

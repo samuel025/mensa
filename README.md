@@ -137,7 +137,7 @@ A running devnet overrides the provider settings above. The deployment record is
 | Collecting | 0.5% of money others pay into a desk, on both plans | Built, enforced by [`collection_fee`](spec/collection_fee.md) on desks made from now on |
 | Cash-out to local currency | A share of the conversion fee of a licensed partner | Proposed: not built, no partner yet |
 
-Business is cheaper than Starter above about 37,250 USDCx a month. There is no billing system: the chain collects both plans' fees inside the payments themselves, and a month with no payments costs nothing. The plan is chosen when a desk is made. One currency only on Business.
+Business is cheaper than Starter above about 37,250 USDCx a month. The landing page shows both plans, and the new-desk form is where one is chosen. There is no billing system: the chain collects both plans' fees inside the payments themselves, and a month with no payments costs nothing. The plan is chosen when a desk is made. One currency only on Business.
 
 The slides, with the features, the unit economics and the list of what is and is not built, are in [`docs/pitch/Mensa-pitch.pdf`](docs/pitch/Mensa-pitch.pdf) (source: [`docs/pitch/index.html`](docs/pitch/index.html)). The revenue figures there are illustrative arithmetic, not forecasts. Because the code is open source, a customer could deploy a desk with other rates; the fee pays for the hosted service, audit page and support.
 
