@@ -4,7 +4,7 @@
 
 Pay suppliers and get paid in stablecoins, with your rules built into the money. A payment that breaks a rule is not flagged for someone to notice later: the Cardano network rejects it.
 
-**[Open the live app](https://mensapay.vercel.app)** · [Demo shop](https://mensapay.vercel.app/shop.html) · [Pitch (PDF)](docs/pitch/Mensa-pitch.pdf)
+**[Open the live app](https://mensapay.vercel.app)** · [Try the demo, no wallet](https://mensapay.vercel.app/#/demo) · [Demo shop](https://mensapay.vercel.app/shop.html) · [Pitch (PDF)](docs/pitch/Mensa-pitch.pdf)
 
 Runs on Cardano's **preprod** test network with a mock USDCx, so nothing here is real money. No wallet is needed to look around; the first load can take a minute.
 
@@ -55,6 +55,8 @@ Stablecoin payments are fast and final. There is no bank to call and no undo. Ye
 ## See it in three minutes
 
 No wallet, no test money, nothing to install.
+
+To click through the whole product first, open the [demo](https://mensapay.vercel.app/#/demo): it is simulated in your browser, so nothing in it is on the blockchain. The links below are real.
 
 1. [The public treasury](https://mensapay.vercel.app/#/treasury): the rules on the demo desk, read from the chain, and its payments.
 2. [Check one payment](https://mensapay.vercel.app/#/verify?tx=985fa9b410118737e1e6a3ca8225b83d5baae5fed40e463befa3cb665e2d1173): approvals, supplier, fee and receipt, from the chain alone.
