@@ -10,6 +10,8 @@ Runs on Cardano's **preprod** test network with a mock USDCx, so nothing here is
 
 [![Mensa's home page: a payment is checked against the desk's rules](docs/images/home.png)](https://mensapay.vercel.app)
 
+*The home page shows the idea in one picture: an invoice for 50 USDCx, two of three approvers, and every rule ticked before the supplier is paid. (An illustration with sample figures.)*
+
 **Team:** solo entry, Samuel ([@samuel025](https://github.com/samuel025)).
 
 ## The problem
@@ -39,6 +41,8 @@ Stablecoin payments are fast and final. There is no bank to call and no undo. Ye
 - Let buyers **just send money**: each order gets [its own address](spec/virtual_account.md), no wallet to connect. The money can only go into your desk, and Mensa moves it there for you.
 - Your shop is told by [**webhook**](docs/WEBHOOKS.md), and you see a pop-up in the app.
 - Your server makes order addresses with a secret key that cannot move money.
+
+*Pictured: a buyer's checkout. It names the order and price, gives an address made for that order only, then waits. The buyer sends from any Cardano wallet; Mensa collects the money and marks the order paid.*
 
 **Stay in control**
 - Make a desk from the browser in a few steps, with no command line.

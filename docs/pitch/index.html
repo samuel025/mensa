@@ -56,11 +56,16 @@ li{margin-bottom:6px}
 .cmp td{text-align:center;font-size:20px}.cmp td:first-child{text-align:left}.cmp th{text-align:center}.cmp th:first-child{text-align:left}
 .cmp td.me{background:var(--aqua)}
 .lead{font-size:28px;line-height:1.35}
+.shot{display:grid;grid-template-columns:600px 1fr;gap:52px;align-items:start}
+.shot img{width:100%;display:block;border:1px solid #e4e4e7;border-radius:16px}
+.shot.tall{grid-template-columns:420px 1fr}
+.pt{display:flex;gap:16px;margin-bottom:22px}
+.pt i{flex:none;width:34px;height:34px;border-radius:50%;background:var(--aqua);font-style:normal;font-weight:600;font-size:18px;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.pt h3{margin:2px 0 4px}.pt p{font-size:18px;margin:0}
 </style>
 </head>
 <body>
 
-<!-- 1 -->
 <section class="slide dark">
   <div class="eyebrow">Cardano DevX Hackathon</div>
   <div style="margin-top:auto">
@@ -71,7 +76,6 @@ li{margin-bottom:6px}
   <div style="margin-top:auto" class="muted mono">Try it: mensapay.vercel.app · running on Cardano's test network</div>
 </section>
 
-<!-- 2 -->
 <section class="slide">
   <div class="eyebrow">The problem</div>
   <h2>One bad payment, and the money is gone.</h2>
@@ -83,7 +87,6 @@ li{margin-bottom:6px}
   <div class="foot"><span>Mensa</span><span>2</span></div>
 </section>
 
-<!-- 3 -->
 <section class="slide">
   <div class="eyebrow">The problem, inside a real team</div>
   <h2>Every week, someone is trusting and hoping.</h2>
@@ -98,7 +101,6 @@ li{margin-bottom:6px}
   <div class="foot"><span>Mensa</span><span>3</span></div>
 </section>
 
-<!-- 4 -->
 <section class="slide">
   <div class="eyebrow">The solution</div>
   <h2>Set the rules once. The money obeys.</h2>
@@ -114,7 +116,6 @@ li{margin-bottom:6px}
   <div class="foot"><span>Mensa</span><span>4</span></div>
 </section>
 
-<!-- 5 -->
 <section class="slide">
   <div class="eyebrow">Paying out</div>
   <h2>From invoice to paid in four steps.</h2>
@@ -128,7 +129,21 @@ li{margin-bottom:6px}
   <div class="foot"><span>Mensa</span><span>5</span></div>
 </section>
 
-<!-- 6 -->
+<section class="slide">
+  <div class="eyebrow">See it · paying out</div>
+  <h2>A receipt anyone can check.</h2>
+  <div class="shot">
+    <img src="../images/verify.png" alt="The Check a payment screen showing Verified"/>
+    <div>
+      <div class="pt"><i>1</i><div><h3>A real payment, checked live</h3><p>This is the "Check a payment" page on our site. It needs no login and no wallet.</p></div></div>
+      <div class="pt"><i>2</i><div><h3>Where the money went</h3><p>The supplier received 100 USDCx. Mensa took 0.50, which is the 0.5% fee. 100.50 left the company wallet.</p></div></div>
+      <div class="pt"><i>3</i><div><h3>Every rule, ticked off</h3><p>Approved supplier, approved currency, inside the daily limit, fee paid.</p></div></div>
+      <div class="pt"><i>4</i><div><h3>Why it matters</h3><p>An auditor or a supplier does not have to take our word for it. The page reads the public network, not our records.</p></div></div>
+    </div>
+  </div>
+  <div class="foot"><span>Mensa</span><span>6</span></div>
+</section>
+
 <section class="slide">
   <div class="eyebrow">Getting paid</div>
   <h2>Send money. That is the whole checkout.</h2>
@@ -138,10 +153,24 @@ li{margin-bottom:6px}
     <div class="card aq"><h3>Just transfer</h3><p>No wallet to connect. Each order gets its own address, and the money can only end up with you.</p></div>
   </div>
   <p class="lead" style="margin-top:36px">Mensa spots the money, moves it into your wallet, ticks the order and tells your shop. <b>Nobody reconciles anything.</b></p>
-  <div class="foot"><span>Mensa</span><span>6</span></div>
+  <div class="foot"><span>Mensa</span><span>7</span></div>
 </section>
 
-<!-- 7 -->
+<section class="slide">
+  <div class="eyebrow">See it · getting paid</div>
+  <h2>What your buyer sees.</h2>
+  <div class="shot tall">
+    <img src="../images/checkout-transfer.png" alt="A checkout for 25 USDCx with an address made for this order"/>
+    <div>
+      <div class="pt"><i>1</i><div><h3>The order and the price</h3><p>Your website says what is owed: 25 USDCx for order COFFEE-1042.</p></div></div>
+      <div class="pt"><i>2</i><div><h3>An address for this order only</h3><p>The buyer copies it into whatever Cardano wallet they use. Nothing to connect, nothing to install.</p></div></div>
+      <div class="pt"><i>3</i><div><h3>The money can only reach you</h3><p>It can move from that address to your company wallet and nowhere else.</p></div></div>
+      <div class="pt"><i>4</i><div><h3>Then it happens by itself</h3><p>The page is waiting. Mensa collects the money, marks the order paid and tells your shop.</p></div></div>
+    </div>
+  </div>
+  <div class="foot"><span>Mensa</span><span>8</span></div>
+</section>
+
 <section class="slide">
   <div class="eyebrow">Why Mensa</div>
   <h2>More than a shared wallet.</h2>
@@ -154,10 +183,9 @@ li{margin-bottom:6px}
     <tr><td>Customer payments marked paid for you</td><td>✕</td><td>✕</td><td class="me"><b>✓</b></td></tr>
   </table>
   <p style="margin-top:30px">Why Cardano: we know whether a payment will pass <b>before</b> anyone signs or pays a fee, and the rules are enforced by the network itself, not by our website.</p>
-  <div class="foot"><span>Mensa</span><span>7</span></div>
+  <div class="foot"><span>Mensa</span><span>9</span></div>
 </section>
 
-<!-- 8 -->
 <section class="slide dark">
   <div class="eyebrow">How we make money</div>
   <h2>We earn only when you move money.</h2>
@@ -168,10 +196,9 @@ li{margin-bottom:6px}
   </div>
   <p class="lead" style="margin-top:36px">The fee is taken inside the payment itself. <b>No invoices to chase, no billing team, no unpaid accounts.</b></p>
   <p class="muted" style="font-size:15px">Customers also cover network costs: a few ₳ with each payment, and about 160 test ₳ to set up, of which about 115 is returned on closing.</p>
-  <div class="foot"><span>Mensa</span><span>8</span></div>
+  <div class="foot"><span>Mensa</span><span>10</span></div>
 </section>
 
-<!-- 9 -->
 <section class="slide">
   <div class="eyebrow">The numbers · our assumptions, not a forecast</div>
   <h2>Profitable with a small base of customers.</h2>
@@ -192,10 +219,9 @@ li{margin-bottom:6px}
     </div>
   </div>
   <p class="muted" style="font-size:14px;margin-top:26px">Customer numbers and sizes are assumptions. Cash-out assumes 30% of money is converted and a partner shares 0.3%. $4M a month is ambitious: all stablecoins on Cardano total about $56M (DefiLlama, 13 December 2026). Order-address collections cost Mensa about 0.73 ₳ and bring back 1.2 ₳ plus the fee.</p>
-  <div class="foot"><span>Mensa</span><span>9</span></div>
+  <div class="foot"><span>Mensa</span><span>11</span></div>
 </section>
 
-<!-- 10 -->
 <section class="slide">
   <div class="eyebrow">Who buys first</div>
   <h2>Teams already paying in digital dollars.</h2>
@@ -206,10 +232,9 @@ li{margin-bottom:6px}
   </div>
   <p style="margin-top:32px">Self-serve from day one: answer five questions, sign, and your company wallet is live. Open source, so trust is checkable.</p>
   <p class="muted" style="font-size:18px">For comparison: Request Finance $50 to $600 a month (approvals from $300), Safe Pro from €189 a month (checked 13 December 2026). Free multi-signature wallets exist; we charge for everything around the signatures.</p>
-  <div class="foot"><span>Mensa</span><span>10</span></div>
+  <div class="foot"><span>Mensa</span><span>12</span></div>
 </section>
 
-<!-- 11 -->
 <section class="slide">
   <div class="eyebrow">Where we are</div>
   <h2>Not a mock-up. You can use it today.</h2>
@@ -233,10 +258,9 @@ li{margin-bottom:6px}
       <p class="muted" style="font-size:16px;margin-top:22px">Built in the open with 100 tests on our new on-chain rules and 127 on the payment software, on the open-source ContractsLibrary smart wallet.</p>
     </div>
   </div>
-  <div class="foot"><span>Mensa</span><span>11</span></div>
+  <div class="foot"><span>Mensa</span><span>13</span></div>
 </section>
 
-<!-- 12 -->
 <section class="slide">
   <div class="eyebrow">What is next</div>
   <h2>Next: money that gets home.</h2>
@@ -248,10 +272,9 @@ li{margin-bottom:6px}
     <div class="card"><h3>More for finance teams</h3><p>Accounting export, supplier records and approval rules by amount.</p></div>
     <div class="card"><h3>Flexible plans</h3><p>Change plan on an existing wallet.</p></div>
   </div>
-  <div class="foot"><span>Mensa</span><span>12</span></div>
+  <div class="foot"><span>Mensa</span><span>14</span></div>
 </section>
 
-<!-- 13 -->
 <section class="slide dark">
   <div class="eyebrow">Mensa</div>
   <h2 style="font-size:68px">Move money like a startup.<br/>Control it like a bank.</h2>
