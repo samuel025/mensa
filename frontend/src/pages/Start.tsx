@@ -35,6 +35,21 @@ const nameOfToken = (hex: string) => (hex.match(/../g) ?? []).map((h) => String.
 
 type Person = { name: string; address: string; keyHash: string };
 
+const PLAN_CHOICES = [
+  {
+    business: false,
+    name: "Starter",
+    price: `${(committedDeployment?.desk.config.feeBps ?? 50) / 100}%`,
+    text: "Of each supplier payment. No monthly charge: you pay only when you pay someone.",
+  },
+  {
+    business: true,
+    name: "Business",
+    price: `${BUSINESS_PLAN.feeBps / 100}% + ${BUSINESS_PLAN.monthly.fee / 1e6}`,
+    text: `Of each supplier payment, plus ${BUSINESS_PLAN.monthly.fee / 1e6} USDCx with the first payment in every 30 days. Cheaper above about 37,250 USDCx a month. One currency only.`,
+  },
+];
+
 export function StartPage({ wallet, business: askedBusiness = false }: { wallet: Wallet | null; business?: boolean }) {
   const demo = committedDeployment;
   const funds = useAsync(async () => {
@@ -280,17 +295,40 @@ export function StartPage({ wallet, business: askedBusiness = false }: { wallet:
       {wallet && (
         <div className="card form" style={{ gap: 22 }}>
           <div className="wizsteps" aria-label="Progress">
-            {["Name", "Team", "Suppliers", "Limits", "Create"].map((l, i) => (
+            {["Plan and name", "Team", "Suppliers", "Limits", "Create"].map((l, i) => (
               <span key={l} className={i === step ? "on" : i < step ? "past" : ""}>{i + 1}. {l}</span>
             ))}
           </div>
 
           {step === 0 && (
-            <div className="field">
-              <label htmlFor="nm">What is your desk called?</label>
-              <input id="nm" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Accounts payable" autoFocus />
-              <span className="help">Use the name of the team or business it pays for. Only you and your approvers see it.</span>
-            </div>
+            <>
+              <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend style={{ fontWeight: 600, marginBottom: 8, padding: 0 }}>Choose a plan</legend>
+                <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
+                  {PLAN_CHOICES.map((c) => {
+                    const on = business === c.business;
+                    return (
+                      <label key={c.name} style={{ display: "grid", gap: 6, alignContent: "start", padding: 16, borderRadius: 14, cursor: "pointer", border: on ? "2px solid var(--ink)" : "1px solid rgba(0,0,0,0.14)", background: on ? "var(--cloud)" : "transparent" }}>
+                        <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                          <input type="radio" name="plan" checked={on} onChange={() => setBusiness(c.business)} />
+                          <b>{c.name}</b>
+                        </span>
+                        <b style={{ fontSize: 24 }}>{c.price}</b>
+                        <span className="help">{c.text}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <span className="help" style={{ marginTop: 8 }}>
+                  On both plans, {COLLECTION_FEE_BPS / 100}% of money others pay into the desk goes to Mensa; your own top-ups are free. The plan cannot be changed later.
+                </span>
+              </fieldset>
+              <div className="field">
+                <label htmlFor="nm">What is your desk called?</label>
+                <input id="nm" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Accounts payable" autoFocus />
+                <span className="help">Use the name of the team or business it pays for. Only you and your approvers see it.</span>
+              </div>
+            </>
           )}
 
           {step === 1 && (
@@ -376,21 +414,6 @@ export function StartPage({ wallet, business: askedBusiness = false }: { wallet:
           {step === 3 && (
             <>
               <div className="field">
-                <label htmlFor="pl">Which plan?</label>
-                <select id="pl" className="input" style={{ maxWidth: 520 }} value={business ? "business" : "starter"} onChange={(e) => setBusiness(e.target.value === "business")}>
-                  <option value="starter">Starter: {demo.desk.config.feeBps / 100}% of each payment, no monthly charge</option>
-                  <option value="business">
-                    Business: {BUSINESS_PLAN.feeBps / 100}% of each payment, plus {BUSINESS_PLAN.monthly.fee / 1e6} USDCx a month
-                  </option>
-                </select>
-                <span className="help">
-                  {business
-                    ? `The ${BUSINESS_PLAN.monthly.fee / 1e6} USDCx is taken with the first payment in every 30 days, so a month without payments costs nothing. It counts towards the daily limit. Cheaper than Starter above about 37,250 USDCx a month. One currency only.`
-                    : "You pay only when you pay someone."}{" "}
-                  The plan cannot be changed later.
-                </span>
-              </div>
-              <div className="field">
                 <label htmlFor="dl">The most the desk can pay out in a day</label>
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                   <input id="dl" className="input" inputMode="decimal" style={{ maxWidth: 180 }} value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />
@@ -468,6 +491,7 @@ export function StartPage({ wallet, business: askedBusiness = false }: { wallet:
               <h2 className="section-title">Check and create</h2>
               <div className="sumrows">
                 <div><span>Desk</span><span>{name}</span></div>
+                <div><span>Plan</span><span>{form.monthly ? "Business" : "Starter"}</span></div>
                 <div><span>Approvers</span><span>{threshold} of {people.length}: {people.map((p) => p.name).join(", ")}</span></div>
                 <div><span>Rule changes</span><span>{sharing ? `need ${adminThreshold} of ${people.length} people` : "you alone"}</span></div>
                 <div><span>Can pay</span><span>{suppliers.map((s) => s.name).join(", ")}</span></div>
