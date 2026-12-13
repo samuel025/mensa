@@ -40,12 +40,15 @@ startWatcher({ store, allowLocal: allowLocalWebhooks, chain, recordOf });
 
 // Optional: with RELAYER_MNEMONIC set, the server collects virtual accounts by itself.
 let relayerAddress: string | null = null;
+let faucet: ((to: string) => Promise<string>) | undefined;
 const words = process.env.RELAYER_MNEMONIC?.trim().split(/\s+/);
 if (words && words.length >= 15) {
   try {
     const relayer = await meshRelayer(words, process.env.KOIOS_TOKEN || undefined);
     relayerAddress = relayer.address;
     startRelayer({ store, chain, recordOf, relayer });
+    const asset = demoRecord()?.asset;
+    if (asset?.mock) faucet = (to) => relayer.give(to, asset.unit);
     console.log(`relayer on: ${relayer.address} (keep a little ADA there for fees)`);
   } catch {
     // Never print the cause: it could carry the words.
@@ -55,6 +58,7 @@ if (words && words.length >= 15) {
 const handler = createApp({
   allowLocalWebhooks,
   relayerAddress,
+  faucet,
   store,
   signatures: meshSignatures,
   chainUpstream: process.env.KOIOS_URL || undefined,

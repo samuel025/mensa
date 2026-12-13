@@ -52,6 +52,12 @@ Stablecoin payments are fast and final. There is no bank to call and no undo. Ye
 
 <br clear="right">
 
+## Try it for real
+
+1. Set a Cardano wallet (Lace or Eternl) to **preprod** and get test ADA from the [Cardano faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
+2. Connect it on [the live app](https://mensapay.vercel.app/#/start), open the wallet menu and choose **Get test USDCx** (1,000 mock USDCx).
+3. Make a desk (about 160 test ADA, mostly returned when you close it), put some USDCx in, add a supplier and pay them.
+
 ## See it in three minutes
 
 No wallet, no test money, nothing to install.

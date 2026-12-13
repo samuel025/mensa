@@ -489,3 +489,36 @@ describe("sending to an address from a payment page", () => {
     }
   });
 });
+
+describe("test money", () => {
+  // Any well-formed key address on the test network: the demo desk's treasury.
+  const address = JSON.parse(readFileSync(new URL("../../../deployments/preprod.json", import.meta.url), "utf8")).roles.treasury.address as string;
+
+  it("needs no sign-in, sends once per wallet, and refuses other addresses", async () => {
+    let clock = 1_000_000;
+    let fail = true;
+    const sent: string[] = [];
+    const faucet = async (to: string) => {
+      if (fail) throw new Error("network down");
+      sent.push(to);
+      return "tx";
+    };
+    const app = createApp({ store: Store.memory(), signatures: fake, signIn: true, now: () => clock, faucet });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const ask = async (to: string) => (await fetch(`http://localhost:${(server.address() as AddressInfo).port}/api/faucet`, { method: "POST", body: JSON.stringify({ address: to }) })).status;
+    try {
+      expect(await ask("addr1qnotatestaddress")).toBe(400);
+      expect(await ask("addr_test1nonsense")).toBe(400);
+      expect(await ask(address)).toBe(503); // a failed send does not use up the wallet's turn
+      fail = false;
+      expect(await ask(address)).toBe(201);
+      expect(await ask(address)).toBe(429);
+      clock += 11 * 60_000;
+      expect(await ask(address)).toBe(201);
+      expect(sent).toEqual([address, address]);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});

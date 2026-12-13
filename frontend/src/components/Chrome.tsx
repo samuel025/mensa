@@ -13,6 +13,7 @@ import { DeskMenu } from "./DeskMenu";
 import { Caret } from "./Caret";
 import { Arrow, LogoMark } from "./ui";
 import { CurrencyPicker, RateCredit } from "./Local";
+import { TestMoney } from "./TestMoney";
 
 export function scrollToSection(id: string) {
   const el = document.getElementById(id);
@@ -67,6 +68,7 @@ function WalletButton({ w }: { w: WalletState }) {
               <span className="mono">{short(w.wallet.address, 12, 8)}</span>
               <span className="help">{role?.kind === "admin" ? (role.approver ? "Administrator and approver of this desk" : "Administrator of this desk") : role?.kind === "approver" ? "Approver on this desk" : "Not a member of this desk"}</span>
             </div>
+            <TestMoney address={w.wallet.address} className="menu-item" />
             <button
               className="menu-item"
               role="menuitem"

@@ -1,3 +1,4 @@
+import { deserializeAddress } from "@meshsdk/core";
 import { randomUUID, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -42,6 +43,8 @@ export type AppDeps = {
   allowLocalWebhooks?: boolean;
   /** The wallet that collects virtual accounts by itself, when there is one. */
   relayerAddress?: string | null;
+  /** Send mock test money to an address, when this server has some to give. */
+  faucet?: (address: string) => Promise<string>;
   /**
    * Require a wallet sign-in for every change, and membership of the desk
    * changed. The server entry point always sets it; leaving it out is for tests
@@ -119,8 +122,22 @@ function progress(invoice: Invoice, desk: Desk, signed: string[]) {
 const MAX_ACCOUNTS = 5000;
 /** Addresses anyone may ask for from a checkout page, so they cannot crowd out a shop's own. */
 const MAX_UNPRICED = 300;
+/** Test money: one gift per address per 10 minutes, and this many an hour in all. */
+const FAUCET_WAIT_MS = 10 * 60_000;
+const FAUCET_PER_HOUR = 30;
+
+/** A person's wallet on a test network: not a script, not mainnet. */
+function isTestKeyAddress(address: string): boolean {
+  if (!address.startsWith("addr_test1")) return false;
+  try {
+    return deserializeAddress(address).pubKeyHash !== "";
+  } catch {
+    return false;
+  }
+}
 
 export function createApp(deps: AppDeps) {
+  const gifts: { address: string; at: number }[] = [];
   const { store, signatures } = deps;
   const now = deps.now ?? (() => Date.now());
 
@@ -201,6 +218,8 @@ export function createApp(deps: AppDeps) {
    */
   async function authorize(seg: string[], query: URLSearchParams, body: Json, token: string): Promise<void> {
     if (seg[1] === "session") return;
+    // Test money is for people who have not joined anything yet; its route limits it.
+    if (seg[1] === "faucet") return;
     if (seg[1] === "desks" && seg[2] === "team") return;
     if ((seg[1] === "invoices" || seg[1] === "proposals") && seg[3] === "approvals") return;
     // A buyer has no sign-in. These only make an order's address, which money can leave for the desk alone.
@@ -382,6 +401,24 @@ export function createApp(deps: AppDeps) {
     }
 
     // ----------------------------------------------- virtual accounts
+    if (seg[1] === "faucet" && seg.length === 2 && method === "POST") {
+      if (!deps.faucet) throw new HttpError(503, "this server has no test money to give");
+      const address = str(body, "address", 130);
+      if (!isTestKeyAddress(address)) throw new HttpError(400, "send a wallet address on the Cardano test network");
+      const at = now();
+      while (gifts.length > 0 && gifts[0].at <= at - 60 * 60_000) gifts.shift();
+      if (gifts.some((g) => g.address === address && g.at > at - FAUCET_WAIT_MS)) throw new HttpError(429, "test money was just sent to this wallet; wait 10 minutes");
+      if (gifts.length >= FAUCET_PER_HOUR) throw new HttpError(429, "a lot of test money has been asked for; try again later");
+      const gift = { address, at };
+      gifts.push(gift);
+      try {
+        return ok({ tx: await deps.faucet(address) }, 201);
+      } catch (e) {
+        console.error("faucet:", e instanceof Error ? e.message : e);
+        gifts.splice(gifts.indexOf(gift), 1);
+        throw new HttpError(503, "the test money could not be sent just now; try again in a minute");
+      }
+    }
     if (seg[1] === "accounts") {
       if (seg.length === 3 && seg[2] === "key" && method === "POST") {
         const wallet = walletOf(query, body);

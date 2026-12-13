@@ -131,6 +131,7 @@ export const api = {
   desks: () => call<DeskRecord[]>("GET", forDesk("/api/desks")),
   deleteInvoice: (id: string) => call<{ deleted: string }>("DELETE", `/api/invoices/${id}`),
   renameDesk: (id: string, name: string) => call<DeskRecord>("PUT", `/api/desks/${id}`, { name }),
+  testMoney: (address: string) => call<{ tx: string }>("POST", "/api/faucet", { address }),
   createDesk: (b: { name: string; approvers: string[]; threshold: number }) => call<DeskRecord>("POST", forDesk("/api/desks"), b),
   /** Publish a desk's record so the people invited to it can open it. */
   publishDesk: (record: import("@mensa/deploy/record").DeploymentRecord) => call<{ wallet: string }>("POST", "/api/deployments", { record }),

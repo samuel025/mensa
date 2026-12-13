@@ -12,6 +12,7 @@ import { builderProvider } from "../lib/provider";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
+import { TestMoney } from "../components/TestMoney";
 import { BUSINESS_PLAN, COLLECTION_FEE_BPS } from "@mensa/plan";
 import type { DeploymentRecord } from "@mensa/deploy/record";
 import type { NewDeskForm } from "@mensa/deploy/selfServe";
@@ -429,6 +430,12 @@ export function StartPage({ wallet, business: askedBusiness = false }: { wallet:
                   {startAmount.trim() !== "" && (parseUnits(startAmount) ?? 0n) > tokenHeld && <span style={{ color: "#b3262b", fontSize: 13 }}>More than you hold.</span>}
                 </div>
                 <span className="help">On this test network USDCx is a mock token we mint, not Circle’s. You can also add money later from the home screen.</span>
+                {wallet && (
+                  <div style={{ marginTop: 8 }}>
+                    <TestMoney address={wallet.address} className="btn btn-sm btn-cloud" />
+                    <span className="help"> Reload the page once it arrives.</span>
+                  </div>
+                )}
               </div>
               <details open={wantsSecond}>
                 <summary className="subtle" style={{ cursor: "pointer" }}>Add a second currency (optional)</summary>
