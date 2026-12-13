@@ -124,7 +124,9 @@ export function TreasuryPage() {
             <div className="figure">
               <small>Approvals needed</small>
               <b>{l.record.settings.threshold} of {l.record.roles.approvers.length}</b>
-              <span>Mensa fee {cfg.feeBps / 100}% on every payment</span>
+              <span>
+                Mensa fee {cfg.feeBps / 100}% on every payment{cfg.monthly ? `, plus ${units(BigInt(cfg.monthly.fee))} every 30 days with payments` : ""}
+              </span>
             </div>
           </div>
         </Reveal>

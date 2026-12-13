@@ -35,7 +35,7 @@ function compiledCode(): string {
 }
 
 /** The payment credential of an address as an Aiken `Credential`. */
-function credentialOf(address: string) {
+export function credentialOf(address: string) {
   const a = deserializeAddress(address);
   if (a.pubKeyHash) return mConStr0([a.pubKeyHash]);
   if (a.scriptHash) return mConStr1([a.scriptHash]);

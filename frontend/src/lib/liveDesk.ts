@@ -82,7 +82,11 @@ function deskStatus(
   const adaLimit = BigInt(record.desk.config.adaCap.maxSpend);
   const adaUsed = state?.ada && Date.now() < state.ada.period ? BigInt(state.ada.accSpend) : 0n;
   // The main currency's figures at the top level; every currency in `currencies`.
-  return { ...each[0], currencies: each, ada: { held: adaHeld, limit: adaLimit, used: adaUsed } };
+  const monthly = record.desk.config.monthly;
+  const paidUntil = state?.plan?.paidUntil ?? 0;
+  // A Business desk's next payment carries the monthly charge once the paid month is over.
+  const monthlyDue = monthly && paidUntil <= Date.now() ? BigInt(monthly.fee) : 0n;
+  return { ...each[0], currencies: each, ada: { held: adaHeld, limit: adaLimit, used: adaUsed }, monthlyDue, paidUntil };
 }
 
 // The public Koios tier occasionally answers a lookup with nothing; a second try almost always works.

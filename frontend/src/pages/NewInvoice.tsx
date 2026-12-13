@@ -67,7 +67,13 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
   }
 
   const value = parseUnits(amount);
-  const fee = value && deployment ? (value * BigInt(deployment.desk.config.feeBps)) / 10_000n : 0n;
+  const [monthlyDue, setMonthlyDue] = useState(0n);
+  useEffect(() => {
+    loadLiveDeskCached()
+      .then((l) => l && setMonthlyDue(l.status.monthlyDue))
+      .catch(() => undefined);
+  }, []);
+  const fee = value && deployment ? (value * BigInt(deployment.desk.config.feeBps)) / 10_000n + monthlyDue : 0n;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -171,6 +177,7 @@ export function NewInvoicePage({ query }: { query: URLSearchParams }) {
             {value && (
               <span className="help">
                 The supplier receives {money(value, unit)}. Mensa adds a fee of {money(fee, unit)}, so {money(value + fee, unit)} leaves the desk.
+                {monthlyDue > 0n && ` The fee includes this month's charge of ${money(monthlyDue, unit)}, paid with the first payment in 30 days.`}
                 <Local amount={value + fee} unit={unit} prefix="That is about " />
               </span>
             )}

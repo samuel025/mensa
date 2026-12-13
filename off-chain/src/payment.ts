@@ -9,6 +9,7 @@ import {
 import { nextAssetPeriodState } from "./assetPeriodLimit.js";
 import { currencyConfigs, type Desk, deskDatum, type DeskState, tokenState } from "./desk.js";
 import { type DeskRefs, deskSpendParts } from "./deskParts.js";
+import { chargeFor, INITIAL_PLAN_STATE } from "./planFee.js";
 import { BATCH_LINE_LOVELACE, MAX_BATCH_LINES, totalOf } from "./batch.js";
 
 import { RECEIPT_LABEL } from "./receipt.js";
@@ -81,9 +82,14 @@ export function buildPaymentParts(req: PaymentRequest): {
   nextState: DeskState;
   datum: WalletDatum;
   fee: number;
+  /** The part of `fee` that is the monthly charge; 0 when none is due. */
+  charge: number;
 } {
   const { desk } = req;
-  const fee = feeFor(req.amount, req.feeBps);
+  const monthly = desk.config.monthly;
+  const due = monthly ? chargeFor(monthly, req.currentState.plan ?? INITIAL_PLAN_STATE, req.validFrom, req.validFrom + req.windowMs) : null;
+  const charge = due?.charge ?? 0;
+  const fee = feeFor(req.amount, req.feeBps) + charge;
   const currencies = currencyConfigs(desk.config);
   const unit = req.unit ?? currencies[0].asset.policy + currencies[0].asset.name;
   const paid = currencies.findIndex((c) => c.asset.policy + c.asset.name === unit);
@@ -116,6 +122,7 @@ export function buildPaymentParts(req: PaymentRequest): {
   const nextState: DeskState = {
     token: capAfter(0),
     ...(currencies.length > 1 ? { more: currencies.slice(1).map((_, i) => capAfter(i + 1)) } : {}),
+    ...(due ? { plan: due.next } : {}),
     ada: nextAssetPeriodState(
       req.currentState.ada,
       req.validFrom,
@@ -147,5 +154,5 @@ export function buildPaymentParts(req: PaymentRequest): {
       value: { hash: req.invoiceHash, id: req.invoiceId },
     }),
   ];
-  return { parts, nextState, datum, fee };
+  return { parts, nextState, datum, fee, charge };
 }

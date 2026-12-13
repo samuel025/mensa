@@ -80,6 +80,8 @@ export type DeployContext = {
     adaCapLovelace: number;
     maxFeeLovelace: number;
     feeBps: number;
+    /** The Business plan's monthly charge; omit for a Starter desk. */
+    monthly?: { fee: number; periodMs: number };
     applyDelayMs: number;
     depositUnits: number;
     depositLovelace: bigint;
@@ -317,6 +319,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     adaCap: { interval: p.tokenCapIntervalMs, maxSpend: p.adaCapLovelace },
     maxFee: p.maxFeeLovelace,
     feeBps: p.feeBps,
+    ...(p.monthly ? { monthly: p.monthly } : {}),
   };
   const desk = buildDesk(config);
 

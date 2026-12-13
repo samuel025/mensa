@@ -25,6 +25,8 @@ export type NewDeskForm = {
   adaCapLovelace: number;
   maxFeeLovelace: number;
   feeBps: number;
+  /** The Business plan's charge, made with the first payment of each period. Omit for Starter. */
+  monthly?: { fee: number; periodMs: number };
   /** Payment token put into the desk at the start; 0 leaves it empty. */
   depositUnits: number;
   /**
@@ -96,6 +98,10 @@ export function formProblems(f: NewDeskForm, networkId: 0 | 1 = 0): string[] {
     out.push("The network-fee ceiling must be between 0.5 and 20 ADA.");
   }
   if (!Number.isInteger(f.feeBps) || f.feeBps < 1 || f.feeBps > 9_999) out.push("The Mensa fee must be between 0.01% and 99.99%.");
+  if (f.monthly) {
+    if (f.second) out.push("The Business plan is for desks with one currency.");
+    if (f.tokenCapUnits <= f.monthly.fee) out.push(`On the Business plan the daily limit must be more than the monthly charge of ${f.monthly.fee / 1e6}.`);
+  }
   if (!Number.isSafeInteger(f.depositUnits) || f.depositUnits < 0) out.push("The starting deposit cannot be negative.");
   return out;
 }
@@ -197,6 +203,7 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
       adaCapLovelace: form.adaCapLovelace,
       maxFeeLovelace: form.maxFeeLovelace,
       feeBps: form.feeBps,
+      ...(form.monthly ? { monthly: form.monthly } : {}),
       applyDelayMs: 3_600_000,
       depositUnits: form.depositUnits,
       depositLovelace: FLOAT_LOVELACE,

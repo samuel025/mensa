@@ -23,6 +23,8 @@ export type VerifyContext = {
   /** Every currency of the desk, the main one first, with the name to show for it. */
   currencies?: { unit: string; symbol: string }[];
   feeBps: number;
+  /** The desk's monthly charge, if it is on the Business plan. */
+  monthlyFee?: number;
   /** The team when the desk was made; the one a payment actually read is taken from the transaction. */
   approvers: string[];
   threshold: number;
@@ -55,6 +57,7 @@ export function contextFromRecord(record: DeploymentRecord, receiptLabel = 7770)
     assetUnit: record.asset.unit,
     currencies: currenciesOf(record).map((c) => ({ unit: c.unit, symbol: c.symbol })),
     feeBps: record.desk.config.feeBps,
+    ...(record.desk.config.monthly ? { monthlyFee: record.desk.config.monthly.fee } : {}),
     approvers: record.roles.approvers.map((a) => a.keyHash),
     threshold: record.settings.threshold,
     settings: { address: record.settings.address, unit: record.settings.policy + record.settings.tokenName },
@@ -244,12 +247,17 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
       unlisted === 0 ? undefined : "The list can be changed later; the wallet's own allow-list rule is what enforced it.",
     );
     const expected = (amount * BigInt(ctx.feeBps)) / 10_000n;
+    const monthly = BigInt(ctx.monthlyFee ?? 0);
+    const charged = monthly > 0n && fee === expected + monthly;
+    const right = (fee === expected || charged) && toTreasury.length > 0;
     add(
       "fee",
-      fee === expected && toTreasury.length > 0
-        ? `The Mensa fee of ${units(fee)} ${symbol} is exactly ${ctx.feeBps / 100}% and went to the treasury`
+      right
+        ? charged
+          ? `The Mensa fee of ${units(fee)} ${symbol} is ${ctx.feeBps / 100}% plus the monthly charge of ${units(monthly)} and went to the treasury`
+          : `The Mensa fee of ${units(fee)} ${symbol} is exactly ${ctx.feeBps / 100}% and went to the treasury`
         : `The Mensa fee is ${units(fee)} ${symbol}, expected ${units(expected)}`,
-      fee === expected && toTreasury.length > 0 ? "pass" : "fail",
+      right ? "pass" : "fail",
     );
   }
 

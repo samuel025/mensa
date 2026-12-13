@@ -104,6 +104,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
         fileHash: inv.fileHash,
         invoiceNumber: inv.invoiceNumber,
         feeBps: config.feeBps,
+        ...(deployment?.desk.config.monthly ? { monthlyFee: BigInt(deployment.desk.config.monthly.fee) } : {}),
         ...(inv.lines ? { lines: inv.lines.map((l) => ({ supplierAddress: l.supplierAddress, amount: BigInt(l.amount) })) } : {}),
       }),
     );
@@ -116,7 +117,11 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
   const outdated = useOutdated(inv);
   /** Who is paid, in words: one supplier's name, or how many payments a batch makes. */
   const supplier = inv.lines ? `${inv.lines.length} suppliers' payments` : nameOf(inv.supplierAddress);
-  const fee = (BigInt(inv.amount) * BigInt(config.feeBps)) / 10_000n;
+  // On the Business plan the first payment of a month also carries the monthly charge: show what the built payment does.
+  const share = (BigInt(inv.amount) * BigInt(config.feeBps)) / 10_000n;
+  const monthly = BigInt(deployment?.desk.config.monthly?.fee ?? 0);
+  const charged = monthly > 0n && check?.reading.feePaid === share + monthly;
+  const fee = charged ? share + monthly : share;
 
   async function act(name: string, fn: () => Promise<unknown>) {
     setBusy(name);
@@ -214,7 +219,7 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                   <span>{money(inv.amount, inv.unit)}<Local amount={inv.amount} unit={inv.unit} /></span>
                 </div>
                 <div>
-                  <span>Mensa fee ({config.feeBps / 100}%)</span>
+                  <span>Mensa fee ({config.feeBps / 100}%{charged ? ` + ${money(monthly, inv.unit)} for the month` : ""})</span>
                   <span>{money(fee, inv.unit)}<Local amount={fee} unit={inv.unit} /></span>
                 </div>
                 <div className="total">
@@ -222,6 +227,9 @@ function Detail({ inv, desk, wallet, reload }: { inv: InvoiceView; desk: DeskRec
                   <span>{money(BigInt(inv.amount) + fee, inv.unit)}<Local amount={BigInt(inv.amount) + fee} unit={inv.unit} /></span>
                 </div>
               </div>
+              {monthly > 0n && !inv.unsignedTx && inv.status !== "paid" && (
+                <span className="help">If this is the desk's first payment in 30 days, the monthly charge of {money(monthly, inv.unit)} is added when the payment is prepared.</span>
+              )}
               <LocalNote />
             </div>
           </Reveal>

@@ -15,7 +15,8 @@ import {
   assetSpendingPeriodLimitScript,
   INITIAL_ASSET_PERIOD_STATE,
 } from "./assetPeriodLimit.js";
-import { treasuryFeeScript } from "./treasuryFee.js";
+import { credentialOf, treasuryFeeScript } from "./treasuryFee.js";
+import { INITIAL_PLAN_STATE, type MonthlyCharge, planFeeScript, type PlanState, planStateToData } from "./planFee.js";
 
 // The placeholder change address Mesh's input selector uses while it estimates
 // the fee. A strict recipient allow-list sees that provisional output, so it
@@ -52,6 +53,11 @@ export type DeskConfig = {
   maxFee: number;
   /** Treasury fee in basis points of the amount paid out; enforced on chain. */
   feeBps: number;
+  /**
+   * The Business plan's charge. When set, the fee rule is `plan_fee` in place of
+   * `treasury_fee`. Single-currency desks only.
+   */
+  monthly?: MonthlyCharge;
 };
 
 export type CurrencyConfig = {
@@ -78,6 +84,8 @@ export type DeskState = {
   ada: AssetPeriodState;
   /** States of the further currencies' caps, in the order of `moreCurrencies`. */
   more?: AssetPeriodState[];
+  /** Until when the monthly charge is paid; desks with `config.monthly` only. */
+  plan?: PlanState;
 };
 
 /** The token cap state of the `index`th currency. */
@@ -169,14 +177,17 @@ export function buildDesk(config: DeskConfig): Desk {
     walletTokenName: config.walletTokenName,
     maxFee: config.maxFee,
   });
-  const treasuryFee = treasuryFeeScript({
+  const feeRule = {
     walletHash: config.walletHash,
     walletTokenName: config.walletTokenName,
-    treasuryAddress: config.treasuryAddress,
     assetPolicy: config.asset.policy,
     assetName: config.asset.name,
     feeBps: config.feeBps,
-  });
+  };
+  if (config.monthly && currencies.length > 1) throw new Error("a desk with a monthly charge holds one currency");
+  const treasuryFee = config.monthly
+    ? planFeeScript({ ...feeRule, treasury: credentialOf(config.treasuryAddress), monthly: config.monthly })
+    : treasuryFeeScript({ ...feeRule, treasuryAddress: config.treasuryAddress });
 
   const more = currencies.slice(1).map((c) => ({
     tokenCap: assetSpendingPeriodLimitScript({
@@ -236,7 +247,7 @@ export function deskDatum(desk: Desk, state: DeskState): WalletDatum {
         data: spendingPeriodStateToData(state.ada),
       },
       { scriptHash: desk.hashes.feeCap, data: 0 },
-      { scriptHash: desk.hashes.treasuryFee, data: 0 },
+      { scriptHash: desk.hashes.treasuryFee, data: desk.config.monthly ? planStateToData(state.plan ?? INITIAL_PLAN_STATE) : 0 },
       ...desk.more.flatMap((_, i) => {
         const keys = currencyRuleKeys(i + 1);
         return [

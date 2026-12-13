@@ -30,6 +30,11 @@ export function readDeskState(desk: Desk, walletUtxo: UTxO): DeskState {
   const further = [];
   for (let i = 1; desk.hashes[currencyRuleKeys(i).tokenCap]; i++) further.push(stateOf(desk.hashes[currencyRuleKeys(i).tokenCap]));
   if (further.length > 0) state.more = further;
+  if (desk.config.monthly) {
+    const paidUntil = spenders.find((e) => e.k.bytes === desk.hashes.treasuryFee)?.v.fields?.[0]?.int;
+    if (paidUntil === undefined) throw new Error("the wallet datum has no monthly charge state");
+    state.plan = { paidUntil: Number(paidUntil) };
+  }
   return state;
 }
 
@@ -85,6 +90,8 @@ export function windowWithinPeriods(validFrom: number, wantedMs: number, interva
 export type BuiltPayment = {
   tx: string;
   fee: number;
+  /** The part of `fee` that is the monthly charge; 0 when none is due. */
+  charge: number;
   nextState: DeskState;
   /** POSIX ms after which the transaction is no longer valid. */
   validUntil: number;
@@ -113,12 +120,16 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
   if (!fit) {
     throw new Error("The spending caps reset in under 15 minutes (at 00:00 UTC), too little time to collect signatures. Build this payment again just after the reset.");
   }
+  const currentState = readDeskState(loaded.desk, walletUtxo);
+  // A window that ran past the paid month would be charged for the next one, so end it there if there is time to sign.
+  const paidFor = (currentState.plan?.paidUntil ?? 0) - validFrom;
+  const windowMs = loaded.desk.config.monthly && paidFor >= MIN_WINDOW_MS ? Math.min(fit.windowMs, paidFor) : fit.windowMs;
   const built = buildPaymentParts({
     desk: loaded.desk,
     refs: loaded.refs,
     walletUtxo,
     settingsUtxo: await currentSettingsUtxo(provider, record),
-    currentState: readDeskState(loaded.desk, walletUtxo),
+    currentState,
     supplierAddress: input.supplierAddress,
     amount: input.amount,
     unit: input.unit,
@@ -128,12 +139,12 @@ export async function buildPayment(input: BuildPaymentInput): Promise<BuiltPayme
     invoiceId: input.invoiceId,
     signers: input.signers,
     validFrom,
-    windowMs: fit.windowMs,
+    windowMs,
   });
   const { tx } = await new TxBuilder({ network: "preprod", provider }).build(built.parts as PartEntry[], {
     payer: { changeAddress: input.payer.address, utxos: input.payer.utxos },
   });
-  return { tx, fee: built.fee, nextState: built.nextState, validUntil: validFrom + fit.windowMs, shortened: fit.shortened };
+  return { tx, fee: built.fee, charge: built.charge, nextState: built.nextState, validUntil: validFrom + windowMs, shortened: windowMs < input.windowMs + VALID_FROM_SLACK_MS };
 }
 
 const RULE_NAMES: Record<string, string> = {

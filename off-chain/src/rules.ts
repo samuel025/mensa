@@ -39,6 +39,8 @@ export type InvoiceFacts = {
   fileHash: string;
   invoiceNumber: string;
   feeBps: number;
+  /** The desk's monthly charge, which the first payment of a month adds to the fee. */
+  monthlyFee?: bigint;
   /** A batch: what each supplier is owed. `amount` is their total and `supplierAddress` is not used. */
   lines?: { supplierAddress: string; amount: bigint }[];
 };
@@ -104,7 +106,8 @@ export function checkAgainstInvoice(d: DecodedTx, ctx: PaymentContext, inv: Invo
     if (paid.amount !== inv.amount) problems.push(`The supplier would receive ${f(paid.amount)}, the invoice says ${f(inv.amount)}.`);
   }
   const expectedFee = (inv.amount * BigInt(inv.feeBps)) / 10_000n;
-  if (reading.feePaid !== expectedFee) problems.push(`The Mensa fee is ${f(reading.feePaid)}, expected ${f(expectedFee)}.`);
+  const withCharge = expectedFee + (inv.monthlyFee ?? 0n);
+  if (reading.feePaid !== expectedFee && reading.feePaid !== withCharge) problems.push(`The Mensa fee is ${f(reading.feePaid)}, expected ${f(expectedFee)}.`);
   if (!d.receipt) problems.push("The transaction carries no invoice receipt.");
   else {
     if (d.receipt.hash.toLowerCase() !== inv.fileHash.toLowerCase()) problems.push("The receipt hash is not the invoice file's hash.");

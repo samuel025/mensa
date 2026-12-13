@@ -243,8 +243,12 @@ function Editor({ live, wallet, reload }: { live: LiveDesk; wallet: Wallet | nul
               <Rule title="What can be paid" value={multiCurrency ? currencies.map((c) => c.symbol).join(" and ") : `${currencyOf().symbol} only`} note="The desk cannot move any other token out of the wallet." />
               <Rule
                 title="Mensa fee"
-                value={`${config.feeBps / 100}%`}
-                note="Added to each payment and sent to the Mensa treasury. It is set when the desk is created and is not changed here."
+                value={cfg.monthly ? `Business: ${config.feeBps / 100}% + ${units(BigInt(cfg.monthly.fee))} a month` : `${config.feeBps / 100}%`}
+                note={
+                  cfg.monthly
+                    ? "The percentage is added to each payment, and the monthly charge to the first payment in every 30 days. Both go to the Mensa treasury, and are not changed here."
+                    : "Added to each payment and sent to the Mensa treasury. It is set when the desk is created and is not changed here."
+                }
               />
               <Rule title="Network funds limit" value={`${ada(cfg.adaCap.maxSpend)} ADA a day`} note="A cap on the ADA the wallet can spend, so a mistake cannot drain it." />
               <Rule title="Network fee ceiling" value={`${ada(cfg.maxFee)} ADA`} note="The most the desk allows a single payment to pay in network fees." />

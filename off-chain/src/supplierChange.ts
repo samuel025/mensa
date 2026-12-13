@@ -136,6 +136,9 @@ export function withChanges(desk: Desk, change: RulesChange): Desk {
   const listed = change.suppliers ? withSuppliers(desk, change.suppliers) : desk;
   const base = change.payers ? buildDesk({ ...listed.config, payerAddresses: [...new Set(change.payers)] }) : listed;
   const l = { ...limitsOfConfig(base.config), ...change.limits };
+  if (base.config.monthly && l.tokenMax <= base.config.monthly.fee) {
+    throw new Error("The daily limit must be more than the monthly charge, or the first payment of a month could not be made.");
+  }
   for (const [name, v] of Object.entries(l)) {
     if (!Number.isSafeInteger(v) || v <= 0) throw new Error(`${name} must be a positive whole number`);
   }
@@ -180,6 +183,8 @@ export function stateAfterChange(oldDesk: Desk, newDesk: Desk, currentState: Des
     ada: changed.includes("adaCap") ? INITIAL_DESK_STATE.ada : currentState.ada,
     // The second cap, like the first, carries its count into its replacement.
     ...(newDesk.more.length > 0 ? { more: [tokenState(currentState, 1)] } : {}),
+    // The fee rule is never replaced, so what has been paid for stays paid for.
+    ...(currentState.plan ? { plan: currentState.plan } : {}),
   };
   return state;
 }

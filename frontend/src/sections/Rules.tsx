@@ -76,7 +76,7 @@ const RULES: Rule[] = [
   {
     id: "treasury",
     name: "Treasury fee",
-    summary: "Every payment must carry a 0.5% fee to the treasury in the same transaction. A script reads the outputs and requires it, so there is no way to pay a supplier without paying the fee.",
+    summary: "Every payment must carry a 0.5% fee to the treasury in the same transaction. A script reads the outputs and requires it, so there is no way to pay a supplier without paying the fee. (That is the Starter plan. A Business desk pays 0.1% and a monthly charge, required the same way by its own script.)",
     breach: "A payment leaves out the fee, or pays 0.49% instead of 0.5%. The chain refuses it, and this is tested on the devnet.",
     good: [
       { ok: true, text: "paid to suppliers", note: "50.00" },

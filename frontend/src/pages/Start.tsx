@@ -12,6 +12,7 @@ import { builderProvider } from "../lib/provider";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
+import { BUSINESS_PLAN } from "@mensa/plan";
 import type { DeploymentRecord } from "@mensa/deploy/record";
 import type { NewDeskForm } from "@mensa/deploy/selfServe";
 
@@ -67,6 +68,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
   const [suppliers, setSuppliers] = useState<Person[]>([]);
   const [supplier, setSupplier] = useState({ name: "", address: "" });
   const [dailyLimit, setDailyLimit] = useState("500");
+  const [business, setBusiness] = useState(false);
   const [maxFee, setMaxFee] = useState("3");
   const [adaLimit, setAdaLimit] = useState("50");
   const [startAmount, setStartAmount] = useState("");
@@ -116,7 +118,8 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
       tokenCapUnits: cap ? Number(cap) : 0,
       adaCapLovelace: Math.round(Number(adaLimit) * 1e6),
       maxFeeLovelace: Math.round(Number(maxFee) * 1e6),
-      feeBps: demo.desk.config.feeBps,
+      feeBps: business ? BUSINESS_PLAN.feeBps : demo.desk.config.feeBps,
+      ...(business ? { monthly: { ...BUSINESS_PLAN.monthly } } : {}),
       depositUnits: start ? Number(start) : 0,
       ...(sharing
         ? { sharedAdmin: { others: people.filter((p) => p.keyHash !== wallet?.keyHash).map((p) => ({ address: p.address, keyHash: p.keyHash })), threshold: adminThreshold } }
@@ -125,7 +128,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
         ? { second: { asset: second, tokenCapUnits: Number(parseUnits(secondLimit) ?? 0n), depositUnits: Number(secondStart.trim() === "" ? 0n : (parseUnits(secondStart) ?? 0n)) } }
         : {}),
     };
-  }, [demo, people, threshold, suppliers, dailyLimit, adaLimit, maxFee, startAmount, secondText, secondLimit, secondStart, sharing, adminThreshold]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [demo, business, people, threshold, suppliers, dailyLimit, adaLimit, maxFee, startAmount, secondText, secondLimit, secondStart, sharing, adminThreshold]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!demo) return <Shell><Notice kind="warn" title="Not available here">This copy of the app has no network configured, so it cannot make desks.</Notice></Shell>;
 
@@ -373,6 +376,21 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
           {step === 3 && (
             <>
               <div className="field">
+                <label htmlFor="pl">Which plan?</label>
+                <select id="pl" className="input" style={{ maxWidth: 520 }} value={business ? "business" : "starter"} onChange={(e) => setBusiness(e.target.value === "business")}>
+                  <option value="starter">Starter: {demo.desk.config.feeBps / 100}% of each payment, no monthly charge</option>
+                  <option value="business">
+                    Business: {BUSINESS_PLAN.feeBps / 100}% of each payment, plus {BUSINESS_PLAN.monthly.fee / 1e6} USDCx a month
+                  </option>
+                </select>
+                <span className="help">
+                  {business
+                    ? `The ${BUSINESS_PLAN.monthly.fee / 1e6} USDCx is taken with the first payment in every 30 days, so a month without payments costs nothing. It counts towards the daily limit. Cheaper than Starter above about 37,250 USDCx a month. One currency only.`
+                    : "You pay only when you pay someone."}{" "}
+                  The plan cannot be changed later.
+                </span>
+              </div>
+              <div className="field">
                 <label htmlFor="dl">The most the desk can pay out in a day</label>
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                   <input id="dl" className="input" inputMode="decimal" style={{ maxWidth: 180 }} value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />
@@ -455,7 +473,12 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                 <div><span>Can pay</span><span>{suppliers.map((s) => s.name).join(", ")}</span></div>
                 <div><span>Daily limit</span><span>{dailyLimit} USDCx</span></div>
                 {second && <div><span>Second currency</span><span>{secondSymbol}, {secondLimit} a day</span></div>}
-                <div><span>Mensa fee</span><span>{(form.feeBps / 100).toFixed(2)}% of each payment, checked by the desk's rules</span></div>
+                <div>
+                  <span>Mensa fee</span>
+                  <span>
+                    {(form.feeBps / 100).toFixed(2)}% of each payment{form.monthly ? `, plus ${form.monthly.fee / 1e6} USDCx with the first payment in every 30 days` : ""}, checked by the desk's rules
+                  </span>
+                </div>
               </div>
               <Notice kind="info" title={`What it costs: about ${needAda} test ADA`}>
                 About {wantsSecond ? 125 : 100} ADA of it is a deposit that stores your desk's rules on the network, and you get it back if you close the desk from Settings. The rest, about {wantsSecond ? 35 : 25} ADA, is network fees, small minimums and the desk's fee float. Check before you start: on the real network this is real money. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA it can spend`}.

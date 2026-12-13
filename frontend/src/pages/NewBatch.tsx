@@ -71,7 +71,8 @@ export function NewBatchPage({ query, wallet }: { query: URLSearchParams; wallet
   );
   const lines = parsed && parsed.problems.length === 0 ? parsed.lines : null;
   const total = lines ? totalOf(lines) : 0n;
-  const fee = deployment ? (total * BigInt(deployment.desk.config.feeBps)) / 10_000n : 0n;
+  const monthlyDue = live.value?.status.monthlyDue ?? 0n;
+  const fee = deployment ? (total * BigInt(deployment.desk.config.feeBps)) / 10_000n + monthlyDue : 0n;
 
   // What the desk can cover. The network refuses anything beyond this anyway; this says so before approvers are asked.
   const status = live.value?.status;
@@ -186,6 +187,7 @@ export function NewBatchPage({ query, wallet }: { query: URLSearchParams; wallet
               </table>
               <p className="help" style={{ marginTop: 10 }}>
                 {lines.length} payment{lines.length > 1 ? "s" : ""}, {money(total, unit)} in all. Mensa adds a fee of {money(fee, unit)}, so {money(total + fee, unit)} leaves the desk.
+                {monthlyDue > 0n && ` The fee includes this month's charge of ${money(monthlyDue, unit)}.`}
                 <Local amount={total + fee} unit={unit} prefix="That is about " />
               </p>
             </div>
