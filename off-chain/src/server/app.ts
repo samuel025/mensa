@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { adminKeyHashes, sharedAdminProblems } from "../adminPolicy.js";
@@ -6,6 +6,7 @@ import { type BatchLine, MAX_BATCH_LINES, totalOf } from "../batch.js";
 import { loadDeployment, type DeploymentRecord } from "../deploy/record.js";
 import { challenges, type MessageVerifier, newToken, SESSION_MS, tokenHash, verifyMessage } from "./auth.js";
 import type { Desk, Invoice, Proposal, Store } from "./db.js";
+import { validOrderId, virtualAccountAddress } from "../virtualAccount.js";
 import { chainTarget, ProxyRefused } from "./chainProxy.js";
 import type { Signatures } from "./signatures.js";
 
@@ -109,6 +110,9 @@ function progress(invoice: Invoice, desk: Desk, signed: string[]) {
   };
 }
 
+/** A bound on what one desk can make this server store. */
+const MAX_ACCOUNTS = 5000;
+
 export function createApp(deps: AppDeps) {
   const { store, signatures } = deps;
   const now = deps.now ?? (() => Date.now());
@@ -168,10 +172,14 @@ export function createApp(deps: AppDeps) {
    * approvers. Null when no record is known for the wallet, so there is nobody
    * to compare with.
    */
-  async function peopleOf(wallet: string): Promise<string[] | null> {
+  async function recordOf(wallet: string): Promise<DeploymentRecord | undefined> {
     const published = wallet ? await store.getDeployment(wallet) : undefined;
     const demo = !wallet || deps.demoRecord?.wallet?.address === wallet ? deps.demoRecord : undefined;
-    const record = (published?.record as DeploymentRecord | undefined) ?? demo;
+    return (published?.record as DeploymentRecord | undefined) ?? demo;
+  }
+
+  async function peopleOf(wallet: string): Promise<string[] | null> {
+    const record = await recordOf(wallet);
     if (!record) return null;
     // The team can change after the record was written; the desk rows follow the chain.
     const desks = wallet ? await store.listDesks(wallet) : [];
@@ -188,6 +196,8 @@ export function createApp(deps: AppDeps) {
     if (seg[1] === "session") return;
     if (seg[1] === "desks" && seg[2] === "team") return;
     if ((seg[1] === "invoices" || seg[1] === "proposals") && seg[3] === "approvals") return;
+    // Creating an account carries a shop's secret key, which its route checks.
+    if (seg[1] === "accounts" && seg.length === 2) return;
     const me = token ? await store.sessionKey(tokenHash(token), now()) : undefined;
     if (!me) throw new HttpError(401, "Sign in with your wallet to make changes.");
     const refuse = () => new HttpError(403, "Only this desk's administrators and approvers can change its records.");
@@ -196,6 +206,12 @@ export function createApp(deps: AppDeps) {
       // Publishing: the signer must be one of the people the record names.
       const record = checkRecord(body.record);
       if (![...adminKeyHashes(record.roles.admin), ...record.roles.approvers.map((a) => a.keyHash)].includes(me)) throw refuse();
+      return;
+    }
+    if (seg[1] === "accounts") {
+      // A new secret key lets its holder add to the desk's list: administrators only.
+      const record = await recordOf(walletOf(query, body));
+      if (!record || !adminKeyHashes(record.roles.admin).includes(me)) throw new HttpError(403, "Only this desk's administrators can make its secret key.");
       return;
     }
     let wallet: string | undefined;
@@ -323,6 +339,37 @@ export function createApp(deps: AppDeps) {
         const r = await store.getRequest(seg[2]);
         if (!r) throw new HttpError(404, "no such payment request");
         return ok(r);
+      }
+    }
+
+    // ----------------------------------------------- virtual accounts
+    if (seg[1] === "accounts") {
+      if (seg.length === 3 && seg[2] === "key" && method === "POST") {
+        const wallet = walletOf(query, body);
+        if (!wallet || !(await recordOf(wallet))) throw new HttpError(404, "no desk is published for that wallet");
+        const key = randomBytes(32).toString("hex");
+        await store.setAccountKey(wallet, tokenHash(key), new Date(now()).toISOString());
+        return ok({ key }, 201);
+      }
+      if (seg.length === 2 && method === "GET") return ok(await store.listAccounts(walletOf(query, body)));
+      if (seg.length === 2 && method === "POST") {
+        const wallet = token ? await store.walletOfAccountKey(tokenHash(token)) : undefined;
+        const record = wallet ? await recordOf(wallet) : undefined;
+        if (!wallet || !record) throw new HttpError(401, "A desk's secret key is needed: Authorization: Bearer <key>.");
+        const order = str(body, "order", 60);
+        if (!validOrderId(order)) throw new HttpError(400, "order must be letters, numbers, dots, dashes or underscores");
+        const amount = str(body, "amount", 20);
+        if (!/^[1-9][0-9]{0,17}$/.test(amount)) throw new HttpError(400, "amount must be a positive whole number of the token's smallest unit");
+        const existing = await store.getAccount(wallet, order);
+        if (existing) {
+          if (existing.amount !== amount) throw new HttpError(409, "that order already has an account for a different amount");
+          return ok(existing);
+        }
+        if ((await store.countAccounts(wallet)) >= MAX_ACCOUNTS) throw new HttpError(503, "this desk has too many accounts on this server");
+        const address = virtualAccountAddress(loadDeployment(record).desk.config, order, record.networkId);
+        const account = { wallet, order, amount, address, createdAt: new Date(now()).toISOString() };
+        await store.insertAccount(account);
+        return ok(account, 201);
       }
     }
 

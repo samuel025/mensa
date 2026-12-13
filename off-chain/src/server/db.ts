@@ -133,6 +133,19 @@ CREATE TABLE IF NOT EXISTS deployments (
   member_keys TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS account_keys (
+  wallet TEXT PRIMARY KEY,
+  key_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS accounts (
+  wallet TEXT NOT NULL,
+  order_id TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  address TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (wallet, order_id)
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   key_hash TEXT NOT NULL,
@@ -156,6 +169,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 
 export type PaymentRequest = { id: string; wallet: string; customer: string; reference: string; amount: string; unit: string; dueDate: string; createdAt: string };
+
+/** An address made for one order. What arrived there is read from the chain, never from here. */
+export type Account = { wallet: string; order: string; amount: string; address: string; createdAt: string };
 
 /** A desk's deployment record as published for others to join; untrusted until read against the chain. */
 export type PublishedDeployment = { wallet: string; record: unknown; adminKey: string; memberKeys: string[]; createdAt: string };
@@ -375,6 +391,40 @@ export class Store {
 
   async listDesks(wallet = ""): Promise<Desk[]> {
     return (await this.db.all("SELECT * FROM desks WHERE wallet = ? ORDER BY created_at", [wallet])).map(deskOf);
+  }
+
+  // -------------------------------------------------- virtual accounts
+
+  /** One key per desk; a new one replaces the old. Only its hash is kept. */
+  async setAccountKey(wallet: string, keyHash: string, createdAt: string): Promise<void> {
+    await this.db.run("INSERT INTO account_keys (wallet, key_hash, created_at) VALUES (?, ?, ?) ON CONFLICT (wallet) DO UPDATE SET key_hash = excluded.key_hash, created_at = excluded.created_at", [wallet, keyHash, createdAt]);
+  }
+
+  async walletOfAccountKey(keyHash: string): Promise<string | undefined> {
+    const r = (await this.db.all("SELECT wallet FROM account_keys WHERE key_hash = ?", [keyHash]))[0];
+    return r && String(r.wallet);
+  }
+
+  private accountOf(r: Row): Account {
+    return { wallet: String(r.wallet), order: String(r.order_id), amount: String(r.amount), address: String(r.address), createdAt: String(r.created_at) };
+  }
+
+  async getAccount(wallet: string, order: string): Promise<Account | undefined> {
+    const r = (await this.db.all("SELECT * FROM accounts WHERE wallet = ? AND order_id = ?", [wallet, order]))[0];
+    return r && this.accountOf(r);
+  }
+
+  async insertAccount(a: Account): Promise<void> {
+    await this.db.run("INSERT INTO accounts (wallet, order_id, amount, address, created_at) VALUES (?, ?, ?, ?, ?)", [a.wallet, a.order, a.amount, a.address, a.createdAt]);
+  }
+
+  /** Newest first. */
+  async listAccounts(wallet: string, limit = 100): Promise<Account[]> {
+    return (await this.db.all("SELECT * FROM accounts WHERE wallet = ? ORDER BY created_at DESC LIMIT ?", [wallet, limit])).map((r) => this.accountOf(r));
+  }
+
+  async countAccounts(wallet: string): Promise<number> {
+    return Number((await this.db.all("SELECT COUNT(*) AS n FROM accounts WHERE wallet = ?", [wallet]))[0].n);
   }
 
   // ---------------------------------------------------------- sessions

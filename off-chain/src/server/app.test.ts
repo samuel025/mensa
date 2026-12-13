@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createApp } from "./app.js";
+import { virtualAccountAddress } from "../virtualAccount.js";
+import { readFileSync } from "node:fs";
 import { Store } from "./db.js";
 import type { Signatures } from "./signatures.js";
 
@@ -414,5 +416,42 @@ describe("team re-read", () => {
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
+  });
+});
+
+describe("virtual accounts", () => {
+  it("lets the holder of a desk's secret key create an account per order, and nobody else", async () => {
+    const record = JSON.parse(readFileSync(new URL("../../../deployments/preprod.json", import.meta.url), "utf8"));
+    const app = createApp({ store: Store.memory(), signatures: fake, demoRecord: record });
+    const wallet = record.wallet.address;
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+    const post = async (path: string, body: Record<string, unknown>, token?: string) => {
+      const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+      const out = (await res.json()) as Record<string, string>;
+      if (!res.ok) throw new Error(out.error);
+      return out;
+    };
+
+    const { key } = await post("/api/accounts/key", { wallet });
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    await expect(post("/api/accounts", { order: "A-1", amount: "25000000" })).rejects.toThrow("secret key");
+    await expect(post("/api/accounts", { order: "A-1", amount: "25000000" }, "0".repeat(64))).rejects.toThrow("secret key");
+
+    const made = await post("/api/accounts", { order: "A-1", amount: "25000000" }, key);
+    expect(made.address).toBe(virtualAccountAddress(record.desk.config, "A-1"));
+    expect((await post("/api/accounts", { order: "A-1", amount: "25000000" }, key)).address).toBe(made.address);
+    await expect(post("/api/accounts", { order: "A-1", amount: "1" }, key)).rejects.toThrow("different amount");
+    await expect(post("/api/accounts", { order: "has space", amount: "1" }, key)).rejects.toThrow("order must be");
+    expect((await post("/api/accounts", { order: "A-2", amount: "1000000" }, key)).address).not.toBe(made.address);
+
+    const listed = (await (await fetch(`${base}/api/accounts?wallet=${wallet}`)).json()) as { order: string }[];
+    expect(listed.map((a) => a.order).sort()).toEqual(["A-1", "A-2"]);
+
+    // A new key retires the old one.
+    await post("/api/accounts/key", { wallet });
+    await expect(post("/api/accounts", { order: "A-3", amount: "1" }, key)).rejects.toThrow("secret key");
+    await new Promise<void>((r) => server.close(() => r()));
   });
 });
