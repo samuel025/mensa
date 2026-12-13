@@ -123,10 +123,20 @@ test a_sweep_without_the_desk_is_refused() fail {
   check([paid()], [key(sweeper, usd(100_000_000))])
 }
 
-test the_sweeper_cannot_bring_the_currency() {
+test the_collector_may_bring_their_own_money_and_take_it_back() {
+  check(
+    [before(), paid(), key(sweeper, usd(100_000_000))],
+    [
+      after(99_500_000, 5_000_000), fee(500_000),
+      key(sweeper, usd(100_000_000)),
+    ],
+  )
+}
+
+test the_collectors_money_does_not_cover_a_shortfall() {
   !check(
     [before(), paid(), key(sweeper, usd(100_000_000))],
-    [after(99_500_000, 5_000_000), fee(500_000)],
+    [before(), fee(500_000), key(sweeper, usd(199_500_000))],
   )
 }
 

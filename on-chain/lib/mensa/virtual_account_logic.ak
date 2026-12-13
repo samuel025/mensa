@@ -19,8 +19,9 @@ pub const lovelace_allowance = 2_000_000
 /// - add at least `held - fee` of it to the desk, and pay the treasury `fee`;
 /// - add every other token in the account to the desk, and its ADA less the
 ///   allowance;
-/// - spend nothing else but the desk and ordinary wallets that hold none of
-///   the currency, so one payment to the desk cannot settle two accounts.
+/// - spend no other script than the desk, so one payment to the desk cannot
+///   settle two accounts. Ordinary wallets may add inputs: the desk and the
+///   treasury still receive all of `held`, so nobody gets more than they bring.
 pub fn sweep_allowed(
   self: Transaction,
   account: Credential,
@@ -50,8 +51,7 @@ pub fn sweep_allowed(
         True
       } else {
         when from is {
-          VerificationKey(_) ->
-            assets.quantity_of(i.output.value, asset_policy, asset_name) == 0
+          VerificationKey(_) -> True
           Script(_) -> False
         }
       }

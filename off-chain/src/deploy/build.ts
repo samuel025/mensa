@@ -1,8 +1,9 @@
-import { deserializeAddress, deserializeDatum, type PartEntry, TxBuilder, type UTxO } from "@meshsdk/core";
+import { deserializeAddress, deserializeDatum, type PartEntry, serializePlutusScript, TxBuilder, type UTxO } from "@meshsdk/core";
 
 import { currencyConfigs, currencyRuleKeys, type Desk, type DeskState } from "../desk.js";
 import { periodEnd } from "../assetPeriodLimit.js";
-import { buildDepositParts } from "../deposit.js";
+import { buildDepositParts, buildSweepParts } from "../deposit.js";
+import { virtualAccountScript } from "../virtualAccount.js";
 import { buildPaymentParts } from "../payment.js";
 import { currentSettingsUtxo, currentWalletUtxo } from "./chain.js";
 import { type DeploymentRecord, loadDeployment } from "./record.js";
@@ -220,6 +221,28 @@ export async function buildDeposit(input: BuildDepositInput): Promise<{ tx: stri
     reference: input.reference,
     lovelace: input.lovelace,
   });
+  const { tx } = await new TxBuilder({ network: "preprod", provider }).build(parts as PartEntry[], {
+    payer: { changeAddress: input.payer.address, utxos: input.payer.utxos },
+  });
+  return { tx };
+}
+
+export type BuildSweepInput = {
+  record: DeploymentRecord;
+  provider: Reader & ConstructorParameters<typeof TxBuilder>[0]["provider"] & { fetchAddressUTxOs(address: string): Promise<UTxO[]> };
+  order: string;
+  /** Anyone: they pay the network fee and get nothing from the account. */
+  payer: { address: string; utxos: UTxO[] };
+};
+
+/** Build the transaction that moves an order's account into the desk. Unsigned. */
+export async function buildSweep(input: BuildSweepInput): Promise<{ tx: string }> {
+  const { record, provider, order } = input;
+  const loaded = loadDeployment(record);
+  const script = virtualAccountScript(loaded.desk.config, order);
+  const accountUtxos = await provider.fetchAddressUTxOs(serializePlutusScript(script, undefined, record.networkId).address);
+  const walletUtxo = await currentWalletUtxo(provider, record);
+  const parts = buildSweepParts({ desk: loaded.desk, refs: loaded.refs, walletUtxo, currentState: readDeskState(loaded.desk, walletUtxo), script, accountUtxos, order });
   const { tx } = await new TxBuilder({ network: "preprod", provider }).build(parts as PartEntry[], {
     payer: { changeAddress: input.payer.address, utxos: input.payer.utxos },
   });

@@ -1,8 +1,9 @@
-import { type Asset, metadata, output, type PartEntry, type UTxO } from "@meshsdk/core";
+import { type Asset, mConStr0, metadata, output, type PartEntry, type PlutusScript, spend, type UTxO } from "@meshsdk/core";
 
 import { collectionFeeOf } from "./collectionFee.js";
 import { currencyConfigs, type Desk, type DeskState, deskDatum } from "./desk.js";
 import { deskDepositParts, type DeskRefs } from "./deskParts.js";
+import { ACCOUNT_FEE_ADA, accountFeeOf } from "./virtualAccount.js";
 
 import { DEPOSIT_LABEL } from "./receipt.js";
 
@@ -63,5 +64,41 @@ export function buildDepositParts(req: DepositRequest): PartEntry[] {
       : []),
     // ADA alone settles no request, so it carries no request label.
     ...(req.amount > 0n ? [metadata({ metadataLabel: DEPOSIT_LABEL, value: { id: req.requestId, ref: req.reference.slice(0, 60) } })] : []),
+  ];
+}
+
+export type SweepRequest = Pick<DepositRequest, "desk" | "refs" | "walletUtxo" | "currentState"> & {
+  /** The order's account: its script and what has arrived at its address. */
+  script: PlutusScript;
+  accountUtxos: UTxO[];
+  order: string;
+};
+
+/**
+ * Move what arrived at an order's account into the desk. It is a deposit whose
+ * money comes from the account instead of the payer: the desk gets it less the
+ * fee, and whoever sends this pays only the network fee. It records the order,
+ * so the shop checks it like any other payment.
+ */
+export function buildSweepParts(req: SweepRequest): PartEntry[] {
+  const main = req.desk.config.asset.policy + req.desk.config.asset.name;
+  const held = new Map<string, bigint>();
+  for (const u of req.accountUtxos) for (const a of u.output.amount) held.set(a.unit, (held.get(a.unit) ?? 0n) + BigInt(a.quantity));
+  const money = held.get(main) ?? 0n;
+  if (money <= 0n) throw new Error("nothing has arrived at this account");
+  const fee = accountFeeOf(money);
+  // Everything goes into the desk, except the fee and the ADA its output carries.
+  const forFee = fee > 0n ? ACCOUNT_FEE_ADA : 0n;
+  const deposit = [...held]
+    .map(([unit, quantity]) => ({ unit, quantity: unit === main ? quantity - fee : unit === "lovelace" ? quantity - forFee : quantity }))
+    .filter((a) => a.quantity > 0n)
+    .map((a) => ({ unit: a.unit, quantity: a.quantity.toString() }));
+  return [
+    ...req.accountUtxos.map((utxo) => spend.plutus({ utxo, script: req.script, redeemer: { data: mConStr0([]) } })),
+    ...deskDepositParts({ walletUtxo: req.walletUtxo, datum: deskDatum(req.desk, req.currentState), deposit, refs: req.refs }),
+    ...(fee > 0n
+      ? [output({ address: req.desk.config.treasuryAddress, value: [{ unit: "lovelace", quantity: ACCOUNT_FEE_ADA.toString() }, { unit: main, quantity: fee.toString() }] })]
+      : []),
+    metadata({ metadataLabel: DEPOSIT_LABEL, value: { id: req.order, ref: req.order } }),
   ];
 }

@@ -16,4 +16,5 @@ export * from "./decodeTx.js";
 export * from "./treasuryFee.js";
 export * from "./planFee.js";
 export * from "./collectionFee.js";
+export * from "./virtualAccount.js";
 export * from "./supplierChange.js";
