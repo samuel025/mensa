@@ -15,7 +15,7 @@ No wallet, no test money and nothing to install. All on the preprod test network
 3. [Check a batch payment](https://mensapay.vercel.app/#/verify?tx=3208b95505790501fe9cad233c913c1d450c8882cb6dac04edc19f7c7bca446d): three suppliers paid in one transaction.
 4. [A desk with two currencies](https://mensapay.vercel.app/#/treasury?d=addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv).
 
-Making a desk of your own is optional: it takes 5 to 10 minutes, seven signatures and about 140 test ADA in your wallet.
+Making a desk of your own is optional: it takes about 3 to 5 minutes, seven signatures and about 140 test ADA in your wallet.
 
 Status: deployed and used on the Cardano preprod test network, and tested end to end on a local devnet. The USDCx on preprod is a **mock token** we mint ourselves. Circle’s real USDCx does exist on preprod (policy `31dde3db98ad05feb688d4dbb146b3b6054e1246cbcef98c79b0bf66`), but the demo desk was made before we found it; see [Status](#status) and [Deployed on preprod](#deployed-on-preprod).
 
