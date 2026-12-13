@@ -16,5 +16,10 @@ services:
       # which Render clears at every restart.
       - key: DATABASE_URL
         sync: false
+      # Optional: with the relayer's recovery words the server collects virtual accounts by
+      # itself (`npm run relayer:new` makes them). A test wallet holding only a little ADA
+      # for fees. A secret, so it is set in Render's dashboard.
+      - key: RELAYER_MNEMONIC
+        sync: false
       - key: DB_PATH
         value: /tmp/mensa.sqlite

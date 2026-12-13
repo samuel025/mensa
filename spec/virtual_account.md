@@ -28,11 +28,20 @@ The script says where money may go, **not how much an order costs**. It does not
 - Which order a collection pays is decided by the account address the money left, never by the order id in the metadata alone. Anyone can collect, and could write another order's id there; such a transaction settles no order (`noteIsHonest`, used by the app, the webhooks and `npm run verify`).
 - Webhooks carry `expected` and `settled` for orders that have an account, and `account.funded` is never settled.
 
+## The relayer
+
+With `RELAYER_MNEMONIC` set, the server collects by itself. The relayer is an ordinary wallet holding only ADA for network fees. It has no rights in any script: it can send the same collection anyone can, so whoever holds its key can lose its ADA and nothing else.
+
+- Every 30 seconds it looks at the order addresses and sends at most one collection, since each spends the desk's one wallet output.
+- It leaves amounts under 1.00 for a person, and waits 3 minutes before trying an address again.
+- On preprod a collection cost it 0.73 ADA (network fee plus what is needed to make the fee output), and the fee output paid Mensa's treasury 1.2 ADA. So the relayer is topped up from the treasury from time to time.
+- Without it, or when it is out of ADA or the server is asleep, money waits and **Collect into desk** still works.
+
 ## Trust and limits
 
 - The server computes and lists addresses. A shop that does not want to trust it can recompute one with `virtualAccountAddress(desk, order)`.
 - A desk's secret key only creates accounts. Lists of accounts (order ids, amounts, addresses) are readable by anyone who knows the desk's address.
-- Collecting is a transaction someone must send and pay the network fee for; nothing collects by itself yet.
+- Collecting is a transaction someone must send and pay the network fee for. Anyone may; the server does it when a relayer is set up (below).
 - An account holding only ADA or some other token stays as it is until the desk's currency arrives there too.
 - Some exchanges do not send to contract addresses.
 - Main currency only.

@@ -95,7 +95,7 @@ describe.skipIf(!REACHABLE)("virtual accounts on a devnet", () => {
     expect(await unitsAt(account)).toBe(0n);
 
     // It reads as a payment of the whole amount for that order.
-    const deposits = await listDeposits({ source: new BlockfrostSource(STORE_URL), walletAddress: record.wallet.address, assetUnit: unit, treasuryAddress: treasury.address });
+    const deposits = await listDeposits({ source: new BlockfrostSource(STORE_URL), walletAddress: record.wallet.address, assetUnit: unit, treasuryAddress: treasury.address, accountOf: (id) => virtualAccountAddress(desk.config, id) });
     expect(deposits.find((d) => d.txHash === hash)).toMatchObject({ requestId: order, amount: BigInt(100 * UNIT) });
   }, 600_000);
 });

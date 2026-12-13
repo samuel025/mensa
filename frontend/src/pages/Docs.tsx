@@ -103,7 +103,7 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
           </p>
           <h2 className="section-title">Or give each order its own address</h2>
           <p>
-            Your buyer just sends the money, with no wallet to connect, and it can only move into your desk. <Link to="/desk/accounts">Virtual accounts</Link> shows how your server creates one with your desk's secret key.
+            Your buyer just sends the money, with no wallet to connect. It can only move into your desk, and Mensa moves it there for you. <Link to="/desk/accounts">Virtual accounts</Link> shows how your server creates one with your desk's secret key.
           </p>
         </section>
 

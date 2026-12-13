@@ -40,6 +40,8 @@ export type AppDeps = {
   demoRecord?: DeploymentRecord;
   /** Let webhooks point at this machine; for tests and local development only. */
   allowLocalWebhooks?: boolean;
+  /** The wallet that collects virtual accounts by itself, when there is one. */
+  relayerAddress?: string | null;
   /**
    * Require a wallet sign-in for every change, and membership of the desk
    * changed. The server entry point always sets it; leaving it out is for tests
@@ -356,6 +358,7 @@ export function createApp(deps: AppDeps) {
         await store.setAccountKey(wallet, tokenHash(key), new Date(now()).toISOString());
         return ok({ key }, 201);
       }
+      if (seg.length === 3 && seg[2] === "relayer" && method === "GET") return ok({ address: deps.relayerAddress ?? null });
       if (seg.length === 2 && method === "GET") return ok(await store.listAccounts(walletOf(query, body)));
       if (seg.length === 2 && method === "POST") {
         let wallet = token ? await store.walletOfAccountKey(tokenHash(token)) : undefined;

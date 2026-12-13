@@ -33,6 +33,7 @@ async function waitingAt(accounts: AccountView[]): Promise<Map<string, bigint>> 
 
 export function AccountsPage({ wallet }: { wallet: Wallet | null }) {
   const accounts = useAsync(() => api.accounts(), []);
+  const relayer = useAsync(() => api.relayer().catch(() => ({ address: null })), []);
   const list = accounts.value ?? [];
   const waiting = useAsync(() => waitingAt(list), [list.map((a) => a.address).join()], () => 15000);
   const deposits = useAsync(() => loadDeposits(), [], () => 20000);
@@ -107,6 +108,7 @@ export function AccountsPage({ wallet }: { wallet: Wallet | null }) {
             Your buyer just sends the money, with no wallet to connect. It can only move from that address into this desk, less Mensa's 0.5%. No key can take it anywhere else.{" "}
             <Link to="/desk/receive">Back to Get paid</Link>.
           </p>
+          {relayer.value?.address && <p className="help" style={{ marginTop: 8 }}>Mensa collects for you: money of 1.00 or more moves into the desk by itself, usually within a minute or two.</p>}
         </div>
 
         {err && <Notice kind="bad">{err}</Notice>}

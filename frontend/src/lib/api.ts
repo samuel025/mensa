@@ -108,6 +108,7 @@ export const api = {
   createAccount: (b: { order: string; amount: string }) => call<AccountView>("POST", forDesk("/api/accounts"), b),
   /** A new secret key for the desk; shown once, and it retires the one before. */
   accountKey: () => call<{ key: string }>("POST", forDesk("/api/accounts/key"), {}),
+  relayer: () => call<{ address: string | null }>("GET", "/api/accounts/relayer"),
   webhook: () => call<WebhookView>("GET", forDesk("/api/webhooks")),
   setWebhook: (url: string) => call<{ url: string; secret: string }>("PUT", forDesk("/api/webhooks"), { url }),
   testWebhook: () => call<{ queued: boolean }>("POST", forDesk("/api/webhooks/test"), {}),

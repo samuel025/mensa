@@ -29,7 +29,7 @@ No wallet, no test money, nothing to install.
 **Getting paid**
 - Send a customer a payment link; the request marks itself paid.
 - [Add a checkout button](docs/EMBED.md) to your own website with one script.
-- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, and it can only go into your desk. Your server creates them with a secret key that cannot move money.
+- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, it can only go into your desk, and Mensa moves it there for you. Your server creates them with a secret key that cannot move money.
 - Get [webhooks](docs/WEBHOOKS.md) when money arrives, and a pop-up in the app.
 
 **Running the desk**
@@ -163,7 +163,7 @@ Payments, payment links, batch payment, rule and team changes, sign-in, the coll
 
 Not built yet.
 
-- **Virtual accounts:** collecting by itself (today someone presses **Collect**), and other currencies.
+- **Virtual accounts:** other currencies.
 - **Checkout:** refunds, more currencies, and no extra ADA for buyers.
 - **Cash-out** to naira, cedi and so on through a licensed partner.
 - **Plans:** change plan on an existing desk; accounting export, supplier records and priority support for Business.
@@ -176,7 +176,8 @@ Not built yet.
 - **The administrator is powerful.** It can remove rules, or close the desk and take the money, avoiding fees. Share the role.
 - **The chain does not stop an invoice being paid twice.** The app warns, but that is not a wallet rule.
 - **A desk needs test ADA:** about 160 to make one (205 with two currencies), of which about 115 is a deposit you get back on closing. Payments also use a few ADA each.
-- **Virtual accounts need collecting:** money waits at the order's address until someone sends the collection, and some exchanges cannot send to such addresses.
+- **Automatic collection needs the server:** it uses a small fee wallet (`npm run relayer:new`, then set `RELAYER_MNEMONIC`). Without it, or while the server sleeps, someone presses **Collect**.
+- **Some exchanges** cannot send to order addresses.
 - **Webhooks can be late** if the free server is asleep.
 - **One payment at a time.** Two built from the same state cannot both succeed.
 - **The server is a convenience.** Without a Postgres database it forgets requests and payments in progress on restart. Anyone who knows a desk's address can read its saved names and requests.

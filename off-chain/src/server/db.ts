@@ -443,6 +443,10 @@ export class Store {
     return (await this.db.all("SELECT * FROM accounts WHERE wallet = ? ORDER BY created_at DESC LIMIT ?", [wallet, limit])).map((r) => this.accountOf(r));
   }
 
+  async walletsWithAccounts(limit = 200): Promise<string[]> {
+    return (await this.db.all("SELECT DISTINCT wallet FROM accounts LIMIT ?", [limit])).map((r) => String(r.wallet));
+  }
+
   async countAccounts(wallet: string): Promise<number> {
     return Number((await this.db.all("SELECT COUNT(*) AS n FROM accounts WHERE wallet = ?", [wallet]))[0].n);
   }
