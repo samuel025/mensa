@@ -36,6 +36,8 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00
 
 It reads the chain through Koios, not Mensa. Use a new order id for every order and accept each transaction once.
 
+To be told rather than to ask, set up [webhooks](WEBHOOKS.md).
+
 ## Not included yet
 
-Server notifications (webhooks), API keys for shops, refunds (a refund is an ordinary payment from the desk, so the buyer's address must be on its supplier list) and currencies other than the desk's main one.
+Refunds (a refund is an ordinary payment from the desk, so the buyer's address must be on its supplier list) and currencies other than the desk's main one.

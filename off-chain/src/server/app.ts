@@ -7,6 +7,7 @@ import { loadDeployment, type DeploymentRecord } from "../deploy/record.js";
 import { challenges, type MessageVerifier, newToken, SESSION_MS, tokenHash, verifyMessage } from "./auth.js";
 import type { Desk, Invoice, Proposal, Store } from "./db.js";
 import { validOrderId, virtualAccountAddress } from "../virtualAccount.js";
+import { deliver, webhookUrlProblem } from "./webhooks.js";
 import { chainTarget, ProxyRefused } from "./chainProxy.js";
 import type { Signatures } from "./signatures.js";
 
@@ -37,6 +38,8 @@ export type AppDeps = {
   teamOf?: (record: DeploymentRecord) => Promise<{ members: string[]; threshold: number }>;
   /** The record of the desk that ships with the app, which nobody publishes. */
   demoRecord?: DeploymentRecord;
+  /** Let webhooks point at this machine; for tests and local development only. */
+  allowLocalWebhooks?: boolean;
   /**
    * Require a wallet sign-in for every change, and membership of the desk
    * changed. The server entry point always sets it; leaving it out is for tests
@@ -198,6 +201,8 @@ export function createApp(deps: AppDeps) {
     if ((seg[1] === "invoices" || seg[1] === "proposals") && seg[3] === "approvals") return;
     // Creating an account carries a shop's secret key, which its route checks.
     if (seg[1] === "accounts" && seg.length === 2) return;
+    // A shop's server manages its webhook with the desk's secret key.
+    if (seg[1] === "webhooks" && token && (await store.walletOfAccountKey(tokenHash(token)))) return;
     const me = token ? await store.sessionKey(tokenHash(token), now()) : undefined;
     if (!me) throw new HttpError(401, "Sign in with your wallet to make changes.");
     const refuse = () => new HttpError(403, "Only this desk's administrators and approvers can change its records.");
@@ -208,10 +213,10 @@ export function createApp(deps: AppDeps) {
       if (![...adminKeyHashes(record.roles.admin), ...record.roles.approvers.map((a) => a.keyHash)].includes(me)) throw refuse();
       return;
     }
-    if (seg[1] === "accounts") {
+    if (seg[1] === "accounts" || seg[1] === "webhooks") {
       // A new secret key lets its holder add to the desk's list: administrators only.
       const record = await recordOf(walletOf(query, body));
-      if (!record || !adminKeyHashes(record.roles.admin).includes(me)) throw new HttpError(403, "Only this desk's administrators can make its secret key.");
+      if (!record || !adminKeyHashes(record.roles.admin).includes(me)) throw new HttpError(403, "Only this desk's administrators can do this.");
       return;
     }
     let wallet: string | undefined;
@@ -376,6 +381,42 @@ export function createApp(deps: AppDeps) {
         const account = { wallet, order, amount, address, createdAt: new Date(now()).toISOString() };
         await store.insertAccount(account);
         return ok(account, 201);
+      }
+    }
+
+    // ------------------------------------------------------- webhooks
+    if (seg[1] === "webhooks") {
+      // What was sent, for the app. The full address and the secret are not given out again.
+      if (method === "GET" && seg.length === 2) {
+        const wallet = walletOf(query, body);
+        const hook = await store.getWebhook(wallet);
+        const events = (await store.listWebhookEvents(wallet)).map((e) => {
+          const p = JSON.parse(e.payload) as { type: string; order: string | null };
+          return { type: p.type, order: p.order, delivered: e.deliveredAt !== null, attempts: e.attempts, status: e.status, at: new Date(e.createdAt).toISOString() };
+        });
+        return ok({ host: hook ? new URL(hook.url).host : null, events: hook ? events : [] });
+      }
+      const wallet = (token ? await store.walletOfAccountKey(tokenHash(token)) : undefined) ?? walletOf(query, body);
+      if (!wallet || !(await recordOf(wallet))) throw new HttpError(404, "no desk is published for that wallet");
+      if (seg.length === 2 && method === "PUT") {
+        const url = str(body, "url", 500);
+        const problem = webhookUrlProblem(url, deps.allowLocalWebhooks);
+        if (problem) throw new HttpError(400, problem);
+        const secret = randomBytes(32).toString("hex");
+        await store.setWebhook({ wallet, url, secret, createdAt: new Date(now()).toISOString() });
+        return ok({ url, secret }, 201);
+      }
+      if (seg.length === 2 && method === "DELETE") {
+        await store.removeWebhook(wallet);
+        return ok({ removed: true });
+      }
+      if (seg.length === 3 && seg[2] === "test" && method === "POST") {
+        if (!(await store.getWebhook(wallet))) throw new HttpError(404, "no webhook address is set");
+        const at = now();
+        const id = `ping:${at}`;
+        await store.addWebhookEvent(wallet, id, JSON.stringify({ id, type: "ping", desk: wallet, order: null, amount: "0", unit: "", tx: null, at: new Date(at).toISOString() }), at);
+        await deliver({ store, recordOf, now, allowLocal: deps.allowLocalWebhooks, chain: { deposits: async () => [], waiting: async () => [] } });
+        return ok({ queued: true });
       }
     }
 

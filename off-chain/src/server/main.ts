@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { Store } from "./db.js";
 import { meshSignatures } from "./signatures.js";
 import { teamReader } from "./teamOnChain.js";
+import { koiosView, startWatcher } from "./webhooks.js";
 
 // Entry point: `npm run server`. Configuration comes from the environment:
 //   PORT     (default 8787)
@@ -23,7 +24,19 @@ function demoRecord() {
     return undefined;
   }
 }
+// Only ever on for local development: it lets a webhook point at this machine.
+const allowLocalWebhooks = process.env.WEBHOOK_ALLOW_LOCAL === "1";
+startWatcher({
+  store,
+  allowLocal: allowLocalWebhooks,
+  chain: koiosView(process.env.KOIOS_URL || undefined, process.env.KOIOS_TOKEN || undefined),
+  recordOf: async (wallet) => {
+    const demo = demoRecord();
+    return (await store.getDeployment(wallet))?.record as ReturnType<typeof demoRecord> ?? (demo?.wallet?.address === wallet ? demo : undefined);
+  },
+});
 const handler = createApp({
+  allowLocalWebhooks,
   store,
   signatures: meshSignatures,
   chainUpstream: process.env.KOIOS_URL || undefined,

@@ -36,6 +36,8 @@ export type PaymentRequestView = { id: string; wallet?: string; customer: string
 
 export type DeskVersionView = DeskVersion & { createdAt: string };
 
+export type WebhookView = { host: string | null; events: { type: string; order: string | null; delivered: boolean; attempts: number; status: string; at: string }[] };
+
 export type AccountView = { wallet: string; order: string; amount: string; address: string; createdAt: string };
 
 /** A change of team as it was announced: who, how many must agree, and from when it can be applied. */
@@ -106,6 +108,10 @@ export const api = {
   createAccount: (b: { order: string; amount: string }) => call<AccountView>("POST", forDesk("/api/accounts"), b),
   /** A new secret key for the desk; shown once, and it retires the one before. */
   accountKey: () => call<{ key: string }>("POST", forDesk("/api/accounts/key"), {}),
+  webhook: () => call<WebhookView>("GET", forDesk("/api/webhooks")),
+  setWebhook: (url: string) => call<{ url: string; secret: string }>("PUT", forDesk("/api/webhooks"), { url }),
+  testWebhook: () => call<{ queued: boolean }>("POST", forDesk("/api/webhooks/test"), {}),
+  removeWebhook: () => call<{ removed: boolean }>("DELETE", forDesk("/api/webhooks")),
   requests: () => call<PaymentRequestView[]>("GET", forDesk("/api/requests")),
   request: (id: string) => call<PaymentRequestView>("GET", `/api/requests/${id}`),
   createRequest: (b: { customer: string; reference: string; amount: string; unit?: string; dueDate: string }) => call<PaymentRequestView>("POST", forDesk("/api/requests"), b),

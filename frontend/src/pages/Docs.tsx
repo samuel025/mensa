@@ -97,6 +97,10 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
         </section>
 
         <section style={{ display: "grid", gap: 8 }}>
+          <h2 className="section-title">Be told when money arrives</h2>
+          <p>
+            Mensa can send your server a signed message (a webhook). Set the address on <Link to="/desk/accounts">Virtual accounts</Link>.
+          </p>
           <h2 className="section-title">Or give each order its own address</h2>
           <p>
             Your buyer just sends the money, with no wallet to connect, and it can only move into your desk. <Link to="/desk/accounts">Virtual accounts</Link> shows how your server creates one with your desk's secret key.
@@ -112,7 +116,7 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
 
         <section style={{ display: "grid", gap: 8 }}>
           <h2 className="section-title">Not included yet</h2>
-          <p>Server notifications (webhooks), API keys for shops, automatic refunds, and currencies other than the desk's main one.</p>
+          <p>Automatic refunds, and currencies other than the desk's main one.</p>
         </section>
       </div>
     </div>

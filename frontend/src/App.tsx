@@ -14,6 +14,7 @@ import { StartPage } from "./pages/Start";
 import { HomePage } from "./pages/Home";
 import { GetPaidPage } from "./pages/GetPaid";
 import { AccountsPage } from "./pages/Accounts";
+import { PaymentNotices } from "./components/PaymentNotices";
 import { PayPage } from "./pages/Pay";
 import { CheckoutPage } from "./pages/Checkout";
 import { DocsPage } from "./pages/Docs";
@@ -67,6 +68,7 @@ export function App() {
           </motion.div>
         </AnimatePresence>
       </main>
+      {path.startsWith("/desk") && <PaymentNotices />}
       {path === "/" ? <Footer /> : <AppFooter />}
     </DirectoryProvider>
   );

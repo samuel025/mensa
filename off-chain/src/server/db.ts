@@ -146,6 +146,23 @@ CREATE TABLE IF NOT EXISTS accounts (
   created_at TEXT NOT NULL,
   PRIMARY KEY (wallet, order_id)
 );
+CREATE TABLE IF NOT EXISTS webhooks (
+  wallet TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS webhook_events (
+  wallet TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '',
+  next_at BIGINT NOT NULL,
+  delivered_at BIGINT,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (wallet, event_id)
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   key_hash TEXT NOT NULL,
@@ -172,6 +189,9 @@ export type PaymentRequest = { id: string; wallet: string; customer: string; ref
 
 /** An address made for one order. What arrived there is read from the chain, never from here. */
 export type Account = { wallet: string; order: string; amount: string; address: string; createdAt: string };
+
+export type Webhook = { wallet: string; url: string; secret: string; createdAt: string };
+export type StoredEvent = { wallet: string; eventId: string; payload: string; attempts: number; status: string; deliveredAt: number | null; createdAt: number };
 
 /** A desk's deployment record as published for others to join; untrusted until read against the chain. */
 export type PublishedDeployment = { wallet: string; record: unknown; adminKey: string; memberKeys: string[]; createdAt: string };
@@ -425,6 +445,53 @@ export class Store {
 
   async countAccounts(wallet: string): Promise<number> {
     return Number((await this.db.all("SELECT COUNT(*) AS n FROM accounts WHERE wallet = ?", [wallet]))[0].n);
+  }
+
+  // ---------------------------------------------------------- webhooks
+  // The signing secret is kept as it is: it has to be used for every message.
+
+  async setWebhook(w: Webhook): Promise<void> {
+    await this.db.run("INSERT INTO webhooks (wallet, url, secret, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (wallet) DO UPDATE SET url = excluded.url, secret = excluded.secret, created_at = excluded.created_at", [w.wallet, w.url, w.secret, w.createdAt]);
+  }
+
+  private webhookOf(r: Row): Webhook {
+    return { wallet: String(r.wallet), url: String(r.url), secret: String(r.secret), createdAt: String(r.created_at) };
+  }
+
+  async getWebhook(wallet: string): Promise<Webhook | undefined> {
+    const r = (await this.db.all("SELECT * FROM webhooks WHERE wallet = ?", [wallet]))[0];
+    return r && this.webhookOf(r);
+  }
+
+  async listWebhooks(limit = 200): Promise<Webhook[]> {
+    return (await this.db.all("SELECT * FROM webhooks ORDER BY created_at LIMIT ?", [limit])).map((r) => this.webhookOf(r));
+  }
+
+  async removeWebhook(wallet: string): Promise<void> {
+    await this.db.run("DELETE FROM webhooks WHERE wallet = ?", [wallet]);
+    await this.db.run("DELETE FROM webhook_events WHERE wallet = ? AND delivered_at IS NULL", [wallet]);
+  }
+
+  /** Kept once: an event already noted is left as it is. */
+  async addWebhookEvent(wallet: string, eventId: string, payload: string, now: number): Promise<void> {
+    await this.db.run("INSERT INTO webhook_events (wallet, event_id, payload, next_at, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (wallet, event_id) DO NOTHING", [wallet, eventId, payload, now, now]);
+  }
+
+  private eventOf(r: Row): StoredEvent {
+    return { wallet: String(r.wallet), eventId: String(r.event_id), payload: String(r.payload), attempts: Number(r.attempts), status: String(r.status), deliveredAt: r.delivered_at === null || r.delivered_at === undefined ? null : Number(r.delivered_at), createdAt: Number(r.created_at) };
+  }
+
+  async dueWebhookEvents(now: number, maxAttempts: number, limit = 20): Promise<StoredEvent[]> {
+    return (await this.db.all("SELECT * FROM webhook_events WHERE delivered_at IS NULL AND attempts < ? AND next_at <= ? ORDER BY created_at LIMIT ?", [maxAttempts, now, limit])).map((r) => this.eventOf(r));
+  }
+
+  async noteWebhookAttempt(wallet: string, eventId: string, a: { attempts: number; status: string; deliveredAt: number | null; nextAt: number }): Promise<void> {
+    await this.db.run("UPDATE webhook_events SET attempts = ?, status = ?, delivered_at = ?, next_at = ? WHERE wallet = ? AND event_id = ?", [a.attempts, a.status, a.deliveredAt, a.nextAt, wallet, eventId]);
+  }
+
+  /** Newest first. */
+  async listWebhookEvents(wallet: string, limit = 10): Promise<StoredEvent[]> {
+    return (await this.db.all("SELECT * FROM webhook_events WHERE wallet = ? ORDER BY created_at DESC LIMIT ?", [wallet, limit])).map((r) => this.eventOf(r));
   }
 
   // ---------------------------------------------------------- sessions

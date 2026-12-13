@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Loading, Notice } from "../components/bits";
 import { Arrow } from "../components/ui";
+import { WebhookCard } from "../components/Webhook";
 import { api, type AccountView } from "../lib/api";
 import { API_URL } from "../lib/apiBase";
 import { friendlyError } from "../lib/applyChange";
@@ -171,6 +172,8 @@ export function AccountsPage({ wallet }: { wallet: Wallet | null }) {
           <pre style={{ margin: 0, padding: 16, borderRadius: 12, background: "var(--ink)", color: "#fff", overflowX: "auto", fontSize: 13 }}>{example}</pre>
           <p className="help">The amount is in millionths: 25000000 is 25.00.</p>
         </div>
+
+        <WebhookCard />
       </div>
     </div>
   );
