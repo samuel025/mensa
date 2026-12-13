@@ -353,7 +353,7 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
     expect(record.roles.admin.address).toBe(owner.address);
     expect(record.roles.refHolder.address).toBe(storageAddress(0, { keyHash: owner.keyHash }));
     expect(record.asset.mock).toBe(false);
-    expect(record.references.desk).toHaveLength(6);
+    expect(record.references.desk).toHaveLength(7);
     // The record rebuilds the same scripts, and the wallet holds ADA only (no token to deposit).
     const loaded = loadDeployment(JSON.parse(JSON.stringify(record)) as DeploymentRecord);
     expect(loaded.walletAddress).toBe(record.wallet.address);
@@ -365,10 +365,10 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
 
     // The administrator can take the storage deposit back. A stranger's wallet cannot build the spend.
     const held = async () => (await owner.wallet.getUtxos()).reduce((n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"), 0n);
-    expect((await storageOutputs(record, provider)).length).toBe(7);
+    expect((await storageOutputs(record, provider)).length).toBe(8);
     const before = await held();
     const rec = await buildRecoverStorage({ record, provider, admin: { address: owner.address, utxos: await owner.wallet.getUtxos() } });
-    expect(rec.outputs).toBe(7);
+    expect(rec.outputs).toBe(8);
     expect(rec.recovered).toBeGreaterThan(80_000_000n);
     const hash = await owner.wallet.submitTx(await owner.wallet.signTx(rec.tx, true));
     await waitForTx(provider, hash);
@@ -408,11 +408,11 @@ describe.skipIf(!REACHABLE)("deployment rehearsal on a devnet", () => {
       },
     });
     expect(currenciesOf(record).map((c) => c.symbol)).toEqual(["USDCx", "tEUR"]);
-    expect(record.references.desk).toHaveLength(8);
+    expect(record.references.desk).toHaveLength(10);
     console.log(`two-currency desk cost ${Number(start - (await held())) / 1e6} ADA`);
 
     const rec = await buildRecoverStorage({ record, provider, admin: { address: owner.address, utxos: await owner.wallet.getUtxos() } });
-    expect(rec.outputs).toBe(9);
+    expect(rec.outputs).toBe(11);
     const before = await held();
     await waitForTx(provider, await owner.wallet.submitTx(await owner.wallet.signTx(rec.tx, true)));
     expect((await held()) - before).toBeGreaterThan(rec.recovered - 2_000_000n);

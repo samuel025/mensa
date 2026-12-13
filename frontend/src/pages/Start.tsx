@@ -12,7 +12,7 @@ import { builderProvider } from "../lib/provider";
 import { Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
-import { BUSINESS_PLAN } from "@mensa/plan";
+import { BUSINESS_PLAN, COLLECTION_FEE_BPS } from "@mensa/plan";
 import type { DeploymentRecord } from "@mensa/deploy/record";
 import type { NewDeskForm } from "@mensa/deploy/selfServe";
 
@@ -22,7 +22,7 @@ import type { NewDeskForm } from "@mensa/deploy/selfServe";
 
 const FAUCET = "https://docs.cardano.org/cardano-testnets/tools/faucet";
 /** What the wallet must hold, in test ADA, mirrors `REQUIRED_LOVELACE` (and the second currency's extra) in the deploy code. */
-const NEED_ADA = 140;
+const NEED_ADA = 160;
 const SECOND_ADA = 30;
 
 /** "policyid.assetname" or the two run together, as wallets and explorers show a token; null if it is neither. */
@@ -476,12 +476,12 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
                 <div>
                   <span>Mensa fee</span>
                   <span>
-                    {(form.feeBps / 100).toFixed(2)}% of each payment{form.monthly ? `, plus ${form.monthly.fee / 1e6} USDCx with the first payment in every 30 days` : ""}, checked by the desk's rules
+                    {(form.feeBps / 100).toFixed(2)}% of each payment{form.monthly ? `, plus ${form.monthly.fee / 1e6} USDCx with the first payment in every 30 days` : ""}, and {COLLECTION_FEE_BPS / 100}% of money others pay into the desk (your own top-ups are free), checked by the desk's rules
                   </span>
                 </div>
               </div>
               <Notice kind="info" title={`What it costs: about ${needAda} test ADA`}>
-                About {wantsSecond ? 125 : 100} ADA of it is a deposit that stores your desk's rules on the network, and you get it back if you close the desk from Settings. The rest, about {wantsSecond ? 35 : 25} ADA, is network fees, small minimums and the desk's fee float. Check before you start: on the real network this is real money. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA it can spend`}.
+                About {wantsSecond ? 150 : 115} ADA of it is a deposit that stores your desk's rules on the network, and you get it back if you close the desk from Settings. The rest, about {wantsSecond ? 55 : 45} ADA, is network fees, small minimums and the desk's fee float. Check before you start: on the real network this is real money. Your wallet holds {funds.loading ? "…" : `${adaHeld?.toFixed(2) ?? "0"} test ADA it can spend`}.
                 {!enough && !funds.loading && <> Get test ADA free from <a href={FAUCET} target="_blank" rel="noreferrer">the Cardano test faucet</a>, sent to your wallet's address, then come back.</>}
               </Notice>
               <span className="help">Your wallet will ask you to confirm about seven times. We never hold your keys; the desk is yours.</span>

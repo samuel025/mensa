@@ -306,7 +306,7 @@ function AddFunds({ wallet, live, onDone }: { wallet: Wallet; live?: LiveDesk | 
     <div className="card" style={{ display: "grid", gap: 12 }}>
       <div>
         <h2 className="section-title">Add funds</h2>
-        <p className="subtle">Put {currencies.map((c) => c.symbol).join(" or ") || "USDCx"} from your connected wallet into the desk so it can pay suppliers. Customers paying you arrive in the same place.</p>
+        <p className="subtle">Put {currencies.map((c) => c.symbol).join(" or ") || "USDCx"} from your connected wallet into the desk so it can pay suppliers. Customers paying you arrive in the same place.{live?.record.desk.config.collection ? ` The desk's administrator adds money free; from any other wallet, ${live.record.desk.config.collection.feeBps / 100}% is taken as the Mensa fee.` : ""}</p>
       </div>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <input className="input" style={{ maxWidth: 180 }} inputMode="decimal" placeholder="100.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to add" />

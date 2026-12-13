@@ -1,4 +1,4 @@
-import { deserializeDatum, type PartEntry, TxBuilder, type UTxO } from "@meshsdk/core";
+import { deserializeAddress, deserializeDatum, type PartEntry, TxBuilder, type UTxO } from "@meshsdk/core";
 
 import { currencyConfigs, currencyRuleKeys, type Desk, type DeskState } from "../desk.js";
 import { periodEnd } from "../assetPeriodLimit.js";
@@ -38,13 +38,22 @@ export function readDeskState(desk: Desk, walletUtxo: UTxO): DeskState {
   return state;
 }
 
-/** The script hashes the wallet datum currently lists, one per rule. */
+/** The script hashes the wallet datum currently lists, one per rule: spending rules, then deposit rules. */
 export function datumScriptHashes(walletUtxo: UTxO): string[] {
+  return [...datumRules(walletUtxo, 0), ...datumRules(walletUtxo, 1)];
+}
+
+/** The hashes of the rules a payment runs. */
+export function datumSpenderHashes(walletUtxo: UTxO): string[] {
+  return datumRules(walletUtxo, 0);
+}
+
+function datumRules(walletUtxo: UTxO, field: 0 | 1): string[] {
   const raw = walletUtxo.output.plutusData;
   if (!raw) throw new Error("the wallet UTxO carries no inline datum");
-  const spenders = (deserializeDatum(raw) as Plutus).fields?.[0]?.map;
-  if (!spenders) throw new Error("the wallet datum has an unexpected shape");
-  return spenders.map((e) => e.k.bytes ?? "");
+  const rules = (deserializeDatum(raw) as Plutus).fields?.[field]?.map;
+  if (!rules) throw new Error("the wallet datum has an unexpected shape");
+  return rules.map((e) => e.k.bytes ?? "");
 }
 
 export type BuildPaymentInput = {
@@ -156,6 +165,8 @@ const RULE_NAMES: Record<string, string> = {
   treasuryFee: "treasury fee",
   tokenCap2: "spending cap for the second currency",
   treasuryFee2: "treasury fee for the second currency",
+  collectionFee: "collection fee",
+  collectionFee2: "collection fee for the second currency",
 };
 
 /**
@@ -169,7 +180,7 @@ export function refusingRule(message: string, record: DeploymentRecord): string 
   if (byHash) return RULE_NAMES[byHash[0]] ?? byHash[0];
   const m = /Reward\[(\d+)\]/.exec(message);
   if (!m) return null;
-  const name = Object.entries(record.desk.hashes).sort(([, a], [, b]) => (a < b ? -1 : 1))[Number(m[1])]?.[0];
+  const name = Object.entries(record.desk.hashes).filter(([k]) => !k.startsWith("collectionFee")).sort(([, a], [, b]) => (a < b ? -1 : 1))[Number(m[1])]?.[0];
   return name ? (RULE_NAMES[name] ?? name) : null;
 }
 
@@ -202,6 +213,7 @@ export async function buildDeposit(input: BuildDepositInput): Promise<{ tx: stri
     refs: loaded.refs,
     walletUtxo,
     currentState: readDeskState(loaded.desk, walletUtxo),
+    signer: deserializeAddress(input.payer.address).pubKeyHash,
     amount: input.amount,
     unit: input.unit,
     requestId: input.requestId,

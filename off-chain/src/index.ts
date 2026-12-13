@@ -15,4 +15,5 @@ export * from "./audit.js";
 export * from "./decodeTx.js";
 export * from "./treasuryFee.js";
 export * from "./planFee.js";
+export * from "./collectionFee.js";
 export * from "./supplierChange.js";

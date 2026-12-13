@@ -15,6 +15,7 @@ import {
   assetSpendingPeriodLimitScript,
   INITIAL_ASSET_PERIOD_STATE,
 } from "./assetPeriodLimit.js";
+import { type CollectionFee, collectionFeeScript } from "./collectionFee.js";
 import { credentialOf, treasuryFeeScript } from "./treasuryFee.js";
 import { INITIAL_PLAN_STATE, type MonthlyCharge, planFeeScript, type PlanState, planStateToData } from "./planFee.js";
 
@@ -58,6 +59,8 @@ export type DeskConfig = {
    * `treasury_fee`. Single-currency desks only.
    */
   monthly?: MonthlyCharge;
+  /** The fee on money coming in (`collection_fee`, under the wallet's `depositors`). Absent on older desks. */
+  collection?: CollectionFee;
 };
 
 export type CurrencyConfig = {
@@ -88,6 +91,9 @@ export type DeskState = {
   plan?: PlanState;
 };
 
+/** The key under which the `index`th currency's collection rule appears in `Desk.hashes`. */
+export const collectionRuleKey = (index: number): string => `collectionFee${index === 0 ? "" : index + 1}`;
+
 /** The token cap state of the `index`th currency. */
 export function tokenState(state: DeskState, index: number): AssetPeriodState {
   return index === 0 ? state.token : (state.more?.[index - 1] ?? INITIAL_ASSET_PERIOD_STATE);
@@ -111,7 +117,9 @@ export type Desk = {
   };
   /** The cap and fee rules of each further currency. */
   more: { tokenCap: PlutusScript; treasuryFee: PlutusScript }[];
-  /** All spender scripts as a list, in a stable order. */
+  /** The wallet's deposit rules, one per currency; empty on a desk with no collection fee. */
+  depositors: PlutusScript[];
+  /** Every delegated script, in a stable order: the spender rules, then the deposit rules. */
   all: PlutusScript[];
   /** One entry per script; further currencies add `tokenCap2`, `treasuryFee2`. */
   hashes: {
@@ -209,6 +217,19 @@ export function buildDesk(config: DeskConfig): Desk {
     }),
   }));
 
+  const depositors = config.collection
+    ? currencies.map((c) =>
+        collectionFeeScript({
+          ...config.collection!,
+          walletHash: config.walletHash,
+          walletTokenName: config.walletTokenName,
+          treasuryAddress: config.treasuryAddress,
+          assetPolicy: c.asset.policy,
+          assetName: c.asset.name,
+        }),
+      )
+    : [];
+
   const hashes: Desk["hashes"] = {
     recipients: hashOf(recipients),
     assets: hashOf(assets),
@@ -222,12 +243,16 @@ export function buildDesk(config: DeskConfig): Desk {
     hashes[keys.tokenCap] = hashOf(m.tokenCap);
     hashes[keys.treasuryFee] = hashOf(m.treasuryFee);
   });
+  depositors.forEach((d, i) => {
+    hashes[collectionRuleKey(i)] = hashOf(d);
+  });
 
   return {
     config,
     scripts: { recipients, assets, tokenCap, adaCap, feeCap, treasuryFee },
     more,
-    all: [recipients, assets, tokenCap, adaCap, feeCap, treasuryFee, ...more.flatMap((m) => [m.tokenCap, m.treasuryFee])],
+    depositors,
+    all: [recipients, assets, tokenCap, adaCap, feeCap, treasuryFee, ...more.flatMap((m) => [m.tokenCap, m.treasuryFee]), ...depositors],
     hashes,
   };
 }
@@ -256,6 +281,6 @@ export function deskDatum(desk: Desk, state: DeskState): WalletDatum {
         ];
       }),
     ],
-    depositors: [],
+    depositors: desk.depositors.map((d) => ({ scriptHash: hashOf(d), data: 0 })),
   };
 }

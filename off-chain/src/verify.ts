@@ -2,7 +2,7 @@ import { signedKeyHashes } from "@meshsdk/core";
 import { buildRewardAddress, CredentialType } from "@meshsdk/core-cst";
 
 import { currenciesOf, type DeploymentRecord } from "./deploy/record.js";
-import { datumScriptHashes } from "./deploy/build.js";
+import { datumSpenderHashes } from "./deploy/build.js";
 import { decodeSettings, settingsFromData } from "./deploy/settingsDatum.js";
 
 // An independent check of a payment, from a transaction id.
@@ -47,6 +47,8 @@ export const RULE_LABELS: Record<string, string> = {
   treasuryFee: "Mensa treasury fee",
   tokenCap2: "second currency's spending cap",
   treasuryFee2: "second currency's treasury fee",
+  collectionFee: "collection fee",
+  collectionFee2: "second currency's collection fee",
 };
 
 export function contextFromRecord(record: DeploymentRecord, receiptLabel = 7770): VerifyContext {
@@ -191,7 +193,7 @@ export async function verifyPayment(txHash: string, ctx: VerifyContext, opts: Ve
       });
       const bytes = u?.inline_datum?.bytes;
       if (bytes) {
-        ruleHashes = datumScriptHashes({ input: { txHash: walletIn.tx_hash, outputIndex: walletIn.tx_index ?? 0 }, output: { address: ctx.walletAddress, amount: [], plutusData: bytes } } as never);
+        ruleHashes = datumSpenderHashes({ input: { txHash: walletIn.tx_hash, outputIndex: walletIn.tx_index ?? 0 }, output: { address: ctx.walletAddress, amount: [], plutusData: bytes } } as never);
       }
     } catch {
       // reported below
@@ -374,12 +376,16 @@ function verifyDeposit(
   const walletIn = of(tx.inputs)[0];
   const walletOut = of(tx.outputs)[0];
   const gained = gainOf(unit);
+  const atTreasury = (xs: Io[]) => xs.filter((x) => addr(x) === ctx.treasuryAddress).reduce((n, x) => n + qty(x, unit), 0n);
+  const taken = atTreasury(tx.outputs) - atTreasury(tx.inputs);
+  const fee = taken > 0n ? taken : 0n;
   add("wallet", walletIn && walletOut ? "The desk's wallet received money in this transaction" : "This transaction did not deposit into the desk's wallet", walletIn && walletOut ? "pass" : "fail", short(ctx.walletAddress, 14, 8));
   add("gain", gained > 0n ? `The wallet gained ${units(gained)} ${symbol}` : "The wallet did not gain any of its currencies", gained > 0n ? "pass" : "fail");
   // Nothing left the wallet, and its rules and spending counters are exactly as they were.
   // Equal datum hashes mean equal datums: same rules, same spending counters.
   const sameDatum = Boolean(walletIn?.datum_hash && walletIn.datum_hash === walletOut?.datum_hash);
   add("datum", sameDatum ? "The wallet's rules and spending counters were left exactly as they were" : "Could not confirm that the wallet's rules and counters are unchanged", sameDatum ? "pass" : "fail");
+  if (fee > 0n) add("fee", `Mensa collection fee of ${units(fee)} ${symbol}, out of ${units(gained + fee)} sent`, "info");
   add("request", `Settles payment request ${dep.id.slice(0, 8)}${dep.ref ? ` (${dep.ref})` : ""}`, "info");
   return {
     txHash: tx.tx_hash,
@@ -389,7 +395,7 @@ function verifyDeposit(
     payment: null,
     unit,
     symbol,
-    deposit: { amount: gained, requestId: dep.id, reference: dep.ref ?? null },
+    deposit: { amount: gained + fee, requestId: dep.id, reference: dep.ref ?? null },
     invoice: null,
     block: tx.block_height,
     at: tx.tx_timestamp,

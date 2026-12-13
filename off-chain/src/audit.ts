@@ -336,11 +336,18 @@ export async function listDeposits(opts: {
   walletAddress: string;
   assetUnit: string;
   moreUnits?: string[];
+  /** Where the collection fee goes: what the payer sent is the wallet's gain plus this address's. */
+  treasuryAddress?: string;
   maxPages?: number;
 }): Promise<DepositRow[]> {
   const maxPages = opts.maxPages ?? 5;
   const out: DepositRow[] = [];
-  const sum = (xs: TxIo[], unit: string) => xs.filter((x) => x.address === opts.walletAddress).reduce((n, x) => n + x.amount.filter((a) => a.unit === unit).reduce((m, a) => m + BigInt(a.quantity), 0n), 0n);
+  const sum = (xs: TxIo[], unit: string, address = opts.walletAddress) => xs.filter((x) => x.address === address).reduce((n, x) => n + x.amount.filter((a) => a.unit === unit).reduce((m, a) => m + BigInt(a.quantity), 0n), 0n);
+  const feeTaken = (io: { inputs: TxIo[]; outputs: TxIo[] }, unit: string) => {
+    if (!opts.treasuryAddress) return 0n;
+    const fee = sum(io.outputs, unit, opts.treasuryAddress) - sum(io.inputs, unit, opts.treasuryAddress);
+    return fee > 0n ? fee : 0n;
+  };
   for (let page = 1; page <= maxPages; page++) {
     const rows = await opts.source.addressTxPage(opts.walletAddress, page);
     if (rows.length === 0) break;
@@ -356,7 +363,7 @@ export async function listDeposits(opts: {
           .find((x) => x.gained > 0n);
         if (!got) continue;
         const info = await opts.source.txInfo(batch[j].txHash);
-        out.push({ txHash: batch[j].txHash, requestId: m.id, reference: typeof m.ref === "string" ? m.ref : null, amount: got.gained, unit: got.unit, blockTime: info.blockTime });
+        out.push({ txHash: batch[j].txHash, requestId: m.id, reference: typeof m.ref === "string" ? m.ref : null, amount: got.gained + feeTaken(io, got.unit), unit: got.unit, blockTime: info.blockTime });
       }
     }
   }

@@ -2,7 +2,7 @@ import { walletUpdatePermissionsParts, type Credential } from "@contracts-librar
 import type { PartEntry, PlutusScript, UTxO } from "@meshsdk/core";
 
 import { type Admin, adminAuthorizer, adminCredential, adminParts, type AdminSigning } from "./adminPolicy.js";
-import { buildDesk, currencyRuleKeys, type Desk, deskDatum, type DeskState, INITIAL_DESK_STATE, tokenState } from "./desk.js";
+import { buildDesk, collectionRuleKey, currencyRuleKeys, type Desk, deskDatum, type DeskState, INITIAL_DESK_STATE, tokenState } from "./desk.js";
 
 // Changing the supplier list. The list is baked into the recipient allow-list
 // script's hash, so a change is a new script: the admin swaps the old one for
@@ -93,7 +93,11 @@ export type RuleKey = (typeof RULE_KEYS)[number] | "tokenCap2" | "treasuryFee2";
 
 /** The rules this desk has: the six, then the cap and fee of each further currency, in `Desk.all`'s order. */
 export function ruleKeysOf(desk: Desk): RuleKey[] {
-  return [...RULE_KEYS, ...desk.more.flatMap((_, i) => Object.values(currencyRuleKeys(i + 1)) as RuleKey[])];
+  return [
+    ...RULE_KEYS,
+    ...desk.more.flatMap((_, i) => Object.values(currencyRuleKeys(i + 1)) as RuleKey[]),
+    ...desk.depositors.map((_, i) => collectionRuleKey(i) as RuleKey),
+  ];
 }
 
 /** The script behind a rule key. */

@@ -1,11 +1,15 @@
-import { type Asset, metadata, type PartEntry, type UTxO } from "@meshsdk/core";
+import { type Asset, metadata, output, type PartEntry, type UTxO } from "@meshsdk/core";
 
+import { collectionFeeOf } from "./collectionFee.js";
 import { currencyConfigs, type Desk, type DeskState, deskDatum } from "./desk.js";
 import { deskDepositParts, type DeskRefs } from "./deskParts.js";
 
 import { DEPOSIT_LABEL } from "./receipt.js";
 
 export { DEPOSIT_LABEL };
+
+/** ADA the fee output has to carry; the payer adds it. */
+export const COLLECTION_OUTPUT_ADA = 1_200_000n;
 
 export type DepositRequest = {
   desk: Desk;
@@ -25,6 +29,8 @@ export type DepositRequest = {
    * each output, so a desk needs topping up with it. With this set, `amount` may be 0.
    */
   lovelace?: bigint;
+  /** The paying wallet's key hash. A desk's owner pays no collection fee. */
+  signer?: string;
 };
 
 /**
@@ -42,8 +48,19 @@ export function buildDepositParts(req: DepositRequest): PartEntry[] {
     ...(req.amount > 0n ? [{ unit, quantity: req.amount.toString() }] : []),
     ...(lovelace > 0n ? [{ unit: "lovelace", quantity: lovelace.toString() }] : []),
   ];
+  // With a collection fee, `amount` is what the payer sends: the desk gets it less the fee.
+  const collection = req.desk.config.collection;
+  const fee = collection ? collectionFeeOf(collection, req.amount, req.signer) : 0n;
+  if (fee > 0n) {
+    const index = deposit.findIndex((a) => a.unit === unit);
+    deposit[index] = { unit, quantity: (req.amount - fee).toString() };
+  }
+  const isOwner = !!req.signer && !!collection?.owners.includes(req.signer);
   return [
-    ...deskDepositParts({ walletUtxo: req.walletUtxo, datum: deskDatum(req.desk, req.currentState), deposit, refs: req.refs }),
+    ...deskDepositParts({ walletUtxo: req.walletUtxo, datum: deskDatum(req.desk, req.currentState), deposit, refs: req.refs, signers: isOwner ? [req.signer!] : [] }),
+    ...(fee > 0n
+      ? [output({ address: req.desk.config.treasuryAddress, value: [{ unit: "lovelace", quantity: COLLECTION_OUTPUT_ADA.toString() }, { unit, quantity: fee.toString() }] })]
+      : []),
     // ADA alone settles no request, so it carries no request label.
     ...(req.amount > 0n ? [metadata({ metadataLabel: DEPOSIT_LABEL, value: { id: req.requestId, ref: req.reference.slice(0, 60) } })] : []),
   ];

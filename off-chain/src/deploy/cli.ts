@@ -6,6 +6,7 @@ import { BlockfrostProvider, KoiosProvider, MeshTxBuilder, MeshWallet, TxBuilder
 
 type Provider = BlockfrostProvider | KoiosProvider;
 
+import { COLLECTION_FEE_BPS } from "../collectionFee.js";
 import { BUSINESS_PLAN } from "../plan.js";
 import { buildDeposit, buildPayment } from "./build.js";
 import { runDeploy, waitForTx, type Account, type DeployState } from "./deploy.js";
@@ -151,6 +152,7 @@ async function deploy() {
       maxFeeLovelace: 3_000_000,
       feeBps: business ? BUSINESS_PLAN.feeBps : 50,
       ...(business ? { monthly: { ...BUSINESS_PLAN.monthly } } : {}),
+      collectionBps: COLLECTION_FEE_BPS,
       applyDelayMs: 3_600_000,
       // A mock token is minted in any amount; an existing one is limited to what the admin holds (DEPOSIT_USDCX).
       depositUnits: Math.round(Number(process.env.DEPOSIT_USDCX ?? (asset ? 0 : 1_000)) * 1_000_000),

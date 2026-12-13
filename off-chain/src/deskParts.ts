@@ -135,10 +135,22 @@ export type DeskDepositParams = {
   datum: WalletDatum;
   deposit: Asset[];
   refs: DeskRefs;
+  /** Key hashes the deposit must be signed by. */
+  signers?: string[];
 };
+
+/** The reference scripts for the rules listed in one of the datum's maps. */
+function listedRefs(refs: DeskRefs, listed: WalletDatum["spenders"]): RefScript[] {
+  const hashes = new Set(listed.map((s) => s.scriptHash));
+  return refs.desk.filter((r) => hashes.has(r.scriptHash));
+}
 
 export function deskDepositParts(p: DeskDepositParams): PartEntry[] {
   return [
+    (p.signers ?? []).map((keyHash) => guard.pubKey({ keyHash })),
+    listedRefs(p.refs, p.datum.depositors).map((r) =>
+      withdrawal.plutus({ script: r, redeemer: { data: mConStr0([]) }, amount: 0n }),
+    ),
     spend.plutus({
       utxo: p.walletUtxo,
       script: p.refs.wallet,
@@ -171,7 +183,7 @@ export type DeskSpendParams = {
 export function deskSpendParts(p: DeskSpendParams): PartEntry[] {
   return [
     p.signers.map((keyHash) => guard.pubKey({ keyHash })),
-    p.refs.desk.map((r) =>
+    listedRefs(p.refs, p.datum.spenders).map((r) =>
       withdrawal.plutus({
         script: r,
         redeemer: { data: mConStr0([]) },

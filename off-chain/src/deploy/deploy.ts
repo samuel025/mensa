@@ -22,7 +22,7 @@ import {
   type UTxO,
 } from "@meshsdk/core";
 
-import { type Admin, adminAuthorizer, adminCredential, adminParts, adminRewardAddress, SETUP_SLOTS } from "../adminPolicy.js";
+import { type Admin, adminAuthorizer, adminCredential, adminKeyHashes, adminParts, adminRewardAddress, SETUP_SLOTS } from "../adminPolicy.js";
 import { buildDesk, deskDatum, type DeskConfig, INITIAL_DESK_STATE } from "../desk.js";
 import { deployReferenceParts, deskDepositParts, deskMintParts, type DeskRefs, refScriptOf } from "../deskParts.js";
 import type { DeploymentRecord } from "./record.js";
@@ -82,6 +82,8 @@ export type DeployContext = {
     feeBps: number;
     /** The Business plan's monthly charge; omit for a Starter desk. */
     monthly?: { fee: number; periodMs: number };
+    /** The fee on money coming in, in basis points; omit for none. */
+    collectionBps?: number;
     applyDelayMs: number;
     depositUnits: number;
     depositLovelace: bigint;
@@ -320,6 +322,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
     maxFee: p.maxFeeLovelace,
     feeBps: p.feeBps,
     ...(p.monthly ? { monthly: p.monthly } : {}),
+    ...(p.collectionBps ? { collection: { feeBps: p.collectionBps, owners: adminKeyHashes(identity) } } : {}),
   };
   const desk = buildDesk(config);
 
@@ -418,7 +421,7 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
       ...moreTokens.flatMap((t, i) => (extras[i].depositUnits > 0 ? [{ unit: t.policy + t.name, quantity: String(extras[i].depositUnits) }] : [])),
       { unit: "lovelace", quantity: p.depositLovelace.toString() },
     ];
-    const tx = await ctx.build(admin, deskDepositParts({ refs, walletUtxo: minted, datum: initialDatum, deposit }));
+    const tx = await ctx.build(admin, deskDepositParts({ refs, walletUtxo: minted, datum: initialDatum, deposit, signers: desk.depositors.length > 0 ? [admin.keyHash] : [] }));
     state.depositTx = await submit(ctx, admin, tx);
     await save();
   }

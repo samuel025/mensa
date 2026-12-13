@@ -1,4 +1,5 @@
 import { type Admin, adminScript, MAX_ADMINS } from "../adminPolicy.js";
+import { COLLECTION_FEE_BPS } from "../collectionFee.js";
 import { type PartEntry, output, serializeNativeScript, type UTxO } from "@meshsdk/core";
 
 import { type Account, adminIdentity, type DeployContext, type DeployState, type Party, runDeploy, submit } from "./deploy.js";
@@ -43,13 +44,13 @@ export const FLOAT_LOVELACE = 15_000_000n;
 /** The two coins set aside to start the Settings output and the wallet. */
 export const SEED_LOVELACE = [12_000_000n, 13_000_000n] as const;
 /**
- * What the funder needs before starting: about 97 ADA goes into the stored
+ * What the funder needs before starting: about 108 ADA goes into the stored
  * scripts (a deposit the administrator can take back), plus the minimums on the Settings and wallet outputs, the float and
  * the fees, with room over.
  */
-export const REQUIRED_LOVELACE = 140_000_000n;
+export const REQUIRED_LOVELACE = 160_000_000n;
 /** More for a second currency: its own cap and fee scripts to store, and their two registrations. */
-export const SECOND_CURRENCY_LOVELACE = 30_000_000n;
+export const SECOND_CURRENCY_LOVELACE = 45_000_000n;
 
 /**
  * Where a desk's scripts are stored: its administrator's native script. Wallets do not
@@ -204,6 +205,7 @@ export async function deployDesk(input: SelfServeInput): Promise<DeploymentRecor
       maxFeeLovelace: form.maxFeeLovelace,
       feeBps: form.feeBps,
       ...(form.monthly ? { monthly: form.monthly } : {}),
+      collectionBps: COLLECTION_FEE_BPS,
       applyDelayMs: 3_600_000,
       depositUnits: form.depositUnits,
       depositLovelace: FLOAT_LOVELACE,

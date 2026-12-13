@@ -7,7 +7,7 @@ import { providerReady, receiptSource } from "./provider";
 /** Deposits that name a payment request, read from the chain, retried once because the public index sometimes answers empty. */
 export async function loadDeposits() {
   if (!deployment || !providerReady) return [];
-  const read = () => listDeposits({ source: receiptSource(), walletAddress: deployment!.wallet.address, assetUnit: config.assetUnit, moreUnits: (deployment!.moreAssets ?? []).map((a) => a.unit) });
+  const read = () => listDeposits({ source: receiptSource(), walletAddress: deployment!.wallet.address, assetUnit: config.assetUnit, treasuryAddress: deployment!.roles.treasury.address, moreUnits: (deployment!.moreAssets ?? []).map((a) => a.unit) });
   try {
     return await read();
   } catch {

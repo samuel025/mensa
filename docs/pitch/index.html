@@ -89,7 +89,7 @@ li{margin-bottom:6px}
     <div class="card"><h3>Asset allow-list</h3><p>Only the approved stablecoin moves.</p></div>
     <div class="card"><h3>Spending cap per period</h3><p>500 USDCx a day on the demo desk. <b>New.</b></p></div>
     <div class="card"><h3>Network-fee ceiling</h3><p>Bounds what a payment can burn in fees.</p></div>
-    <div class="card aq"><h3>Treasury fee</h3><p>Paid to Mensa by script: 0.5%, or 0.1% plus a monthly charge. <b>New.</b></p></div>
+    <div class="card aq"><h3>Treasury fee</h3><p>Paid to Mensa by script, on payments out and on money collected. <b>New.</b></p></div>
   </div>
   <div class="foot"><span>Built on the ContractsLibrary Smart Wallet (Apache-2.0)</span><span>3</span></div>
 </section>
@@ -133,7 +133,8 @@ li{margin-bottom:6px}
     <div class="card"><div class="big" style="color:var(--aqua)">0.5%</div><h3 style="margin-top:14px">Starter</h3><p>of every supplier payment. No subscription: a small team pays only when it pays someone.</p></div>
     <div class="card"><div class="big" style="color:var(--aqua)">0.1% + $149</div><h3 style="margin-top:14px">Business</h3><p>of every payment, plus 149 USDCx with the first payment in each 30 days. A month with no payments is free.</p></div>
   </div>
-  <p style="margin-top:30px">Each is a rule of the desk, written in a validator: <span class="mono">treasury_fee</span> or <span class="mono">plan_fee</span>. A payment that leaves the fee out does not validate.</p>
+  <p style="margin-top:30px"><b>Collecting is charged too:</b> 0.5% of money others pay into a desk through its payment links, on both plans. The owner's own top-ups are free.</p>
+  <p>Each is a rule of the desk, written in a validator: <span class="mono">treasury_fee</span>, <span class="mono">plan_fee</span> or <span class="mono">collection_fee</span>. Leave the fee out and the transaction does not validate.</p>
   <p class="muted" style="font-size:19px">No invoicing, no collections and no billing system: revenue arrives inside the payment.</p>
   <div class="foot"><span>Mensa</span><span>6</span></div>
 </section>
@@ -178,7 +179,7 @@ li{margin-bottom:6px}
     <div class="card"><h3>Cash-out<span class="tag no">proposed</span></h3><p><b>A share of the conversion fee.</b> A licensed partner turns a supplier's stablecoins into naira, cedi and so on.</p></div>
   </div>
   <p style="margin-top:28px;font-size:20px">For comparison, checked 13 December 2026: Request Finance charges $50 to $600 a month, with approval workflows from $300; Safe Pro starts at €189 a month. Free multisig wallets exist too, such as Mesh Multisig on Cardano. We charge for the payment desk around the approvals.</p>
-  <p class="muted" style="font-size:16px">The customer also pays the network fee, about 4 ₳ sent along with each payment, and a setup of about 125 test ₳, of which about 97 is a deposit they get back by closing the desk.</p>
+  <p class="muted" style="font-size:16px">The customer also pays the network fee, about 4 ₳ sent along with each payment, and a setup of about 160 test ₳, of which about 115 is a deposit they get back by closing the desk.</p>
   <div class="foot"><span>Mensa</span><span>8</span></div>
 </section>
 
@@ -226,7 +227,7 @@ li{margin-bottom:6px}
         <tr><td>Supplier, limit, pause, batch and sign-in signed with a real browser wallet<span class="tag">done</span></td></tr>
         <tr><td>Anyone can check a payment from the chain alone<span class="tag">done</span></td></tr>
         <tr><td>Withdraw everything and close a desk, run on preprod with a stand-in wallet<span class="tag">done</span></td></tr>
-        <tr><td>79 tests for our three new validators · 114 off-chain tests incl. devnet · 12 web app tests</td></tr>
+        <tr><td>88 tests for our four new validators · 116 off-chain tests incl. devnet · 12 web app tests</td></tr>
       </table>
     </div>
     <div>

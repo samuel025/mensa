@@ -151,7 +151,7 @@ describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
     await expect((async () => second.wallet.submitTx(await second.wallet.signTx(closing.tx, true)))()).rejects.toThrow();
 
     // The storage deposit, too, takes two.
-    expect((await storageOutputs(record, provider)).length).toBe(7);
+    expect((await storageOutputs(record, provider)).length).toBe(8);
     await expect(buildRecoverStorage({ record, provider, admin: await payer(), signing: { signers: [second.keyHash] } })).rejects.toThrow(/2 administrators/);
     const rec = await buildRecoverStorage({ record, provider, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] } });
     const reviewed = await checkRecoveryProposal({ record, provider, tx: rec.tx, me: third.keyHash });
@@ -165,6 +165,6 @@ describe.skipIf(!REACHABLE)("a shared administrator on a devnet", () => {
     // With the wallet gone, the deposit can still be taken back.
     const after2 = await buildRecoverStorage({ record: live, provider, admin: await payer(), signing: { signers: [second.keyHash, third.keyHash] } });
     await waitForTx(provider, await second.wallet.submitTx(await third.wallet.signTx(await second.wallet.signTx(after2.tx, true), true)));
-    expect(after2.outputs).toBe(7);
+    expect(after2.outputs).toBe(8);
   }, 900_000);
 });
