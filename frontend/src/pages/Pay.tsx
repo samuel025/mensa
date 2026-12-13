@@ -17,9 +17,6 @@ import { Local, LocalNote } from "../components/Local";
 // What a customer sees. They pay the amount of one request, from their own wallet,
 // into the desk. The page needs no account: the request id in the link is all it has.
 
-/** Mirrors the desk's collection rule, rounding down. */
-const collectionFeeOf = (c: { feeBps: number }, amount: bigint) => (amount * BigInt(c.feeBps)) / 10_000n;
-
 export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
   const req = useAsync(() => api.request(id), [id]);
   const deposits = useAsync(() => loadDeposits(), [id]);
@@ -31,7 +28,7 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
   const amount = r ? BigInt(r.amount) : 0n;
   const state = r ? settled(r.id, amount, deposits.value ?? [], r.unit) : null;
   const currency = currencyOf(r?.unit);
-  // Taken out of what is paid in, not added: the payer pays the amount on the request.
+  // The fee comes out of the seller's side, so the payer is not shown it; the extra ADA is theirs.
   const collection = deployment?.desk.config.collection;
 
   // After submitting, watch the chain until the deposit appears.
@@ -84,7 +81,6 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
                 <>
                   <div className="sumrows">
                     <div><span>You pay</span><span>{money(r.amount, r.unit)}</span></div>
-                    {collection && <div><span>Of which Mensa fee ({collection.feeBps / 100}%)</span><span>{money(collectionFeeOf(collection, amount), r.unit)}</span></div>}
                     <div><span>Into</span><span className="mono">{short(deployment?.wallet.address ?? "", 14, 8)}</span></div>
                     <div><span>Network</span><span>Cardano test network (preprod)</span></div>
                   </div>
@@ -98,7 +94,7 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
                     </button>
                   </div>
                   <p className="help">
-                    Pay only with this button. Sending money to the desk's address from your wallet directly would leave it stuck. Your wallet shows exactly what you sign: the amount above, plus a small network fee{collection ? " and about 1.2 test ADA that travels with the fee" : ""}.
+                    Pay only with this button. Sending money to the desk's address from your wallet directly would leave it stuck. Your wallet shows exactly what you sign: the amount above, plus a small network fee{collection ? " and about 1.2 test ADA" : ""}.
                   </p>
                 </>
               )}

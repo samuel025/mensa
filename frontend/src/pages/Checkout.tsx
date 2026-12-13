@@ -45,7 +45,6 @@ export function CheckoutPage({ query, wallet }: { query: URLSearchParams; wallet
   }, [tx, order]);
 
   const collection = deployment?.desk.config.collection;
-  const fee = collection && amount ? (amount * BigInt(collection.feeBps)) / 10_000n : 0n;
 
   async function pay() {
     if (!wallet || !amount) return;
@@ -81,7 +80,6 @@ export function CheckoutPage({ query, wallet }: { query: URLSearchParams; wallet
               <>
                 <div className="sumrows">
                   <div><span>You pay</span><span>{money(amount!)}</span></div>
-                  {fee > 0n && <div><span>Of which Mensa fee</span><span>{money(fee)}</span></div>}
                   <div><span>Into desk</span><span className="mono">{short(desk, 14, 8)}</span></div>
                   <div><span>Network</span><span>Cardano test network (preprod)</span></div>
                 </div>
@@ -91,7 +89,7 @@ export function CheckoutPage({ query, wallet }: { query: URLSearchParams; wallet
                 <button className="btn btn-aqua btn-lg" disabled={!wallet || step !== "idle"} onClick={() => void pay()}>
                   {step === "building" ? "Preparing…" : step === "signing" ? "Confirm in your wallet…" : step === "waiting" ? "Waiting…" : `Pay ${money(amount!)}`} <Arrow />
                 </button>
-                <p className="help">Your wallet shows exactly what you sign: the amount above, plus a small network fee{collection ? " and about 1.2 test ADA that travels with the fee" : ""}.</p>
+                <p className="help">Your wallet shows exactly what you sign: the amount above, plus a small network fee{collection ? " and about 1.2 test ADA" : ""}.</p>
               </>
             )}
           </div>
