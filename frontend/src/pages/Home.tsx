@@ -19,6 +19,7 @@ import { loadLiveDeskCached } from "../lib/liveDesk";
 import { go, Link } from "../lib/router";
 import { useAsync } from "../lib/useAsync";
 import type { Wallet } from "../lib/wallet";
+import { YourDesks } from "../components/YourDesks";
 import { CreateDesk } from "./Desk";
 import { Restore } from "./Restore";
 
@@ -73,6 +74,8 @@ function Home({ desk, wallet }: { desk: DeskRecord; wallet: Wallet | null }) {
           )}
         </div>
       </Reveal>
+
+      <YourDesks wallet={wallet} />
 
       {isDemoDesk() && (
         <div style={{ marginBottom: 20 }}>

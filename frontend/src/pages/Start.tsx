@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { YourDesks } from "../components/YourDesks";
 import { ErrorNotice, Loading, Notice } from "../components/bits";
 import { Arrow, Reveal } from "../components/ui";
 import { parseAddress } from "../lib/address";
@@ -261,6 +262,7 @@ export function StartPage({ wallet }: { wallet: Wallet | null }) {
           Use “Connect wallet” at the top right (Lace or Eternl, set to the Cardano test network). You will be the desk's administrator.
         </Notice>
       )}
+      <YourDesks wallet={wallet} />
       {wallet && resume && (
         <div style={{ marginBottom: 16 }}>
           <Notice kind="info" title={`A desk named “${resume.name}” was started and not finished`}>
