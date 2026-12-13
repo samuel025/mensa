@@ -15,8 +15,9 @@ No wallet, no test money, nothing to install.
 
 1. [The public treasury](https://mensapay.vercel.app/#/treasury): the rules on the demo desk, read from the chain, and its payments.
 2. [Check one payment](https://mensapay.vercel.app/#/verify?tx=985fa9b410118737e1e6a3ca8225b83d5baae5fed40e463befa3cb665e2d1173): approvals, supplier, fee and receipt, from the chain alone.
-3. [Check a batch payment](https://mensapay.vercel.app/#/verify?tx=3208b95505790501fe9cad233c913c1d450c8882cb6dac04edc19f7c7bca446d): three suppliers in one transaction.
-4. [A desk with two currencies](https://mensapay.vercel.app/#/treasury?d=addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv).
+3. [Check money sent to an order's own address](https://mensapay.vercel.app/#/verify?tx=da75e6ca2577cc25a7447c23c638d957bf26544467dbe5e3e064ed077372cccb&d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu): the buyer only sent money, and the live server moved it into the desk.
+4. [Check a batch payment](https://mensapay.vercel.app/#/verify?tx=3208b95505790501fe9cad233c913c1d450c8882cb6dac04edc19f7c7bca446d): three suppliers in one transaction.
+5. [A desk with two currencies](https://mensapay.vercel.app/#/treasury?d=addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv).
 
 ## What it does
 
@@ -28,9 +29,9 @@ No wallet, no test money, nothing to install.
 
 **Getting paid**
 - Send a customer a payment link; the request marks itself paid.
+- On a payment link or checkout, the buyer either connects a wallet, or picks **Send from any wallet** and just transfers the money.
 - [Add a checkout button](docs/EMBED.md) to your own website with one script.
-- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, it can only go into your desk, and Mensa moves it there for you.
-- Payers without a connected wallet can **send from any wallet** on the payment link and checkout pages. Your server creates them with a secret key that cannot move money.
+- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, it can only go into your desk, and Mensa moves it there for you. Your server creates these addresses with a secret key that cannot move money.
 - Get [webhooks](docs/WEBHOOKS.md) when money arrives, and a pop-up in the app.
 
 **Running the desk**
@@ -51,6 +52,7 @@ No wallet, no test money, nothing to install.
 | Starter fee | A supplier payment without 0.5% to Mensa |
 | [Business fee](spec/plan_fee.md) | Less than 0.1%, or the first payment in 30 days without 149 USDCx |
 | [Collection fee](spec/collection_fee.md) | Money paid in without 0.5% to Mensa (the administrator tops up free) |
+| [Order address](spec/virtual_account.md) | Money at an order's address going anywhere but its desk, less 0.5% |
 
 A desk can hold two currencies, each with its own limit and fee. The full specification is in [`spec/`](spec/).
 
@@ -62,9 +64,12 @@ A desk can hold two currencies, each with its own limit and fee. The full specif
 register invoice ──► build the payment ──► approvers check and sign ──► chain runs every rule
                                                                          pass: paid, with receipt
                                                                          fail: rejected
+
+getting paid ──► buyer transfers to the order's address ──► relayer collects into the desk ──► paid
+                                                                                webhook tells the shop
 ```
 
-The server stores invoices and collects signatures. It never holds keys, and approvers do not rely on it for what they are signing.
+The server stores invoices, collects signatures, watches for payments and sends webhooks. It holds no key that can move a desk's money, and approvers do not rely on it for what they are signing. Its one key is the **relayer's**, a small wallet with only ADA for network fees: it sends the collection anyone could send, and the contract decides where the money goes.
 
 ## Run it
 
@@ -121,9 +126,9 @@ Newer rules are on their own desks:
 | Desk | Wallet | What was run |
 |---|---|---|
 | Collection fee | `addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu` (`collection_fee` script `bd4b93129d2f89942695ed44340ae36ff14470b8913ce6e662969e57`) | [A customer pays 100 in](https://mensapay.vercel.app/#/verify?tx=07ba28915c7bf3a7d171b4f1bddf9099278752051365664f70b83232cc268edd&d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu): 99.50 to the desk, 0.50 fee |
-| Business plan | `addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl` | [First payment of the month](https://mensapay.vercel.app/#/verify?tx=ea2a4a929db1434de7ff618961881a42129fafc84126736d9230178128f30343&d=addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl): fee 149.10 |
+| Business plan | `addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl` (`plan_fee` script `312d67b5036a6686e66aa366fb39cfdb63c3d9cdb51ed070478d80a1`) | [First payment of the month](https://mensapay.vercel.app/#/verify?tx=ea2a4a929db1434de7ff618961881a42129fafc84126736d9230178128f30343&d=addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl): fee 149.10 |
 | Two currencies | `addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv` | Payments in both, each with its own fee |
-| Virtual account | An order address on the collection desk | [A plain send of 6, then collected](https://mensapay.vercel.app/#/verify?tx=6ac174825b7f2d06a9d51d1d70d77d9523c6d611249b87fca854fe77783a131a&d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu): 5.97 to the desk, 0.03 fee |
+| Order address (`virtual_account`): one script per order; here order `VA-MXLX1SF5` on the collection desk | `addr_test1wr7aad9xn3524kqqy4ccg7amp0sfkgt2502egysv4egxnfg59tnt2` (script `fddeb4a69c68aad8002571847bbb0be09b216aa3d594120cae5069a5`) | [6 sent, collected by the live relayer](https://mensapay.vercel.app/#/verify?tx=da75e6ca2577cc25a7447c23c638d957bf26544467dbe5e3e064ed077372cccb&d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu): 5.97 to the desk, 0.03 fee |
 
 ## Business model
 
@@ -133,7 +138,7 @@ Newer rules are on their own desks:
 | Business | 0.1% of each supplier payment, plus 149 USDCx in any month with payments |
 | Getting paid (both plans) | 0.5% of money paid in, taken from the seller's side |
 
-The chain collects the fees inside the transactions, so there is no billing system. Business is cheaper above about 37,250 USDCx of payments a month. The code is open source, so someone could deploy their own with other rates; the fee pays for the hosted service and support.
+The chain collects the fees inside the transactions, so there is no billing system. Collecting from an order address costs our relayer about 0.73 test ADA, and the same transaction pays our treasury 1.2 ADA (sent along by the buyer) plus the fee. Business is cheaper above about 37,250 USDCx of payments a month. The code is open source, so someone could deploy their own with other rates; the fee pays for the hosted service and support.
 
 ## What is new and what is borrowed
 
@@ -156,9 +161,9 @@ Design choices and their reasons are in [`docs/DECISIONS.md`](docs/DECISIONS.md)
 
 ## Status
 
-Working on preprod and tested end to end on a local devnet: 105 Aiken tests (100 ours), 116 off-chain tests and 12 web app tests.
+Working on preprod and tested end to end on a local devnet: 105 Aiken tests (100 ours), 127 off-chain tests and 12 web app tests.
 
-Payments, payment links, batch payment, rule and team changes, sign-in, the collection fee, the checkout button, the Business plan and closing a desk have all been used with a real browser wallet. Details are in [`docs/STATUS.md`](docs/STATUS.md).
+Payments, payment links, batch payment, rule and team changes, sign-in, the collection fee, the checkout button, the Business plan, paying by plain transfer to an order address and closing a desk have all been used with a real wallet. Details are in [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Planned
 
@@ -194,7 +199,7 @@ frontend/    Vite + React web app
 devnet/      Yaci DevKit devnet and smoke test
 deployments/ Public records of the preprod desks
 spec/        Specification
-docs/        EMBED, PREPROD, STATUS, LIMITS, SECURITY, DEPLOY, DECISIONS, pitch/
+docs/        EMBED, WEBHOOKS, PREPROD, STATUS, LIMITS, SECURITY, DEPLOY, DECISIONS, pitch/
 ```
 
 ## Licence

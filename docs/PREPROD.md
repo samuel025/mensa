@@ -85,3 +85,15 @@ Wallet: `addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv`. The s
 | Pay 10 tEUR with the fee left out | **Refused** by the second currency's fee rule before submission, so there is no transaction | none |
 
 The three accepted transactions pass the independent verifier: `npm run verify -- <transaction id> --record ../deployments/preprod-two-currencies.json`.
+
+### Order addresses (virtual accounts)
+
+On the collection desk. Each order has its own `virtual_account` script; money was sent to it with an ordinary transfer and then collected into the desk.
+
+| Order | Order address | Collection | Collected by |
+|---|---|---|---|
+| `VA-MXLT4M76` | `addr_test1wrgnqy26rzzrqg8554025lq7sh967jx7030wm3v732pa09q5v2dav` | `6ac174825b7f2d06a9d51d1d70d77d9523c6d611249b87fca854fe77783a131a` | the app, stand-in wallet |
+| `VA-MXLUT5A8` | `addr_test1wztcwuk59llysnhmrxjxrl0hkhyusv7gmgqu224tn64z3gc76c5g7` | `c5b3c283824c524ba19c5a14b652c07051bd585a2a5995363eb517b2fefa2982` | a relayer on a developer machine |
+| `VA-MXLX1SF5` | `addr_test1wr7aad9xn3524kqqy4ccg7amp0sfkgt2502egysv4egxnfg59tnt2` | `da75e6ca2577cc25a7447c23c638d957bf26544467dbe5e3e064ed077372cccb` | the live server's relayer |
+
+Relayer wallet (fee ADA only): `addr_test1qr5qtre6qru3eagta2y2l2rrd2nrr9a9szlknuul0v5ml40pu26kztx2vaqalvd70se0mx2wql0f4c72fsvt427nkm4scult8u`

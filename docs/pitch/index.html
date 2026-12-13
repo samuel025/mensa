@@ -117,11 +117,11 @@ li{margin-bottom:6px}
     <div class="card"><h3>Pay a whole list</h3><p>Upload a CSV of up to 20 suppliers. Approved once, paid in one transaction, all or nothing.</p></div>
     <div class="card"><h3>Shared control</h3><p>Changing suppliers or limits, or withdrawing everything and closing, can take, say, 2 of 3 people. No single key.</p></div>
     <div class="card"><h3>People come and go</h3><p>Add or remove approvers from the app. Announced on chain, in force after a delay.</p></div>
-    <div class="card"><h3>Money in</h3><p>Send a customer a payment link. They pay into the desk from their own wallet.</p></div>
+    <div class="card"><h3>Money in</h3><p>Send a payment link. Customers connect a wallet or simply transfer.</p></div>
     <div class="card"><h3>Open books</h3><p>A public treasury page, and a proof-of-payment check that reads only the chain.</p></div>
     <div class="card"><h3>Sign in with a wallet</h3><p>No passwords. The server takes changes to a desk only from that desk's people.</p></div>
   </div>
-  <p class="muted" style="font-size:17px;margin-top:26px">A desk can also hold two currencies, each with its own daily limit and fee rule. Amounts can be read in naira, cedi, shillings and more, as estimates beside the token amount.</p>
+  <p class="muted" style="font-size:17px;margin-top:26px">A desk can hold two currencies. Amounts can also be read in naira, cedi and more, as estimates.</p>
   <div class="foot"><span>Mensa</span><span>5</span></div>
 </section>
 
@@ -133,7 +133,7 @@ li{margin-bottom:6px}
     <div class="card"><div class="big" style="color:var(--aqua)">0.5%</div><h3 style="margin-top:14px">Starter</h3><p>of every supplier payment. No subscription: a small team pays only when it pays someone.</p></div>
     <div class="card"><div class="big" style="color:var(--aqua)">0.1% + $149</div><h3 style="margin-top:14px">Business</h3><p>of every payment, plus 149 USDCx with the first payment in each 30 days. A month with no payments is free.</p></div>
   </div>
-  <p style="margin-top:30px"><b>Collecting is charged too:</b> 0.5% of money others pay into a desk through its payment links, on both plans. The owner's own top-ups are free.</p>
+  <p style="margin-top:30px"><b>Collecting is charged too:</b> 0.5% of money others pay into a desk through payment links, checkout or order addresses, on both plans. The owner's own top-ups are free.</p>
   <p>Each is a rule of the desk, written in a validator: <span class="mono">treasury_fee</span>, <span class="mono">plan_fee</span> or <span class="mono">collection_fee</span>. Leave the fee out and the transaction does not validate.</p>
   <p class="muted" style="font-size:19px">No invoicing, no collections and no billing system: revenue arrives inside the payment.</p>
   <div class="foot"><span>Mensa</span><span>6</span></div>
@@ -152,7 +152,7 @@ li{margin-bottom:6px}
         <tr><td>$120,000</td><td class="n">$600</td><td class="n"><b>$269</b></td></tr>
         <tr><td>$1,000,000</td><td class="n">$5,000</td><td class="n"><b>$1,149</b></td></tr>
       </table>
-      <p style="font-size:15px;color:var(--slate);margin-top:14px">The network fee, about 0.85 ₳ per payment on preprod, is paid by the approver building it, not by Mensa.</p>
+      <p style="font-size:15px;color:var(--slate);margin-top:14px">The network fee, about 0.85 ₳ per payment on preprod, is paid by the approver building it, not by Mensa. Collecting from an order address costs Mensa about 0.73&nbsp;₳, and brings its treasury 1.2&nbsp;₳ (sent along by the buyer) plus the 0.5%.</p>
     </div>
     <div>
       <table>
@@ -227,7 +227,7 @@ li{margin-bottom:6px}
         <tr><td>Supplier, limit, pause, batch and sign-in signed with a real browser wallet<span class="tag">done</span></td></tr>
         <tr><td>Anyone can check a payment from the chain alone<span class="tag">done</span></td></tr>
         <tr><td>Checkout button for other sites, paid from a demo shop with a real wallet<span class="tag">done</span></td></tr>
-        <tr><td>Self-collecting virtual accounts, run on preprod<span class="tag">done</span></td></tr>
+        <tr><td>Plain transfer from a real wallet, collected by itself<span class="tag">done</span></td></tr>
         <tr><td>Withdraw everything and close a desk, run with a real browser wallet<span class="tag">done</span></td></tr>
       </table>
     </div>
@@ -250,7 +250,7 @@ li{margin-bottom:6px}
   <div class="eyebrow">What is next · none of this is built</div>
   <h2>From a payment desk to a way to get paid.</h2>
   <div class="grid g3">
-    <div class="card aq"><h3>Accounts that run themselves</h3><p>Order addresses that take more currencies, at volume.</p></div>
+    <div class="card aq"><h3>Order addresses</h3><p>More currencies, and many collections at once.</p></div>
     <div class="card"><h3>Checkout</h3><p>Refunds, more currencies, and no extra ADA for buyers.</p></div>
     <div class="card"><h3>Cash-out</h3><p>Suppliers receive naira, cedi and so on through a licensed partner.</p></div>
     <div class="card"><h3>Plans</h3><p>Change plan on an existing desk. Accounting export, supplier records and support for Business.</p></div>
