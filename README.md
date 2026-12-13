@@ -12,7 +12,7 @@ Runs on Cardano's **preprod** test network with a mock USDCx, so nothing here is
 
 *The home page shows the idea in one picture: an invoice for 50 USDCx, two of three approvers, and every rule ticked before the supplier is paid. (An illustration with sample figures.)*
 
-**Team:** solo entry, Samuel ([@samuel025](https://github.com/samuel025)).
+**Team:** Xuell, a solo entry by Samuel ([@samuel025](https://github.com/samuel025)).
 
 ## The problem
 
