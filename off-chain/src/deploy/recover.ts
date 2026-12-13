@@ -17,8 +17,10 @@ type Reader = {
 };
 
 /**
- * True only when the network says the wallet's marker no longer exists, which is
- * what closing a desk does. A lookup that fails or answers nothing is not a yes.
+ * True only when the network's record of mints and burns shows the wallet's
+ * marker destroyed, which is what closing a desk does. A lookup that fails or
+ * answers nothing is not a yes. The history is used, not a supply figure: the
+ * public service refreshes supply figures minutes late.
  */
 export async function deskClosed(record: DeploymentRecord, provider: Reader): Promise<boolean> {
   const { hash, tokenName } = record.wallet;
@@ -29,19 +31,17 @@ export async function deskClosed(record: DeploymentRecord, provider: Reader): Pr
       return undefined;
     }
   };
-  // Koios, then a Blockfrost-compatible service, then the devnet's indexer, which
-  // only lists what was minted and burned.
-  const koios = await ask(`asset_info?_asset_policy=${hash}&_asset_name=${tokenName}`);
-  if (Array.isArray(koios)) return koios.length === 1 && (koios[0] as { total_supply?: unknown }).total_supply === "0";
+  const burned = (events: unknown[]) => {
+    const amounts = events.map((e) => Number((e as { quantity?: unknown }).quantity));
+    return amounts.length > 0 && amounts.reduce((a, b) => a + b, 0) === 0;
+  };
+  const koios = await ask(`asset_history?_asset_policy=${hash}&_asset_name=${tokenName}`);
+  if (Array.isArray(koios)) return burned(koios.flatMap((a) => (a as { minting_txs?: unknown[] }).minting_txs ?? []));
+  // A Blockfrost-compatible service states the supply; the devnet's indexer only lists the events.
   const one = await ask(`assets/${hash}${tokenName}`);
   if (one) return (one as { quantity?: unknown }).quantity === "0";
   const events = await ask(`assets/${hash}${tokenName}/history`);
-  return (
-    Array.isArray(events) &&
-    events.length > 0 &&
-    events.every((e) => typeof (e as { quantity?: unknown }).quantity === "number") &&
-    events.reduce((n: number, e) => n + (e as { quantity: number }).quantity, 0) === 0
-  );
+  return Array.isArray(events) && burned(events);
 }
 
 /** The outputs that hold a desk's scripts, read from the chain. Throws if the desk keeps them out of reach. */

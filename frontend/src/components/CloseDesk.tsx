@@ -62,6 +62,7 @@ export function CloseDesk({ record, live, wallet, isAdmin }: { record: Deploymen
     if (!wallet) return;
     setErr(null);
     setBusy("Preparing…");
+    let closed = false;
     try {
       const { provider, build, admin, waitFor } = await chainTools(wallet);
       const signing = shared ? { signing: { signers: [wallet.keyHash, ...coSigners] } } : {};
@@ -72,8 +73,9 @@ export function CloseDesk({ record, live, wallet, isAdmin }: { record: Deploymen
         if (!hash) return;
         setBusy("Sent. Waiting for the network before taking back the deposit…");
         await waitFor(hash);
-        setDone("Your desk's money is on its way to your wallet and the desk is closed.");
-        if (!deposit?.count) return;
+        closed = true;
+        // Read now, not from what the screen had loaded when the button was pressed.
+        if (!(await storedDeposit(record)).count) return setDone("Your desk's money is in your wallet and the desk is closed.");
       }
       setBusy("Preparing the deposit…");
       const { buildRecoverStorage } = await import("@mensa/deploy/recover");
@@ -81,7 +83,8 @@ export function CloseDesk({ record, live, wallet, isAdmin }: { record: Deploymen
       const hash = await signed("recover", tx);
       if (hash) setDone(open ? "Your desk's money and deposit are on their way to your wallet." : "The deposit is on its way to your wallet.");
     } catch (e) {
-      setErr(friendlyError(e, "That did not work."));
+      const why = friendlyError(e, "That did not work.");
+      setErr(closed ? `The money is out and the desk is closed, but the deposit is still there. Reload this page to take it back. ${why}` : why);
     } finally {
       setBusy(null);
     }
@@ -100,8 +103,8 @@ export function CloseDesk({ record, live, wallet, isAdmin }: { record: Deploymen
         </p>
       </div>
       <div className="help" style={{ display: "grid", gap: 4 }}>
-        {inDesk && <span>In the desk: <b>{inDesk}</b></span>}
-        {deposit && deposit.count > 0 && <span>Storage deposit: <b>about {ada(deposit.lovelace)}</b></span>}
+        {inDesk && !done && <span>In the desk: <b>{inDesk}</b></span>}
+        {deposit && deposit.count > 0 && !done && <span>Storage deposit: <b>about {ada(deposit.lovelace)}</b></span>}
         {deposit?.why && <span>{deposit.why}</span>}
         {nothing && <span>The deposit has already been taken back.</span>}
       </div>
@@ -121,7 +124,7 @@ export function CloseDesk({ record, live, wallet, isAdmin }: { record: Deploymen
           <div>
             <button
               className="btn btn-lg"
-              disabled={Boolean(busy) || blocked !== null || (open && !sure) || (!open && !deposit?.count) || Boolean(shared && coSigners.length < shared.threshold - 1)}
+              disabled={Boolean(busy) || !deposit || blocked !== null || (open && !sure) || (!open && !deposit?.count) || Boolean(shared && coSigners.length < shared.threshold - 1)}
               onClick={() => void run()}
               aria-busy={Boolean(busy)}
             >

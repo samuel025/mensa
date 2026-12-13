@@ -9,7 +9,7 @@ export const DEFAULT_UPSTREAM = "https://preprod.koios.rest/api/v1";
 
 const READ_ENDPOINTS = new Set([
   "address_info",
-  "asset_info",
+  "asset_history",
   "address_utxos",
   "utxo_info",
   "tx_info",
