@@ -200,7 +200,7 @@ A refused payment is rejected when the transaction's scripts are evaluated, befo
 
 ### A desk on the Business plan
 
-Made with `DESK=business PLAN=business npm run preprod:deploy`; the record is `deployments/preprod-business.json`. Wallet: `addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl`. The token is a mock of ours.
+Made with `DESK=business PLAN=business npm run preprod:deploy`; the record is `deployments/preprod-business.json`. Wallet: `addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl`. The token is a mock of ours. [Its public page](https://mensapay.vercel.app/#/treasury?d=addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl).
 
 | What was tried | Result | Transaction |
 |---|---|---|
