@@ -180,6 +180,9 @@ export function Nav({ path, wallet }: { path: string; wallet: WalletState }) {
           <a href="#/" onClick={(e) => (e.preventDefault(), goSection("pricing", onLanding))}>
             Pricing
           </a>
+          <Link to="/docs" aria-current={path === "/docs" ? "page" : undefined}>
+            Docs
+          </Link>
           <Link to="/audit" aria-current={path === "/audit" ? "page" : undefined}>
             Audit
           </Link>
