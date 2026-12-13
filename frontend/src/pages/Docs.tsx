@@ -97,6 +97,13 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
         </section>
 
         <section style={{ display: "grid", gap: 8 }}>
+          <h2 className="section-title">Or give each order its own address</h2>
+          <p>
+            Your buyer just sends the money, with no wallet to connect, and it can only move into your desk. <Link to="/desk/accounts">Virtual accounts</Link> shows how your server creates one with your desk's secret key.
+          </p>
+        </section>
+
+        <section style={{ display: "grid", gap: 8 }}>
           <h2 className="section-title">What it costs</h2>
           <p>
             You receive the amount less Mensa's 0.5%. The buyer pays the price, plus a small network fee and about 1.2 ADA that the network requires. Desks made before this fee existed receive the whole amount.

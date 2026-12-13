@@ -1,0 +1,34 @@
+# Virtual accounts (`virtual_account`)
+
+An address for one order. A buyer sends the desk's main currency to it from any wallet, with no contract call and no datum. The money can then move only into that desk, less the collection fee.
+
+## Parameters
+
+`wallet`, `wallet_token_name` (the desk), `treasury`, `asset_policy`, `asset_name`, `fee_bps` (50), `account_id` (the order id as bytes). Each order therefore has its own script and address, which anyone can recompute from the desk's record and the order id. No key is needed to create one, and none can spend from it.
+
+## Spending rule
+
+Anyone may spend an account. With `held` what its inputs carry and `fee = floor(held × fee_bps / 10000)` of the currency, the transaction must:
+
+1. spend the desk's wallet output (the one with its NFT) and create it again;
+2. add at least `held − fee` of the currency to it;
+3. pay the treasury at least `fee`;
+4. add every other token in the account to the desk, and the account's ADA less 2 ADA;
+5. spend no other script than the desk and this account.
+
+Together, 2 and 3 account for all of `held`, so whoever collects gets back no more than they bring. 5 stops one payment into the desk from settling two accounts.
+
+The desk's own `Deposit` rules run as for any deposit; on a desk with `collection_fee` the one fee output satisfies both. The collection transaction carries the order id in the deposit metadata, so `npm run verify -- <tx> --order <id> --amount <n>` checks it.
+
+## Trust and limits
+
+- The server computes and lists addresses. A shop that does not want to trust it can recompute one with `virtualAccountAddress(desk, order)`.
+- A desk's secret key only creates accounts. Lists of accounts (order ids, amounts, addresses) are readable by anyone who knows the desk's address.
+- Collecting is a transaction someone must send and pay the network fee for; nothing collects by itself yet.
+- An account holding only ADA or some other token stays as it is until the desk's currency arrives there too.
+- Some exchanges do not send to contract addresses.
+- Main currency only.
+
+## Tests
+
+12 Aiken tests in `on-chain/lib/mensa/virtual_account_logic.test.ak`, and a devnet test (`off-chain/src/deploy/virtualAccount.integration.test.ts`) with a plain send, a refused theft and a collection.

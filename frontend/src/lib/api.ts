@@ -36,6 +36,8 @@ export type PaymentRequestView = { id: string; wallet?: string; customer: string
 
 export type DeskVersionView = DeskVersion & { createdAt: string };
 
+export type AccountView = { wallet: string; order: string; amount: string; address: string; createdAt: string };
+
 /** A change of team as it was announced: who, how many must agree, and from when it can be applied. */
 export type AnnouncedTeam = { members: string[]; threshold: number; addresses: string[]; nextApply: number };
 
@@ -100,6 +102,10 @@ export type PublishedDesk = { wallet: string; record: import("@mensa/deploy/reco
 export const api = {
   labels: () => call<Record<string, string>>("GET", forDesk("/api/labels")),
   setLabel: (key: string, name: string) => call<{ key: string; name: string }>("PUT", forDesk("/api/labels"), { key, name }),
+  accounts: () => call<AccountView[]>("GET", forDesk("/api/accounts")),
+  createAccount: (b: { order: string; amount: string }) => call<AccountView>("POST", forDesk("/api/accounts"), b),
+  /** A new secret key for the desk; shown once, and it retires the one before. */
+  accountKey: () => call<{ key: string }>("POST", forDesk("/api/accounts/key"), {}),
   requests: () => call<PaymentRequestView[]>("GET", forDesk("/api/requests")),
   request: (id: string) => call<PaymentRequestView>("GET", `/api/requests/${id}`),
   createRequest: (b: { customer: string; reference: string; amount: string; unit?: string; dueDate: string }) => call<PaymentRequestView>("POST", forDesk("/api/requests"), b),

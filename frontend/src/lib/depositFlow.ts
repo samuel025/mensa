@@ -64,3 +64,21 @@ export async function sendAda(opts: { wallet: Wallet; lovelace: bigint; step?: (
   step?.("submitted");
   return hash;
 }
+
+/** Move what arrived at an order's account into the desk. The connected wallet pays the network fee only. */
+export async function collectAccount(opts: { wallet: Wallet; order: string; step?: (s: DepositStep) => void }): Promise<string> {
+  const { wallet, order, step } = opts;
+  if (wallet.networkId !== 0) throw new Error("Switch your wallet to the Cardano preprod test network, then try again.");
+  step?.("building");
+  const live = await loadLiveDeskCached(true);
+  if (!live) throw new Error("This page is not connected to a desk.");
+  const [{ buildSweep }, provider, mesh] = await Promise.all([import("@mensa/deploy/build"), builderProvider(), import("@meshsdk/core")]);
+  const utxos = await provider.fetchAddressUTxOs(wallet.address);
+  if (utxos.length === 0) throw new Error("Your wallet has no test ADA on preprod to pay the network fee.");
+  const { tx } = await buildSweep({ record: live.record, provider: provider as never, order, payer: { address: wallet.address, utxos } });
+  step?.("signing");
+  const witness = await wallet.api.signTx(tx, true);
+  const hash = await wallet.api.submitTx(await mesh.addWitnesses(tx, witness));
+  step?.("submitted");
+  return hash;
+}

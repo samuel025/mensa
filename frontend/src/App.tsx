@@ -13,6 +13,7 @@ import { JoinPage } from "./pages/Join";
 import { StartPage } from "./pages/Start";
 import { HomePage } from "./pages/Home";
 import { GetPaidPage } from "./pages/GetPaid";
+import { AccountsPage } from "./pages/Accounts";
 import { PayPage } from "./pages/Pay";
 import { CheckoutPage } from "./pages/Checkout";
 import { DocsPage } from "./pages/Docs";
@@ -40,6 +41,7 @@ export function App() {
   else if (path === "/desk") page = <HomePage wallet={wallet.wallet} />;
   else if (path === "/desk/payments") page = <DeskPage wallet={wallet.wallet} />;
   else if (path === "/desk/receive") page = <GetPaidPage />;
+  else if (path === "/desk/accounts") page = <AccountsPage wallet={wallet.wallet} />;
   else if (pay) page = <PayPage id={pay[1]} wallet={wallet.wallet} />;
   else if (path === "/docs") page = <DocsPage />;
   else if (path === "/checkout") page = <CheckoutPage query={query} wallet={wallet.wallet} />;

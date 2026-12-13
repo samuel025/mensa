@@ -353,7 +353,13 @@ export function createApp(deps: AppDeps) {
       }
       if (seg.length === 2 && method === "GET") return ok(await store.listAccounts(walletOf(query, body)));
       if (seg.length === 2 && method === "POST") {
-        const wallet = token ? await store.walletOfAccountKey(tokenHash(token)) : undefined;
+        let wallet = token ? await store.walletOfAccountKey(tokenHash(token)) : undefined;
+        if (!wallet && token) {
+          // The app, signed in as one of the desk's own people.
+          const me = await store.sessionKey(tokenHash(token), now());
+          const named = walletOf(query, body);
+          if (me && named && (await peopleOf(named))?.includes(me)) wallet = named;
+        }
         const record = wallet ? await recordOf(wallet) : undefined;
         if (!wallet || !record) throw new HttpError(401, "A desk's secret key is needed: Authorization: Bearer <key>.");
         const order = str(body, "order", 60);

@@ -29,6 +29,7 @@ No wallet, no test money, nothing to install.
 **Getting paid**
 - Send a customer a payment link; the request marks itself paid.
 - [Add a checkout button](docs/EMBED.md) to your own website with one script.
+- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, and it can only go into your desk. Your server creates them with a secret key that cannot move money.
 
 **Running the desk**
 - Make a desk from the browser, with no command line.
@@ -120,6 +121,7 @@ Newer rules are on their own desks:
 | Collection fee | `addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu` (`collection_fee` script `bd4b93129d2f89942695ed44340ae36ff14470b8913ce6e662969e57`) | [A customer pays 100 in](https://mensapay.vercel.app/#/verify?tx=07ba28915c7bf3a7d171b4f1bddf9099278752051365664f70b83232cc268edd&d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu): 99.50 to the desk, 0.50 fee |
 | Business plan | `addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl` | [First payment of the month](https://mensapay.vercel.app/#/verify?tx=ea2a4a929db1434de7ff618961881a42129fafc84126736d9230178128f30343&d=addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl): fee 149.10 |
 | Two currencies | `addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv` | Payments in both, each with its own fee |
+| Virtual account | An order address on the collection desk | [A plain send of 6, then collected](https://mensapay.vercel.app/#/verify?tx=6ac174825b7f2d06a9d51d1d70d77d9523c6d611249b87fca854fe77783a131a&d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu): 5.97 to the desk, 0.03 fee |
 
 ## Business model
 
@@ -144,7 +146,7 @@ Built on the [ContractsLibrary](https://github.com/input-output-hk/contracts-lib
 - The library's ADA spending limit, into a cap on a token: `asset_spending_period_limit` (attributed in the file).
 
 **New**
-- Validators: `asset_spending_period_limit`, `treasury_fee`, `plan_fee`, `collection_fee`, with 88 tests.
+- Validators: `asset_spending_period_limit`, `treasury_fee`, `plan_fee`, `collection_fee`, `virtual_account`, with 100 tests.
 - Off-chain: desk building and deployment, rule and team changes, batch and deposit transactions, the server, the transaction decoder, the audit lookup and the independent verifier.
 - The whole web app, the checkout button and demo shop, the shared administrator and wallet sign-in.
 
@@ -152,7 +154,7 @@ Design choices and their reasons are in [`docs/DECISIONS.md`](docs/DECISIONS.md)
 
 ## Status
 
-Working on preprod and tested end to end on a local devnet: 93 Aiken tests (88 ours), 116 off-chain tests and 12 web app tests.
+Working on preprod and tested end to end on a local devnet: 105 Aiken tests (100 ours), 116 off-chain tests and 12 web app tests.
 
 Payments, payment links, batch payment, rule and team changes, sign-in, the collection fee, the checkout button, the Business plan and closing a desk have all been used with a real browser wallet. Details are in [`docs/STATUS.md`](docs/STATUS.md).
 
@@ -160,7 +162,7 @@ Payments, payment links, batch payment, rule and team changes, sign-in, the coll
 
 Not built yet.
 
-- **Virtual accounts:** a new address for every order. The buyer just sends money, and it can only go into the shop's desk.
+- **Virtual accounts:** collecting by itself (today someone presses **Collect**), notifications to the shop, and other currencies.
 - **Checkout:** server notifications, shop API keys, refunds, more currencies, and no extra ADA for buyers.
 - **Cash-out** to naira, cedi and so on through a licensed partner.
 - **Plans:** change plan on an existing desk; accounting export, supplier records and priority support for Business.
@@ -173,6 +175,7 @@ Not built yet.
 - **The administrator is powerful.** It can remove rules, or close the desk and take the money, avoiding fees. Share the role.
 - **The chain does not stop an invoice being paid twice.** The app warns, but that is not a wallet rule.
 - **A desk needs test ADA:** about 160 to make one (205 with two currencies), of which about 115 is a deposit you get back on closing. Payments also use a few ADA each.
+- **Virtual accounts need collecting:** money waits at the order's address until someone sends the collection, and some exchanges cannot send to such addresses.
 - **One payment at a time.** Two built from the same state cannot both succeed.
 - **The server is a convenience.** Without a Postgres database it forgets requests and payments in progress on restart. Anyone who knows a desk's address can read its saved names and requests.
 

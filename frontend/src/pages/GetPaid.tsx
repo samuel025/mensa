@@ -77,7 +77,7 @@ export function GetPaidPage() {
                 Create a request and send the customer its link. They pay from their own wallet, straight into your desk, and the request marks itself paid when the payment shows up on the network.
               </p>
               <p className="help" style={{ marginTop: 8 }}>
-                Selling on your own website? <Link to="/docs">Add a checkout button to it</Link>.
+                Selling on your own website? <Link to="/docs">Add a checkout button to it</Link>. Buyers who only send money? <Link to="/desk/accounts">Give each order its own address</Link>.
               </p>
             </div>
           </div>

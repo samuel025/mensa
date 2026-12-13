@@ -242,6 +242,8 @@ export async function buildSweep(input: BuildSweepInput): Promise<{ tx: string }
   const script = virtualAccountScript(loaded.desk.config, order);
   const accountUtxos = await provider.fetchAddressUTxOs(serializePlutusScript(script, undefined, record.networkId).address);
   const walletUtxo = await currentWalletUtxo(provider, record);
+  const onChain = new Set(datumScriptHashes(walletUtxo));
+  if (Object.values(record.desk.hashes).some((h) => !onChain.has(h))) throw new Error("The desk's rules changed since this page was prepared. Reload and try again.");
   const parts = buildSweepParts({ desk: loaded.desk, refs: loaded.refs, walletUtxo, currentState: readDeskState(loaded.desk, walletUtxo), script, accountUtxos, order });
   const { tx } = await new TxBuilder({ network: "preprod", provider }).build(parts as PartEntry[], {
     payer: { changeAddress: input.payer.address, utxos: input.payer.utxos },
