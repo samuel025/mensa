@@ -1,0 +1,11 @@
+[
+  {
+    "at": "2026-12-13T10:19:55.481Z",
+    "invoiceId": "INV-PREPROD-ACCEPT-mxloze0v",
+    "supplier": "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds",
+    "currency": "USDCx",
+    "amount": 50,
+    "fee": 0.25,
+    "txHash": "7ac1d52ada3e11a7ab9ce081089dbed5792a2294a2b314d2117763db641526b1"
+  }
+]

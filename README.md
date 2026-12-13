@@ -213,6 +213,18 @@ Made with `DESK=business PLAN=business npm run preprod:deploy`; the record is `d
 
 Both accepted payments pass the independent verifier: `npm run verify -- <transaction id> --record ../deployments/preprod-business.json`.
 
+### A desk with the collection fee
+
+Made with `DESK=collection PAYMENT_ASSET=<mock USDCx> npm run preprod:deploy`; the record is `deployments/preprod-collection.json`. Wallet: `addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu`. Its `collection_fee` script is `bd4b93129d2f89942695ed44340ae36ff14470b8913ce6e662969e57`. [Its public page](https://mensapay.vercel.app/#/treasury?d=addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu).
+
+| What was tried | Result | Transaction |
+|---|---|---|
+| A customer pays 100 USDCx in, with none of the desk's keys | **Accepted.** The desk got 99.50, the treasury 0.50 | `07ba28915c7bf3a7d171b4f1bddf9099278752051365664f70b83232cc268edd` |
+| The same, built with the fee left out | **Refused** by `collection_fee` before submission, so there is no transaction | none |
+| The desk pays a supplier 50 USDCx | **Accepted.** Fee 0.25 | `7ac1d52ada3e11a7ab9ce081089dbed5792a2294a2b314d2117763db641526b1` |
+
+Both accepted transactions pass the independent verifier: `npm run verify -- <transaction id> --record ../deployments/preprod-collection.json`.
+
 ### A second desk with two currencies
 
 Made with the same code from the command line (`DESK=two-currencies SECOND_CURRENCY=tEUR npm run preprod:deploy`); the record is `deployments/preprod-two-currencies.json`. It holds the mock USDCx and a second mock token, **tEUR** (policy `93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38`, asset name `74455552`), each with its own daily limit and fee rule. Both tokens are ours and have no value. [Its public page](https://mensapay.vercel.app/#/treasury?d=addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv).
@@ -230,7 +242,7 @@ The three accepted transactions pass the independent verifier: `npm run verify -
 
 ## Status
 
-- Done: the collection fee. `collection_fee` runs on every deposit to a desk made from now on and requires 0.5% to the treasury unless the administrator signed. Tested with 9 Aiken tests and on a devnet (a deposit without the fee is refused). Not yet run on preprod or with a real browser wallet. Desks made earlier, including the preprod desks listed above, take deposits free. Making a desk now takes about 160 test ADA (205 with two currencies).
+- Done: the collection fee. `collection_fee` runs on every deposit to a desk made from now on and requires 0.5% to the treasury unless the administrator signed. Tested with 9 Aiken tests, on a devnet and on preprod (see above): a deposit without the fee is refused. Not yet signed with a real browser wallet. Desks made earlier, including the preprod desks listed above, take deposits free. Making a desk now takes about 160 test ADA (205 with two currencies).
 - Done: the Business plan. `plan_fee` requires 0.1% of each payment and, with the first payment in each 30 days, 149 USDCx more. Tested with 18 Aiken tests, on a devnet (a payment claiming the month was already paid is refused) and on preprod (see below). The new-desk form offers the plan. In a browser on preprod with a stand-in wallet, a desk was created on it and paid from twice; the first payment took the month's charge and the second did not. Not yet signed with a real browser wallet.
 - Works and tested: the cap and fee scripts (88 Aiken tests; 93 with the five from the template), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
 - Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Start it all with `just -f frontend/Justfile preprod`.

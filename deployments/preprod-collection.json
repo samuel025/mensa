@@ -1,0 +1,196 @@
+{
+  "network": "preprod",
+  "networkId": 0,
+  "createdAt": "2026-12-13T10:18:12.304Z",
+  "asset": {
+    "policy": "93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38",
+    "name": "5553444378",
+    "unit": "93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be385553444378",
+    "mock": true,
+    "decimals": 6
+  },
+  "roles": {
+    "admin": {
+      "address": "addr_test1qpvrzna0zj44c6qh9fn4aehejkuqlz0jn7pl3kvutlqr88v4zpx0u79yuksm7e64g8jqp3zuf6rd72znvzgh0p3zlt6qn7eadf",
+      "keyHash": "58314faf14ab5c68172a675ee6f995b80f89f29f83f8d99c5fc0339d"
+    },
+    "approvers": [
+      {
+        "address": "addr_test1qzljjjqnpukkcmh8dqwtwhawdajt62lv6rtzegdxz20mlj0qtql3jsc7txg7rnjw5csmf8plm2l2v3tf74kggq7trjpsd78xwu",
+        "keyHash": "bf2948130f2d6c6ee7681cb75fae6f64bd2becd0d62ca1a6129fbfc9"
+      },
+      {
+        "address": "addr_test1qzsw5yjgscenjgjq6vv4aws87j9q34pyvta6ehmwepmgfu0ct42sp82wpk3eqxmj7szc23nd25zeuy0pzc6pf8s8a28suk5l7z",
+        "keyHash": "a0ea12488633392240d3195eba07f48a08d42462fbacdf6ec87684f1"
+      },
+      {
+        "address": "addr_test1qrle6279lfnhzwxdpxzrlndld5lvhwmm90hce3pw4zn2u2j3llah8jmu4w5f3lhz0tnafqjjm84elhpceyzfmzzuqurs76q83l",
+        "keyHash": "ff9d2bc5fa677138cd09843fcdbf6d3ecbbb7b2bef8cc42ea8a6ae2a"
+      }
+    ],
+    "treasury": {
+      "address": "addr_test1qq950g82v4t4mfs0etyfx3j58raddwfkv6vvxw80f40jzky2dexqyyrsemr2hyggckgg9d05skf4fkhl6262nln85qkq6lau4y"
+    },
+    "suppliers": [
+      {
+        "address": "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds"
+      }
+    ],
+    "requester": {
+      "address": "addr_test1qr7fvr0f4c98d35pyj7wzsrckryakmknr4ndyp42s2l09auuwv5vka8rnmyhgjtkdj0yx2edu9rwuvnr29e6jhcp28wqxdusns"
+    },
+    "refHolder": {
+      "address": "addr_test1qqd02m5t7fye3qdyak7rgu8chd3xa6df7r3nf02vwa07c28wjj2tdq2xuc7qs3f4ckcgm4v85jak6puelquajm4grppqxzd5fz"
+    }
+  },
+  "settings": {
+    "seed": {
+      "txHash": "a8b97fe9dd78a36d7aff334628bcbf7f96c88b130d2e39d2e578b87d15f2ddea",
+      "outputIndex": 1
+    },
+    "policy": "1fe429abcc61fb97132598161c90e43fd1a612708f20e4c58825e4be",
+    "tokenName": "73657474696e6773",
+    "address": "addr_test1wq07g2dte3slh9cnykvpv8ysuslarfsjwz8jpex93qj7f0szag8uh",
+    "utxo": {
+      "txHash": "ab3e818dd416f3c730acb7acb007b3dd9a48f51592fb0676097c8e267284e3c0",
+      "outputIndex": 0
+    },
+    "threshold": 2,
+    "applyDelayMs": 3600000
+  },
+  "wallet": {
+    "seed": {
+      "txHash": "863f5fffdf779da73c89bdade9073d5084c062565cc453f41acb0b991ea0a313",
+      "outputIndex": 0
+    },
+    "hash": "cb149964641e61a574c1ba4028a101db694eabb9adb3bef00c974970",
+    "address": "addr_test1wr93fxtyvs0xrft5cxayq29pq8dkjn4thxkm80hspjt5juqd96jzu",
+    "tokenName": "57414c4c4554",
+    "initialUtxo": {
+      "txHash": "0171b03fee240de783321ec5e86d1c63461e968f51589f3c19c8ebbd41241868",
+      "outputIndex": 0
+    }
+  },
+  "desk": {
+    "config": {
+      "walletHash": "cb149964641e61a574c1ba4028a101db694eabb9adb3bef00c974970",
+      "walletTokenName": "57414c4c4554",
+      "suppliers": [
+        "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds"
+      ],
+      "treasuryAddress": "addr_test1qq950g82v4t4mfs0etyfx3j58raddwfkv6vvxw80f40jzky2dexqyyrsemr2hyggckgg9d05skf4fkhl6262nln85qkq6lau4y",
+      "payerAddresses": [
+        "addr_test1qzljjjqnpukkcmh8dqwtwhawdajt62lv6rtzegdxz20mlj0qtql3jsc7txg7rnjw5csmf8plm2l2v3tf74kggq7trjpsd78xwu",
+        "addr_test1qzsw5yjgscenjgjq6vv4aws87j9q34pyvta6ehmwepmgfu0ct42sp82wpk3eqxmj7szc23nd25zeuy0pzc6pf8s8a28suk5l7z",
+        "addr_test1qrle6279lfnhzwxdpxzrlndld5lvhwmm90hce3pw4zn2u2j3llah8jmu4w5f3lhz0tnafqjjm84elhpceyzfmzzuqurs76q83l"
+      ],
+      "asset": {
+        "policy": "93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38",
+        "name": "5553444378"
+      },
+      "tokenCap": {
+        "interval": 86400000,
+        "maxSpend": 500000000
+      },
+      "adaCap": {
+        "interval": 86400000,
+        "maxSpend": 50000000
+      },
+      "maxFee": 3000000,
+      "feeBps": 50,
+      "collection": {
+        "feeBps": 50,
+        "owners": [
+          "58314faf14ab5c68172a675ee6f995b80f89f29f83f8d99c5fc0339d"
+        ]
+      }
+    },
+    "hashes": {
+      "recipients": "8dee3dc50c3a5363426c9709055648ac1a776103aae139d1dede3cc7",
+      "assets": "a5a3e2d182a1a7fdc41f2e461fa45de4cb60a1b2398ab255627b6f9f",
+      "tokenCap": "a794bb07188d7258fa0c3a5e3fc8f6c4b35f3fc68525afbf47bbc04f",
+      "adaCap": "9dce5a57d749bec345046b06bcfbaa8b33a1489eb737015f820e79f7",
+      "feeCap": "612ba56c5b88ff230b6d1859922130a79b259938d797d3a335cf948b",
+      "treasuryFee": "f352662ec2db9f31a5fceba6e2fd434dde6524d340cc490d2130a079",
+      "collectionFee": "bd4b93129d2f89942695ed44340ae36ff14470b8913ce6e662969e57"
+    }
+  },
+  "references": {
+    "wallet": {
+      "reference": {
+        "txHash": "b333ec477ef60cb9303622bab71eccab5c52645c2a5141927bd9e1ca64529802",
+        "outputIndex": 0
+      },
+      "scriptHash": "cb149964641e61a574c1ba4028a101db694eabb9adb3bef00c974970",
+      "version": "V3"
+    },
+    "desk": [
+      {
+        "reference": {
+          "txHash": "b333ec477ef60cb9303622bab71eccab5c52645c2a5141927bd9e1ca64529802",
+          "outputIndex": 1
+        },
+        "scriptHash": "8dee3dc50c3a5363426c9709055648ac1a776103aae139d1dede3cc7",
+        "version": "V3"
+      },
+      {
+        "reference": {
+          "txHash": "b333ec477ef60cb9303622bab71eccab5c52645c2a5141927bd9e1ca64529802",
+          "outputIndex": 2
+        },
+        "scriptHash": "a5a3e2d182a1a7fdc41f2e461fa45de4cb60a1b2398ab255627b6f9f",
+        "version": "V3"
+      },
+      {
+        "reference": {
+          "txHash": "fab8af4003da10de8dbe9f035e662ac7ca750eddbb10cb307539bd6156f49000",
+          "outputIndex": 0
+        },
+        "scriptHash": "a794bb07188d7258fa0c3a5e3fc8f6c4b35f3fc68525afbf47bbc04f",
+        "version": "V3"
+      },
+      {
+        "reference": {
+          "txHash": "fab8af4003da10de8dbe9f035e662ac7ca750eddbb10cb307539bd6156f49000",
+          "outputIndex": 1
+        },
+        "scriptHash": "9dce5a57d749bec345046b06bcfbaa8b33a1489eb737015f820e79f7",
+        "version": "V3"
+      },
+      {
+        "reference": {
+          "txHash": "fab8af4003da10de8dbe9f035e662ac7ca750eddbb10cb307539bd6156f49000",
+          "outputIndex": 2
+        },
+        "scriptHash": "612ba56c5b88ff230b6d1859922130a79b259938d797d3a335cf948b",
+        "version": "V3"
+      },
+      {
+        "reference": {
+          "txHash": "a500b09a6253248f6620859414335a03f34ab66dd72daf6bb88b4547d219da04",
+          "outputIndex": 0
+        },
+        "scriptHash": "f352662ec2db9f31a5fceba6e2fd434dde6524d340cc490d2130a079",
+        "version": "V3"
+      },
+      {
+        "reference": {
+          "txHash": "a500b09a6253248f6620859414335a03f34ab66dd72daf6bb88b4547d219da04",
+          "outputIndex": 1
+        },
+        "scriptHash": "bd4b93129d2f89942695ed44340ae36ff14470b8913ce6e662969e57",
+        "version": "V3"
+      }
+    ]
+  },
+  "transactions": {
+    "settings": "ab3e818dd416f3c730acb7acb007b3dd9a48f51592fb0676097c8e267284e3c0",
+    "references": [
+      "b333ec477ef60cb9303622bab71eccab5c52645c2a5141927bd9e1ca64529802",
+      "fab8af4003da10de8dbe9f035e662ac7ca750eddbb10cb307539bd6156f49000",
+      "a500b09a6253248f6620859414335a03f34ab66dd72daf6bb88b4547d219da04"
+    ],
+    "mint": "0171b03fee240de783321ec5e86d1c63461e968f51589f3c19c8ebbd41241868",
+    "deposit": "9b903318700011ac57e45fca0355c26efc2d238bf3f64a4e5cc86eb434daa05d"
+  }
+}
