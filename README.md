@@ -23,6 +23,8 @@ Stablecoin payments are fast and final. There is no bank to call and no undo. Ye
 - **Finance finds out at month end**, after the money has left.
 - **Getting paid is manual**: someone matches transfers to orders by hand.
 
+**Why now:** the AlphaGrowth DeFi audit quoted in the hackathon kick-off scores Cardano 43.8 out of 100 for multisig and treasury tools. Mensa is a business smart account and team treasury built to close that gap.
+
 ## What you get
 
 **Pay with guard rails**
