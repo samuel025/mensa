@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
 import { Notice } from "../components/bits";
+import { Transfer } from "../components/Transfer";
 import { Arrow } from "../components/ui";
+import { api } from "../lib/api";
 import { friendlyError } from "../lib/applyChange";
 import { money } from "../lib/currency";
 import { deployment } from "../lib/deployment";
@@ -90,6 +92,7 @@ export function CheckoutPage({ query, wallet }: { query: URLSearchParams; wallet
                   {step === "building" ? "Preparing…" : step === "signing" ? "Confirm in your wallet…" : step === "waiting" ? "Waiting…" : `Pay ${money(amount!)}`} <Arrow />
                 </button>
                 <p className="help">Your wallet shows exactly what you sign: the amount above, plus a small network fee{collection ? " and about 1.2 test ADA" : ""}.</p>
+                {amount! >= 1_000_000n && <Transfer amount={amount! - (state?.received ?? 0n)} getAddress={() => api.checkoutAccount(order)} onOpen={() => void deposits.reload()} />}
               </>
             )}
           </div>

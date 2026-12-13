@@ -30,6 +30,9 @@ export type WebhookEvent = {
   settled: boolean | null;
 };
 
+/** How many of a desk's newest accounts are watched. */
+export const WATCHED = 500;
+
 /** Minutes to wait before each further try; after the last the event is left undelivered. */
 const BACKOFF_MINUTES = [1, 5, 15, 60, 240];
 export const MAX_ATTEMPTS = BACKOFF_MINUTES.length + 1;
@@ -105,13 +108,18 @@ export function koiosView(base = "https://preprod.koios.rest/api/v1", token?: st
   return {
     deposits: (r) => listDeposits({ source, walletAddress: r.wallet.address, assetUnit: r.asset.unit, moreUnits: (r.moreAssets ?? []).map((a) => a.unit), treasuryAddress: r.roles.treasury.address, accountOf: (order) => (validOrderId(order) ? virtualAccountAddress(r.desk.config, order, r.networkId) : null), maxPages: 1 }),
     async waiting(addresses, unit) {
-      const res = await fetch(`${base}/address_utxos`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ _addresses: addresses, _extended: true }) });
-      if (!res.ok) throw new Error(`the chain index answered ${res.status}`);
-      const rows = (await res.json()) as { address: string; tx_hash: string; tx_index: number; block_time: number; asset_list: { policy_id: string; asset_name: string | null; quantity: string }[] | null }[];
-      return rows.flatMap((u) => {
-        const amount = (u.asset_list ?? []).filter((a) => a.policy_id + (a.asset_name ?? "") === unit).reduce((n, a) => n + BigInt(a.quantity), 0n);
-        return amount > 0n ? [{ address: u.address, ref: `${u.tx_hash}#${u.tx_index}`, amount, txHash: u.tx_hash, blockTime: u.block_time }] : [];
-      });
+      const found = [];
+      // Fifty at a time: the public index refuses large requests.
+      for (let i = 0; i < addresses.length; i += 50) {
+        const res = await fetch(`${base}/address_utxos`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ _addresses: addresses.slice(i, i + 50), _extended: true }) });
+        if (!res.ok) throw new Error(`the chain index answered ${res.status}`);
+        const rows = (await res.json()) as { address: string; tx_hash: string; tx_index: number; block_time: number; asset_list: { policy_id: string; asset_name: string | null; quantity: string }[] | null }[];
+        for (const u of rows) {
+          const amount = (u.asset_list ?? []).filter((a) => a.policy_id + (a.asset_name ?? "") === unit).reduce((n, a) => n + BigInt(a.quantity), 0n);
+          if (amount > 0n) found.push({ address: u.address, ref: `${u.tx_hash}#${u.tx_index}`, amount, txHash: u.tx_hash, blockTime: u.block_time });
+        }
+      }
+      return found;
     },
   };
 }
@@ -135,8 +143,9 @@ async function collect(deps: WatcherDeps, now: number): Promise<void> {
       // Only what happened since the address was given: no history is replayed.
       const since = Math.floor(Date.parse(hook.createdAt) / 1000) - 60;
       const events: WebhookEvent[] = [];
-      const accounts = await deps.store.listAccounts(hook.wallet, 100);
-      const asked = new Map(accounts.map((a) => [a.order, BigInt(a.amount)]));
+      const accounts = await deps.store.listAccounts(hook.wallet, WATCHED);
+      // An account a checkout page asked for carries no price ("0"), so nothing is called settled for it.
+      const asked = new Map(accounts.filter((a) => a.amount !== "0").map((a) => [a.order, BigInt(a.amount)]));
       const deposits = await deps.chain.deposits(record);
       const inDesk = (order: string) => deposits.filter((d) => d.requestId === order && d.unit === record.asset.unit).reduce((n, d) => n + d.amount, 0n);
       for (const d of deposits) {
@@ -148,7 +157,7 @@ async function collect(deps: WatcherDeps, now: number): Promise<void> {
         const byAddress = new Map(accounts.map((a) => [a.address, a.order]));
         for (const u of await deps.chain.waiting([...byAddress.keys()], record.asset.unit)) {
           if (u.blockTime < since) continue;
-          events.push({ expected: asked.get(byAddress.get(u.address)!)?.toString() ?? null, settled: false, id: `funded:${u.ref}`, type: "account.funded", desk: hook.wallet, order: byAddress.get(u.address) ?? null, amount: u.amount.toString(), unit: record.asset.unit, tx: u.txHash, at: new Date(u.blockTime * 1000).toISOString() });
+          events.push({ expected: asked.get(byAddress.get(u.address)!)?.toString() ?? null, settled: asked.has(byAddress.get(u.address)!) ? false : null, id: `funded:${u.ref}`, type: "account.funded", desk: hook.wallet, order: byAddress.get(u.address) ?? null, amount: u.amount.toString(), unit: record.asset.unit, tx: u.txHash, at: new Date(u.blockTime * 1000).toISOString() });
         }
       }
       for (const e of events) await deps.store.addWebhookEvent(hook.wallet, e.id, JSON.stringify(e), now);

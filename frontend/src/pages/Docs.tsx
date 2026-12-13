@@ -101,6 +101,10 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00`;
           <p>
             Mensa can send your server a signed message (a webhook). Set the address on <Link to="/desk/accounts">Virtual accounts</Link>.
           </p>
+          <h2 className="section-title">Buyers who will not connect a wallet</h2>
+          <p>
+            The checkout window and payment links also offer <b>Send from any wallet instead</b>, which shows an address for that order. Check the amount of a checkout payment before you ship.
+          </p>
           <h2 className="section-title">Or give each order its own address</h2>
           <p>
             Your buyer just sends the money, with no wallet to connect. It can only move into your desk, and Mensa moves it there for you. <Link to="/desk/accounts">Virtual accounts</Link> shows how your server creates one with your desk's secret key.

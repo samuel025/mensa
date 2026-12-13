@@ -28,6 +28,15 @@ The script says where money may go, **not how much an order costs**. It does not
 - Which order a collection pays is decided by the account address the money left, never by the order id in the metadata alone. Anyone can collect, and could write another order's id there; such a transaction settles no order (`noteIsHonest`, used by the app, the webhooks and `npm run verify`).
 - Webhooks carry `expected` and `settled` for orders that have an account, and `account.funded` is never settled.
 
+## Who may ask the server for an address
+
+The address depends only on the desk and the order id, and money there can only reach the desk, so a payer may ask for one with no sign-in:
+
+- **Payment link** (`POST /api/requests/:id/account`): the order is the request's id and the price is the stored request's.
+- **Checkout window** (`POST /api/accounts/checkout`): the link can be edited by anyone, so **no price is stored** (`"0"`). Nothing is called settled for it until the desk, with its key or a signed-in person, creates the same order with a price. At most 300 such addresses per desk.
+
+The server watches a desk's newest 500 accounts.
+
 ## The relayer
 
 With `RELAYER_MNEMONIC` set, the server collects by itself. The relayer is an ordinary wallet holding only ADA for network fees. It has no rights in any script: it can send the same collection anyone can, so whoever holds its key can lose its ADA and nothing else.

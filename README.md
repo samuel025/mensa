@@ -29,7 +29,8 @@ No wallet, no test money, nothing to install.
 **Getting paid**
 - Send a customer a payment link; the request marks itself paid.
 - [Add a checkout button](docs/EMBED.md) to your own website with one script.
-- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, it can only go into your desk, and Mensa moves it there for you. Your server creates them with a secret key that cannot move money.
+- Give each order [its own address](spec/virtual_account.md). The buyer just sends money, it can only go into your desk, and Mensa moves it there for you.
+- Payers without a connected wallet can **send from any wallet** on the payment link and checkout pages. Your server creates them with a secret key that cannot move money.
 - Get [webhooks](docs/WEBHOOKS.md) when money arrives, and a pop-up in the app.
 
 **Running the desk**

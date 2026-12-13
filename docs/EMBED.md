@@ -36,6 +36,10 @@ npm run verify -- <tx> --record desk.json --order ORDER-1042 --amount 25.00
 
 It reads the chain through Koios, not Mensa. Use a new order id for every order and accept each transaction once.
 
+## Paying without connecting a wallet
+
+The checkout window also offers **Send from any wallet instead**: it shows an address for that order, and the window reports `paid` once the money reaches the desk. Anyone can edit a checkout link, so no price is recorded for such an address and its webhooks carry `settled: null`. Check the amount yourself, or create the account first with your secret key ([spec](../spec/virtual_account.md)).
+
 To be told rather than to ask, set up [webhooks](WEBHOOKS.md).
 
 ## Not included yet

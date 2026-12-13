@@ -117,6 +117,8 @@ function progress(invoice: Invoice, desk: Desk, signed: string[]) {
 
 /** A bound on what one desk can make this server store. */
 const MAX_ACCOUNTS = 5000;
+/** Addresses anyone may ask for from a checkout page, so they cannot crowd out a shop's own. */
+const MAX_UNPRICED = 300;
 
 export function createApp(deps: AppDeps) {
   const { store, signatures } = deps;
@@ -201,6 +203,9 @@ export function createApp(deps: AppDeps) {
     if (seg[1] === "session") return;
     if (seg[1] === "desks" && seg[2] === "team") return;
     if ((seg[1] === "invoices" || seg[1] === "proposals") && seg[3] === "approvals") return;
+    // A buyer has no sign-in. These only make an order's address, which money can leave for the desk alone.
+    if (seg[1] === "requests" && seg.length === 4 && seg[3] === "account") return;
+    if (seg[1] === "accounts" && seg.length === 3 && seg[2] === "checkout") return;
     // Creating an account carries a shop's secret key, which its route checks.
     if (seg[1] === "accounts" && seg.length === 2) return;
     // A shop's server manages its webhook with the desk's secret key.
@@ -328,6 +333,25 @@ export function createApp(deps: AppDeps) {
       }
     }
 
+    /** The order's account, made if there is none. `amount` "0" means no price is known. */
+    async function ensureAccount(wallet: string, record: DeploymentRecord, order: string, amount: string) {
+      const existing = await store.getAccount(wallet, order);
+      if (existing) {
+        // A price from the desk or its own stored request replaces "not known".
+        if (existing.amount === "0" && amount !== "0") {
+          await store.setAccountAmount(wallet, order, amount);
+          return { account: { ...existing, amount }, made: false };
+        }
+        return { account: existing, made: false };
+      }
+      const full = amount === "0" ? (await store.countUnpriced(wallet)) >= MAX_UNPRICED : (await store.countAccounts(wallet)) >= MAX_ACCOUNTS;
+      if (full) throw new HttpError(503, "this desk has too many accounts on this server");
+      const address = virtualAccountAddress(loadDeployment(record).desk.config, order, record.networkId);
+      const account = { wallet, order, amount, address, createdAt: new Date(now()).toISOString() };
+      await store.insertAccount(account);
+      return { account, made: true };
+    }
+
     // ------------------------------------------------ payment requests
     if (seg[1] === "requests") {
       if (seg.length === 2 && method === "GET") return ok(await store.listRequests(walletOf(query, body)));
@@ -341,6 +365,14 @@ export function createApp(deps: AppDeps) {
         const r = { id: randomUUID(), wallet: walletOf(query, body), customer, reference, amount, unit: unitOf(body), dueDate, createdAt: new Date(now()).toISOString() };
         await store.insertRequest(r);
         return ok(r, 201);
+      }
+      // The buyer asks for an address to send to. Order and price come from the stored request.
+      if (seg.length === 4 && seg[3] === "account" && method === "POST") {
+        const r = await store.getRequest(seg[2]);
+        const record = r && (await recordOf(r.wallet));
+        if (!r || !record) throw new HttpError(404, "no such payment request");
+        if (r.unit && r.unit !== record.asset.unit) throw new HttpError(400, "sending to an address works for the desk's main currency only");
+        return ok((await ensureAccount(r.wallet, record, r.id, r.amount)).account);
       }
       if (seg.length === 3 && method === "GET") {
         const r = await store.getRequest(seg[2]);
@@ -360,6 +392,15 @@ export function createApp(deps: AppDeps) {
       }
       if (seg.length === 3 && seg[2] === "relayer" && method === "GET") return ok({ address: deps.relayerAddress ?? null });
       if (seg.length === 2 && method === "GET") return ok(await store.listAccounts(walletOf(query, body)));
+      // A checkout link can be edited by anyone, so no price is taken from it.
+      if (seg.length === 3 && seg[2] === "checkout" && method === "POST") {
+        const wallet = walletOf(query, body);
+        const record = wallet ? await recordOf(wallet) : undefined;
+        if (!wallet || !record) throw new HttpError(404, "no desk is published for that wallet");
+        const order = str(body, "order", 60);
+        if (!validOrderId(order)) throw new HttpError(400, "order must be letters, numbers, dots, dashes or underscores");
+        return ok({ address: (await ensureAccount(wallet, record, order, "0")).account.address });
+      }
       if (seg.length === 2 && method === "POST") {
         let wallet = token ? await store.walletOfAccountKey(tokenHash(token)) : undefined;
         if (!wallet && token) {
@@ -375,15 +416,9 @@ export function createApp(deps: AppDeps) {
         const amount = str(body, "amount", 20);
         if (!/^[1-9][0-9]{0,17}$/.test(amount)) throw new HttpError(400, "amount must be a positive whole number of the token's smallest unit");
         const existing = await store.getAccount(wallet, order);
-        if (existing) {
-          if (existing.amount !== amount) throw new HttpError(409, "that order already has an account for a different amount");
-          return ok(existing);
-        }
-        if ((await store.countAccounts(wallet)) >= MAX_ACCOUNTS) throw new HttpError(503, "this desk has too many accounts on this server");
-        const address = virtualAccountAddress(loadDeployment(record).desk.config, order, record.networkId);
-        const account = { wallet, order, amount, address, createdAt: new Date(now()).toISOString() };
-        await store.insertAccount(account);
-        return ok(account, 201);
+        if (existing && existing.amount !== "0" && existing.amount !== amount) throw new HttpError(409, "that order already has an account for a different amount");
+        const { account, made } = await ensureAccount(wallet, record, order, amount);
+        return ok(account, made ? 201 : 200);
       }
     }
 

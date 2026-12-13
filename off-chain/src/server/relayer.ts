@@ -3,7 +3,7 @@ import { KoiosProvider, MeshWallet } from "@meshsdk/core";
 import { buildSweep } from "../deploy/build.js";
 import type { DeploymentRecord } from "../deploy/record.js";
 import type { Store } from "./db.js";
-import type { ChainView } from "./webhooks.js";
+import { type ChainView, WATCHED } from "./webhooks.js";
 
 // The relayer collects for shops: when money waits at an order's address, it
 // sends the collection itself. Its wallet holds only ADA for network fees. It
@@ -59,7 +59,7 @@ export async function relayOnce(deps: RelayerDeps): Promise<string | null> {
     const record = await deps.recordOf(wallet);
     if (!record) continue;
     try {
-      const accounts = await deps.store.listAccounts(wallet, 100);
+      const accounts = await deps.store.listAccounts(wallet, WATCHED);
       const orderAt = new Map(accounts.map((a) => [a.address, a.order]));
       const found = await deps.chain.waiting([...orderAt.keys()], record.asset.unit);
       const held = new Map<string, bigint>();

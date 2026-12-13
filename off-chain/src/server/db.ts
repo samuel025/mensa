@@ -434,6 +434,15 @@ export class Store {
     return r && this.accountOf(r);
   }
 
+  async setAccountAmount(wallet: string, order: string, amount: string): Promise<void> {
+    await this.db.run("UPDATE accounts SET amount = ? WHERE wallet = ? AND order_id = ?", [amount, wallet, order]);
+  }
+
+  /** Accounts a payment page asked for, which carry no price. */
+  async countUnpriced(wallet: string): Promise<number> {
+    return Number((await this.db.all("SELECT COUNT(*) AS n FROM accounts WHERE wallet = ? AND amount = '0'", [wallet]))[0].n);
+  }
+
   async insertAccount(a: Account): Promise<void> {
     await this.db.run("INSERT INTO accounts (wallet, order_id, amount, address, created_at) VALUES (?, ?, ?, ?, ?)", [a.wallet, a.order, a.amount, a.address, a.createdAt]);
   }

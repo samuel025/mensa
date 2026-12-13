@@ -449,9 +449,43 @@ describe("virtual accounts", () => {
     const listed = (await (await fetch(`${base}/api/accounts?wallet=${wallet}`)).json()) as { order: string }[];
     expect(listed.map((a) => a.order).sort()).toEqual(["A-1", "A-2"]);
 
+    // An address a checkout page asked for takes the price the desk's own key gives it.
+    await post(`/api/accounts/checkout?wallet=${wallet}`, { order: "A-9" });
+    expect((await post("/api/accounts", { order: "A-9", amount: "5000000" }, key)).amount).toBe("5000000");
+
     // A new key retires the old one.
     await post("/api/accounts/key", { wallet });
     await expect(post("/api/accounts", { order: "A-3", amount: "1" }, key)).rejects.toThrow("secret key");
     await new Promise<void>((r) => server.close(() => r()));
+  });
+});
+
+describe("sending to an address from a payment page", () => {
+  it("gives a buyer with no sign-in an address, takes no price from a checkout link, and lets the desk set it", async () => {
+    const record = JSON.parse(readFileSync(new URL("../../../deployments/preprod.json", import.meta.url), "utf8"));
+    const store = Store.memory();
+    const wallet = record.wallet.address;
+    await store.insertRequest({ id: "req-1", wallet, customer: "Ada", reference: "INV-7", amount: "9000000", unit: record.asset.unit, dueDate: "2026-12-31", createdAt: new Date(0).toISOString() });
+    const app = createApp({ store, signatures: fake, demoRecord: record, signIn: true });
+    const server = createServer((req, res) => void app(req, res));
+    await new Promise<void>((r) => server.listen(0, r));
+    const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+    const post = async (path: string, body: Record<string, unknown>) => {
+      const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: res.status, ...((await res.json()) as Record<string, string>) };
+    };
+    try {
+      // A payment link: the price is the stored request's, never the caller's.
+      expect(await post("/api/requests/req-1/account", { amount: "1" })).toMatchObject({ status: 200, order: "req-1", amount: "9000000", address: virtualAccountAddress(record.desk.config, "req-1") });
+      // A checkout: an address, and no price recorded.
+      expect(await post(`/api/accounts/checkout?wallet=${wallet}`, { order: "SHOP-1", amount: "1" })).toMatchObject({ status: 200, address: virtualAccountAddress(record.desk.config, "SHOP-1") });
+      expect((await store.getAccount(wallet, "SHOP-1"))?.amount).toBe("0");
+      expect((await post(`/api/accounts/checkout?wallet=${wallet}`, { order: "no spaces" })).status).toBe(400);
+      expect((await post("/api/requests/none/account", {})).status).toBe(404);
+      // Everything else still needs a sign-in or the desk's key.
+      expect((await post("/api/requests", { customer: "x" })).status).toBe(401);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });

@@ -138,11 +138,13 @@ export function AccountsPage({ wallet }: { wallet: Wallet | null }) {
           {list.map((a) => {
             const here = waiting.value?.get(a.address) ?? 0n;
             const got = settled(a.order, BigInt(a.amount), deposits.value ?? []);
-            const status = here > 0n ? `${money(here)} of ${money(BigInt(a.amount))} arrived, not yet collected` : got.paid ? "Paid and in the desk" : got.received > 0n ? `${money(got.received)} in the desk so far` : "Waiting for the buyer";
+            // No price: a checkout page asked for this address, and the shop knows what the order costs.
+            const priced = a.amount !== "0";
+            const status = here > 0n ? `${money(here)}${priced ? ` of ${money(BigInt(a.amount))}` : ""} arrived, not yet collected` : !priced ? (got.received > 0n ? `${money(got.received)} in the desk` : "Waiting for the buyer") : got.paid ? "Paid and in the desk" : got.received > 0n ? `${money(got.received)} in the desk so far` : "Waiting for the buyer";
             return (
               <div key={a.order} style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", padding: "12px 0", borderBottom: "1px solid var(--line, #eee)" }}>
                 <span style={{ minWidth: 0 }}>
-                  <b>{a.order}</b> · {money(BigInt(a.amount))}
+                  <b>{a.order}</b> · {a.amount === "0" ? "from checkout" : money(BigInt(a.amount))}
                   <span className="help mono" style={{ display: "block" }}>{short(a.address, 16, 8)}</span>
                   <span className="help" style={{ display: "block" }}>{status}</span>
                 </span>

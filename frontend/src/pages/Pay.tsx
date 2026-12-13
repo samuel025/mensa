@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Loading, Notice } from "../components/bits";
+import { Transfer } from "../components/Transfer";
 import { Arrow, Reveal } from "../components/ui";
 import { api } from "../lib/api";
 import { friendlyError } from "../lib/applyChange";
@@ -94,8 +95,11 @@ export function PayPage({ id, wallet }: { id: string; wallet: Wallet | null }) {
                     </button>
                   </div>
                   <p className="help">
-                    Pay only with this button. Sending money to the desk's address from your wallet directly would leave it stuck. Your wallet shows exactly what you sign: the amount above, plus a small network fee{collection ? " and about 1.2 test ADA" : ""}.
+                    Never send to the desk's own address: it would be stuck there. Your wallet shows exactly what you sign: the amount above, plus a small network fee{collection ? " and about 1.2 test ADA" : ""}.
                   </p>
+                  {deployment && currency.unit === deployment.asset.unit && amount >= 1_000_000n && (
+                    <Transfer amount={amount - (state?.received ?? 0n)} getAddress={() => api.requestAccount(r.id)} onOpen={() => void deposits.reload()} />
+                  )}
                 </>
               )}
             </div>
