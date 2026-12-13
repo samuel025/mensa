@@ -6,6 +6,7 @@ import { BlockfrostProvider, KoiosProvider, MeshTxBuilder, MeshWallet, TxBuilder
 
 type Provider = BlockfrostProvider | KoiosProvider;
 
+import { BUSINESS_PLAN } from "../plan.js";
 import { buildDeposit, buildPayment } from "./build.js";
 import { runDeploy, waitForTx, type Account, type DeployState } from "./deploy.js";
 import { currenciesOf, type DeploymentRecord } from "./record.js";
@@ -117,6 +118,8 @@ async function deploy() {
   const acc = await accounts(p);
   const asset = process.env.PAYMENT_ASSET?.trim(); // "policyId.assetNameHex", otherwise a mock token is minted
   const second = process.env.SECOND_CURRENCY?.trim();
+  // PLAN=business makes a desk on the Business plan: the lower fee and a monthly charge.
+  const business = process.env.PLAN?.trim() === "business";
   const state: DeployState = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as DeployState) : {};
   const record = await runDeploy({
     network: "preprod",
@@ -146,7 +149,8 @@ async function deploy() {
       tokenCapIntervalMs: 24 * 3_600_000,
       adaCapLovelace: 50_000_000,
       maxFeeLovelace: 3_000_000,
-      feeBps: 50,
+      feeBps: business ? BUSINESS_PLAN.feeBps : 50,
+      ...(business ? { monthly: { ...BUSINESS_PLAN.monthly } } : {}),
       applyDelayMs: 3_600_000,
       // A mock token is minted in any amount; an existing one is limited to what the admin holds (DEPOSIT_USDCX).
       depositUnits: Math.round(Number(process.env.DEPOSIT_USDCX ?? (asset ? 0 : 1_000)) * 1_000_000),
@@ -169,7 +173,7 @@ async function deploy() {
   console.log(`VITE_WALLET_ADDRESS=${record.wallet.address}`);
   console.log(`VITE_TREASURY_ADDRESS=${record.roles.treasury.address}`);
   console.log(`VITE_ASSET_UNIT=${record.asset.unit}`);
-  console.log("VITE_FEE_BPS=50");
+  console.log(`VITE_FEE_BPS=${record.desk.config.feeBps}`);
 }
 
 // Pays a supplier from the deployed desk, built from the record alone and signed

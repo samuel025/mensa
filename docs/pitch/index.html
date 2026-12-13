@@ -38,6 +38,7 @@ table{border-collapse:collapse;width:100%;font-size:20px}
 th{font-family:"Chivo Mono",monospace;font-weight:400;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--slate);text-align:left;padding:0 14px 10px 0}
 td{padding:13px 14px 13px 0;border-top:1px solid var(--steel);font-weight:500}
 td.n,th.n{text-align:right}
+.tight{font-size:18px}.tight td{padding:9px 14px 9px 0}
 .mono{font-family:"Chivo Mono",monospace;font-size:15px}
 .tag{display:inline-block;font-family:"Chivo Mono",monospace;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--volt);color:var(--ink);margin-left:10px;vertical-align:middle}
 .tag.no{background:#fde4e4;color:#8a1f24}
@@ -88,7 +89,7 @@ li{margin-bottom:6px}
     <div class="card"><h3>Asset allow-list</h3><p>Only the approved stablecoin moves.</p></div>
     <div class="card"><h3>Spending cap per period</h3><p>500 USDCx a day on the demo desk. <b>New.</b></p></div>
     <div class="card"><h3>Network-fee ceiling</h3><p>Bounds what a payment can burn in fees.</p></div>
-    <div class="card aq"><h3>0.5% treasury fee</h3><p>Paid to Mensa on every payout, by script. <b>New.</b></p></div>
+    <div class="card aq"><h3>Treasury fee</h3><p>Paid to Mensa by script: 0.5%, or 0.1% plus a monthly charge. <b>New.</b></p></div>
   </div>
   <div class="foot"><span>Built on the ContractsLibrary Smart Wallet (Apache-2.0)</span><span>3</span></div>
 </section>
@@ -127,45 +128,41 @@ li{margin-bottom:6px}
 <!-- 6 -->
 <section class="slide dark">
   <div class="eyebrow">Business model</div>
-  <h2>We earn on every payment, and the chain collects it.</h2>
+  <h2>Two plans, and the chain collects both.</h2>
   <div class="grid g2" style="margin-top:6px">
-    <div>
-      <div class="big" style="color:var(--aqua)">0.5%</div>
-      <p style="margin-top:14px">of every supplier payout goes to the Mensa treasury. It is a rule of the desk, written in the <span class="mono">treasury_fee</span> validator: a payment without the fee does not validate.</p>
-    </div>
-    <div>
-      <ul>
-        <li>No invoicing and no collections: revenue arrives inside the payment.</li>
-        <li>Scales with volume, not seats: we earn when customers get value.</li>
-        <li>Proven on preprod: a payment with the fee left out was refused by the chain.</li>
-      </ul>
-    </div>
+    <div class="card"><div class="big" style="color:var(--aqua)">0.5%</div><h3 style="margin-top:14px">Starter</h3><p>of every supplier payment. No subscription: a small team pays only when it pays someone.</p></div>
+    <div class="card"><div class="big" style="color:var(--aqua)">0.1% + $149</div><h3 style="margin-top:14px">Business</h3><p>of every payment, plus 149 USDCx with the first payment in each 30 days. A month with no payments is free.</p></div>
   </div>
+  <p style="margin-top:30px">Each is a rule of the desk, written in a validator: <span class="mono">treasury_fee</span> or <span class="mono">plan_fee</span>. A payment that leaves the fee out does not validate.</p>
+  <p class="muted" style="font-size:19px">No invoicing, no collections and no billing system: revenue arrives inside the payment.</p>
   <div class="foot"><span>Mensa</span><span>6</span></div>
 </section>
 
 <!-- 7 -->
 <section class="slide">
   <div class="eyebrow">Unit economics · illustrative, not a forecast</div>
-  <h2>What the fee looks like per payment and per year.</h2>
+  <h2>Cheap to start, cheaper as you grow.</h2>
   <div class="grid g2" style="gap:48px">
     <div>
       <table>
-        <tr><th>Invoice</th><th class="n">Fee to Mensa</th><th class="n">Network fee*</th></tr>
-        <tr><td>$500</td><td class="n">$2.50</td><td class="n">≈ 0.85 ₳</td></tr>
-        <tr><td>$10,000</td><td class="n">$50</td><td class="n">≈ 0.85 ₳</td></tr>
-        <tr><td>$250,000</td><td class="n">$1,250</td><td class="n">≈ 0.85 ₳</td></tr>
+        <tr><th>Paid out a month</th><th class="n">Starter</th><th class="n">Business</th></tr>
+        <tr><td>$10,000</td><td class="n"><b>$50</b></td><td class="n">$159</td></tr>
+        <tr><td>$37,250</td><td class="n">$186</td><td class="n">$186</td></tr>
+        <tr><td>$120,000</td><td class="n">$600</td><td class="n"><b>$269</b></td></tr>
+        <tr><td>$1,000,000</td><td class="n">$5,000</td><td class="n"><b>$1,149</b></td></tr>
       </table>
-      <p style="font-size:15px;color:var(--slate);margin-top:14px">*Measured on preprod: 0.849929 ₳ for a full six-rule payment. Paid by the approver building it, not by Mensa.</p>
+      <p style="font-size:15px;color:var(--slate);margin-top:14px">The network fee, about 0.85 ₳ per payment on preprod, is paid by the approver building it, not by Mensa.</p>
     </div>
     <div>
       <table>
-        <tr><th>Scenario</th><th class="n">Payout / month</th><th class="n">Revenue / year</th></tr>
-        <tr><td>20 desks × $50k</td><td class="n">$1M</td><td class="n">$60k</td></tr>
-        <tr><td>200 desks × $100k</td><td class="n">$20M</td><td class="n">$1.2M</td></tr>
-        <tr><td>1,000 desks × $150k</td><td class="n">$150M</td><td class="n">$9M</td></tr>
+        <tr><th>100 desks, $4M a month</th><th class="n">Revenue / month</th></tr>
+        <tr><td>80 Starter × $20k</td><td class="n">$8,000</td></tr>
+        <tr><td>20 Business × $120k</td><td class="n">$5,380</td></tr>
+        <tr><td><b>Built today</b> (about $160k a year)</td><td class="n"><b>$13,380</b></td></tr>
+        <tr><td>Cash-out share, proposed</td><td class="n">$3,600</td></tr>
+        <tr><td>With cash-out (about $204k a year)</td><td class="n">$16,980</td></tr>
       </table>
-      <p style="font-size:15px;color:var(--slate);margin-top:14px">Revenue = payout × 0.5% × 12. The desk counts and sizes are our assumptions to show the arithmetic.</p>
+      <p style="font-size:15px;color:var(--slate);margin-top:14px">The desk counts and sizes are our assumptions. Cash-out assumes 30% of the money is converted and a partner shares 0.3% with us. $4M a month is ambitious: all stablecoins on Cardano total about $56M (DefiLlama, 13 December 2026).</p>
     </div>
   </div>
   <div class="foot"><span>Mensa</span><span>7</span></div>
@@ -173,15 +170,15 @@ li{margin-bottom:6px}
 
 <!-- 8 -->
 <section class="slide">
-  <div class="eyebrow">Pricing · proposed</div>
-  <h2>One rule, priced for different customers.</h2>
+  <div class="eyebrow">Pricing</div>
+  <h2>Earn from the payment first, then from getting it home.</h2>
   <div class="grid g3">
-    <div class="card"><h3>Standard</h3><p><b>0.5% of payouts.</b> No subscription. Self-serve desk, hosted signature service and audit page included.</p></div>
-    <div class="card"><h3>Volume</h3><p><b>Lower rate, agreed up front</b>, for example 0.25 to 0.4%. The rate is a parameter of that desk's fee script, so it is fixed on chain when the desk is created.</p></div>
-    <div class="card"><h3>Managed</h3><p><b>Fee plus a monthly retainer</b> for support, accounting exports, custom rules, and a dedicated backend.</p></div>
+    <div class="card"><h3>Starter<span class="tag">built</span></h3><p><b>0.5% of payments.</b> Self-serve desk, hosted signature service and audit page.</p></div>
+    <div class="card"><h3>Business<span class="tag">built</span></h3><p><b>0.1% and $149 a month.</b> For larger teams. Accounting export, supplier records and priority support are to be added to it.</p></div>
+    <div class="card"><h3>Cash-out<span class="tag no">proposed</span></h3><p><b>A share of the conversion fee.</b> A licensed partner turns a supplier's stablecoins into naira, cedi and so on.</p></div>
   </div>
-  <p style="margin-top:30px">What else it costs the customer: the network fee, about 4 ₳ sent along with each payment (Cardano requires some ADA with every output), and a one-time setup of about 125 test ₳, of which about 97 is a deposit they get back by closing the desk.</p>
-  <p class="muted" style="font-size:17px">These tiers are a proposal. Only the Standard 0.5% fee is built and deployed today.</p>
+  <p style="margin-top:28px;font-size:20px">For comparison, checked 13 December 2026: Request Finance charges $50 to $600 a month, with approval workflows from $300; Safe Pro starts at €189 a month. Free multisig wallets exist too, such as Mesh Multisig on Cardano. We charge for the payment desk around the approvals.</p>
+  <p class="muted" style="font-size:16px">The customer also pays the network fee, about 4 ₳ sent along with each payment, and a setup of about 125 test ₳, of which about 97 is a deposit they get back by closing the desk.</p>
   <div class="foot"><span>Mensa</span><span>8</span></div>
 </section>
 
@@ -210,7 +207,7 @@ li{margin-bottom:6px}
         <li><b>Distribution:</b> open source and self-serve. A desk is set up from the app by answering five questions and signing.</li>
       </ul>
     </div>
-    <div class="card"><h3>Roadmap</h3><p style="margin-bottom:8px">1. Real USDCx on mainnet, independent audit of the two new validators.</p><p style="margin-bottom:8px">2. Accounting export and supplier records.</p><p>3. Approval rules that depend on the amount; the Volume and Managed tiers.</p></div>
+    <div class="card"><h3>Roadmap</h3><p style="margin-bottom:8px">1. Real USDCx on mainnet, independent audit of the three new validators.</p><p style="margin-bottom:8px">2. Accounting export and supplier records.</p><p>3. Approval rules that depend on the amount; cash-out to local currency through a licensed partner.</p></div>
   </div>
   <div class="foot"><span>Mensa</span><span>10</span></div>
 </section>
@@ -221,22 +218,24 @@ li{margin-bottom:6px}
   <h2>What exists today, and what does not.</h2>
   <div class="grid g2" style="gap:36px">
     <div>
-      <table>
+      <table class="tight">
         <tr><td>Desk live on preprod, paid by two approvers with a real browser wallet<span class="tag">done</span></td></tr>
         <tr><td>Fee-less and unlisted-supplier payments refused<span class="tag">done</span></td></tr>
+        <tr><td>Business plan enforced on chain, paid on preprod<span class="tag">done</span></td></tr>
         <tr><td>Batch payment, shared administrator and team change run on preprod with stand-in wallets<span class="tag">done</span></td></tr>
         <tr><td>Supplier, limit, pause, batch and sign-in signed with a real browser wallet<span class="tag">done</span></td></tr>
         <tr><td>Anyone can check a payment from the chain alone<span class="tag">done</span></td></tr>
         <tr><td>Withdraw everything and close a desk, run on preprod with a stand-in wallet<span class="tag">done</span></td></tr>
-        <tr><td>61 tests for our two new validators · 109 off-chain tests incl. devnet · 12 web app tests</td></tr>
+        <tr><td>79 tests for our three new validators · 114 off-chain tests incl. devnet · 12 web app tests</td></tr>
       </table>
     </div>
     <div>
-      <table>
+      <table class="tight">
         <tr><td>Real USDCx (our desks hold a mock token)<span class="tag no">not yet</span></td></tr>
         <tr><td>Mainnet deployment and a third-party audit<span class="tag no">not yet</span></td></tr>
         
         <tr><td>Open source means a customer could fork and set the fee to 0. The fee pays for the hosted service, the audit page and support.</td></tr>
+        <tr><td>Cash-out to local currency (needs a licensed partner)<span class="tag no">not yet</span></td></tr>
       </table>
     </div>
   </div>

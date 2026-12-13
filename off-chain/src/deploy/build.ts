@@ -30,7 +30,7 @@ export function readDeskState(desk: Desk, walletUtxo: UTxO): DeskState {
   const further = [];
   for (let i = 1; desk.hashes[currencyRuleKeys(i).tokenCap]; i++) further.push(stateOf(desk.hashes[currencyRuleKeys(i).tokenCap]));
   if (further.length > 0) state.more = further;
-  if (desk.config.monthly) {
+  if (desk.config?.monthly) {
     const paidUntil = spenders.find((e) => e.k.bytes === desk.hashes.treasuryFee)?.v.fields?.[0]?.int;
     if (paidUntil === undefined) throw new Error("the wallet datum has no monthly charge state");
     state.plan = { paidUntil: Number(paidUntil) };

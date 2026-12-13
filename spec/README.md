@@ -27,7 +27,8 @@ against: if the code and the spec disagree, one of them is wrong.
 ## Index
 
 - [`asset_spending_period_limit`](asset_spending_period_limit.md): per-period cap on a native asset.
-- [`treasury_fee`](treasury_fee.md): the 0.5% fee as a wallet rule.
+- [`treasury_fee`](treasury_fee.md): the 0.5% fee of a Starter desk, as a wallet rule.
+- [`plan_fee`](plan_fee.md): the Business plan's 0.1% and monthly charge, in its place.
 - Administrator: the credential that may run the wallet's `UpdatePermissions` and `Close` and the Settings contract's propose and apply. It is either one key, or a **shared administrator**: the native script `any [ all [sig creator, before setupEndsSlot], atLeast threshold [sig admin...] ]` with a threshold of at least 2. The library's `is_authorized` accepts a script credential that appears in the transaction's withdrawals, so each administrator action carries a zero-ADA withdrawal from the script's reward account (registered once, at creation) and the signatures of the people signing. No contract changes; a single-key desk builds exactly the same scripts as before.
   - The creator branch exists because creating a desk needs the administrator's authority before anyone else has signed. It only validates transactions whose validity ends by `setupEndsSlot` (two hours after creation), so it can never be used again after that. Until then the creator can act alone, and anyone relying on the desk should treat it as shared only once the slot has passed.
   - The desk's stored scripts (the refundable deposit) sit at the same script, so taking them back needs the same people.

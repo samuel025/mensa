@@ -1,6 +1,6 @@
 # Mensa
 
-A stablecoin payment desk for organisations on Cardano. Suppliers are paid in USDCx from a smart wallet whose rules are enforced by the wallet's own scripts: M-of-N approvals, a supplier allow-list, an asset allow-list, a spending cap per period, a 0.5% fee to a treasury, and a ceiling on the network fee. A payment that breaks one of these is an invalid transaction, not a request someone can approve by mistake.
+A stablecoin payment desk for organisations on Cardano. Suppliers are paid in USDCx from a smart wallet whose rules are enforced by the wallet's own scripts: M-of-N approvals, a supplier allow-list, an asset allow-list, a spending cap per period, a fee to a treasury (0.5% on the Starter plan; 0.1% and a monthly charge on Business), and a ceiling on the network fee. A payment that breaks one of these is an invalid transaction, not a request someone can approve by mistake.
 
 **Try it:** https://mensapay.vercel.app. No wallet needed to look around: the [public treasury](https://mensapay.vercel.app/#/treasury) shows the live preprod desk, and [Proof of payment](https://mensapay.vercel.app/#/verify?tx=985fa9b410118737e1e6a3ca8225b83d5baae5fed40e463befa3cb665e2d1173) checks a real payment from the chain alone. Approving or sending a payment needs a CIP-30 wallet on preprod and the desk's approver keys. The first load can take up to a minute while the backend wakes (see [`docs/DEPLOY.md`](docs/DEPLOY.md)).
 
@@ -50,6 +50,7 @@ Mensa is built on the [ContractsLibrary](https://github.com/input-output-hk/cont
 | Adding and removing approvers and changing how many must agree, announced on chain and applied after the desk's delay | New (`deploy/team.ts`, the Team page; the library's Settings contract provides the delay) |
 | Amounts also shown in the reader's own currency (an estimate for reading; nothing signed or enforced uses it) | New (`frontend/src/lib/fx.ts`, `components/Local.tsx`) |
 | Wallet sign-in: the backend takes changes to a desk only from that desk's own people | New (`server/auth.ts`, `frontend/src/lib/session.ts`) |
+| `plan_fee`: the Business plan's percentage and monthly charge | New (`plan_fee.ak`, `planFee.ts`) |
 | Two currencies in one desk, each with its own daily limit and fee rule | New (`desk.ts`; the cap and fee scripts above, applied a second time) |
 
 The `docs/DECISIONS.md` log records each design choice with its reason.
@@ -79,7 +80,8 @@ The backend stores invoices and merges signatures, and takes changes only from a
 | Supplier allow-list | full recipient allow-list script | Output to an unlisted address |
 | Asset allow-list | asset allow-list script | Any other token leaves the wallet |
 | Spending cap per period | `asset_spending_period_limit` | Period total over the cap, or a falsified total |
-| Treasury fee (0.5%) | `treasury_fee` script (new) | No fee output, or below 0.5% of the payment |
+| Treasury fee, Starter (0.5%) | `treasury_fee` script (new) | No fee output, or below 0.5% of the payment |
+| Treasury fee, Business (0.1% + 149 a month) | `plan_fee` script (new), in place of the line above | Below 0.1%, or the first payment in 30 days without the 149 |
 | Network fee ceiling | `fee_cap` script | Transaction fee above the limit |
 
 A desk may hold **two currencies**, chosen when it is made: the cap and fee scripts are listed once for each, and the asset list names both. An invoice or payment request names its currency, a payment moves one of them, and each has its own daily limit. There is no exchange rate and no combined total.
@@ -126,9 +128,15 @@ A running devnet overrides the provider settings above. The deployment record is
 
 ## Business model and pitch
 
-Mensa earns a **0.5% fee on every supplier payout**, paid to the treasury address by the `treasury_fee` script: a payment without it does not validate (a no-fee payment was refused on preprod, see the table below). Rates can differ per desk because the fee is a parameter of that desk's script. The slides, with the features, the unit economics and the honest list of what is and is not built, are in [`docs/pitch/Mensa-pitch.pdf`](docs/pitch/Mensa-pitch.pdf) (source: [`docs/pitch/index.html`](docs/pitch/index.html)).
+| Plan | What the customer pays | State |
+|---|---|---|
+| Starter | 0.5% of every supplier payment, no subscription | Built, enforced by `treasury_fee` |
+| Business | 0.1% of every payment, plus 149 USDCx with the first payment in each 30 days | Built, enforced by [`plan_fee`](spec/plan_fee.md) |
+| Cash-out to local currency | A share of the conversion fee of a licensed partner | Proposed: not built, no partner yet |
 
-The revenue figures in the deck are illustrative arithmetic, not forecasts, and the pricing tiers other than the 0.5% standard fee are a proposal. Because the code is open source, a customer could deploy a desk with a lower fee; the fee pays for the hosted service, audit page and support.
+Business is cheaper than Starter above about 37,250 USDCx a month. There is no billing system: the chain collects both plans' fees inside the payments themselves, and a month with no payments costs nothing. The plan is chosen when a desk is made. One currency only on Business.
+
+The slides, with the features, the unit economics and the list of what is and is not built, are in [`docs/pitch/Mensa-pitch.pdf`](docs/pitch/Mensa-pitch.pdf) (source: [`docs/pitch/index.html`](docs/pitch/index.html)). The revenue figures there are illustrative arithmetic, not forecasts. Because the code is open source, a customer could deploy a desk with other rates; the fee pays for the hosted service, audit page and support.
 
 ## Deploy to preprod
 
@@ -190,6 +198,18 @@ Both accepted payments above, and the earlier desk's payments, pass the independ
 
 A refused payment is rejected when the transaction's scripts are evaluated, before it is submitted, so it has no transaction hash. The refusal is the script failing, and the error names the script's hash. Run them yourself with `npm run preprod:pay accept|nofee|stranger` in `off-chain/` (it needs the git-ignored deploy keys, so it only works on the deployer's machine). The receipts of these payments hash the invoice ID, standing in for an invoice file.
 
+### A desk on the Business plan
+
+Made with `DESK=business PLAN=business npm run preprod:deploy`; the record is `deployments/preprod-business.json`. Wallet: `addr_test1wz2j6qhe0pklvdqtj2fjxcfqalsa27vthhzhyv9e4y6jk7sl4tqvl`. The token is a mock of ours.
+
+| What was tried | Result | Transaction |
+|---|---|---|
+| First payment of the month, 100 USDCx | **Accepted.** Fee 149.10: 0.1% plus the monthly 149 | `ea2a4a929db1434de7ff618961881a42129fafc84126736d9230178128f30343` |
+| A second payment, 20 USDCx | **Accepted.** Fee 0.02 | `a20093c148602e099dcce1186cc2533bbbcda79c8bc5ddfff4c29f78170adef3` |
+| 20 USDCx with the percentage left out | **Refused** by `plan_fee` before submission, so there is no transaction | none |
+
+Both accepted payments pass the independent verifier: `npm run verify -- <transaction id> --record ../deployments/preprod-business.json`.
+
 ### A second desk with two currencies
 
 Made with the same code from the command line (`DESK=two-currencies SECOND_CURRENCY=tEUR npm run preprod:deploy`); the record is `deployments/preprod-two-currencies.json`. It holds the mock USDCx and a second mock token, **tEUR** (policy `93014c7195e82f9aad1aaf9910930f65327f2766b297c4d30e91be38`, asset name `74455552`), each with its own daily limit and fee rule. Both tokens are ours and have no value. [Its public page](https://mensapay.vercel.app/#/treasury?d=addr_test1wqseeu9lxpljsg54v6mxxnsxf6uprxy2qjy9kxfyxcp7mucl9pcpv).
@@ -207,7 +227,8 @@ The three accepted transactions pass the independent verifier: `npm run verify -
 
 ## Status
 
-- Works and tested: the cap and fee scripts (61 Aiken tests; 66 with the five from the template), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
+- Done: the Business plan. `plan_fee` requires 0.1% of each payment and, with the first payment in each 30 days, 149 USDCx more. Tested with 18 Aiken tests, on a devnet (a payment claiming the month was already paid is refused) and on preprod (see below). The new-desk form offers the plan. In a browser on preprod with a stand-in wallet, a desk was created on it and paid from twice; the first payment took the month's charge and the second did not. Not yet signed with a real browser wallet.
+- Works and tested: the cap and fee scripts (79 Aiken tests; 84 with the five from the template), the full desk on a devnet (approved payment with the treasury fee, over-budget, unlisted-supplier, one-signature, no-fee and short-fee rejections), the backend with real witnesses, the audit lookup, the decoder, the web app against the real backend.
 - Done in the app: an approver connects a wallet on the invoice screen and builds the payment there. The desk's six rules are evaluated first, so a payment they refuse never reaches the approvers. The page then decodes the transaction itself and checks it against the invoice before it enables signing. Start it all with `just -f frontend/Justfile preprod`.
 - Verified with a real wallet: connecting a browser wallet, building the payment, signing as two different approvers, submitting, and finding it again on the audit page. That was done on the previous desk (the 25 USDCx payment) and again on the current one (`INV-001`, 100 USDCx); the current desk's other two payments were made from the command-line tool.
 - Done: a public treasury page (`#/treasury`, no wallet needed). It reads the rules in force from the wallet's datum on the network, lists the desk's payments from its transactions, shows spending by day against the limit, and lists policy changes with the transaction that published each new rule. Payments the rules refuse leave nothing on the network, so they cannot be listed.
@@ -240,7 +261,8 @@ Written up in more detail in [`docs/SECURITY.md`](docs/SECURITY.md). What this d
 - **A receipt proves a payment matches a file**, not that goods were delivered or the invoice was honest.
 - **Two currencies at most, fixed when the desk is made.** An existing desk cannot gain one. Both are assumed to have six decimal places, as stablecoins do. Each extra currency adds about 30 test ADA to the cost of making a desk.
 - **The token is a mock USDCx** on preprod, and the ContractsLibrary release used is a preview. Our new scripts have had no independent audit.
-- **The administrator can take all the money out.** Closing a desk runs none of the payment rules: no approver signs, and neither the daily limit nor the 0.5% fee applies, so a desk could be emptied this way to avoid the fee (at the price of making a new desk). This comes from the wallet contract's `Close` action. Use a shared administrator so that no one person can do it.
+- **The Business plan's charge has a floor on chain, not a ceiling.** The wallet refuses too little; a payment that includes the 149 inside a paid month is valid if the approvers sign it (their screen shows the charge). Periods are 30 days from the payment that bought them, not calendar months.
+- **The administrator can take all the money out.** Closing a desk runs none of the payment rules: no approver signs, and neither the daily limit nor any fee applies, so a desk could be emptied this way to avoid the fee (at the price of making a new desk). This comes from the wallet contract's `Close` action. Use a shared administrator so that no one person can do it.
 - **A new desk needs about 100 test ADA of deposit.** The desk's seven scripts are stored as reference outputs at a script address that only the administrator's key can spend from (the native script "signed by the administrator"). Wallets do not watch script addresses, so a stray spend cannot take them, and the administrator can take the ADA back on purpose from Settings ("Withdraw everything and close"), which first sends whatever the desk holds to the administrator and ends the desk. The money that is not returned is the network fees and small minimums, about 6 ADA, and the deposits for scripts that an earlier supplier or limit change replaced, which stay at the script address. The deposit is inherent: each desk's scripts are built from its own parameters, so desks cannot share storage. A desk made before this change (the second-desk row in "Live on preprod") keeps its scripts at an address nobody can spend from, so its deposit is gone for good. Recovery is tested on the devnet; the deposit step has also been run on preprod with a real browser wallet.
 - **Data survives restarts only with a Postgres database.** Set `DATABASE_URL` (for example a free Neon database) on the server and everything is kept: desks, names, requests and payments in progress. Without it the server writes to a file that hosts like Render's free tier clear on every restart; then a desk made in the app is put back automatically the next time its owner opens the app, but payments in progress and requests are lost. Our hosted server uses a Neon database. Both engines are tested with the same checks (Postgres against an in-process copy).
 - **The server that publishes desks is a convenience, not an authority.** It checks that a published record is consistent with itself, not that the desk exists; the app reads the chain before trusting a desk (it shows a desk as live only when the wallet's datum lists the record's script hashes). It has no passwords or accounts: to change anything you sign a one-time message with your wallet, and the server takes changes to a desk only from that desk's administrators and approvers. Reading is open to anyone who knows the desk's wallet address, including saved names, requests and payments in progress.

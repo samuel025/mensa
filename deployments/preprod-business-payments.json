@@ -1,0 +1,20 @@
+[
+  {
+    "at": "2026-12-13T08:49:45.279Z",
+    "invoiceId": "INV-PREPROD-ACCEPT-mxllpq7l",
+    "supplier": "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds",
+    "currency": "USDCx",
+    "amount": 100,
+    "fee": 149.1,
+    "txHash": "ea2a4a929db1434de7ff618961881a42129fafc84126736d9230178128f30343"
+  },
+  {
+    "at": "2026-12-13T08:50:56.711Z",
+    "invoiceId": "INV-PREPROD-ACCEPT-mxllt3x9",
+    "supplier": "addr_test1qzxsgza332jwm8khv0smdwganqe73uqnqnfyx0weqc96uc7y3kft7yp5as545yek67wjkf59xmfh43kl4hnl38gkyyyq9e9mds",
+    "currency": "USDCx",
+    "amount": 20,
+    "fee": 0.02,
+    "txHash": "a20093c148602e099dcce1186cc2533bbbcda79c8bc5ddfff4c29f78170adef3"
+  }
+]
