@@ -16,7 +16,6 @@ export type Step = { label: string; state: "todo" | "doing" | "done" | "failed";
 export const CHANGE_STEPS = [
   "Prepare the change",
   "Approve in your wallet (1 of 2)",
-  "Wait for the network",
   "Approve in your wallet (2 of 2)",
   "Wait for the network",
   "Save the new settings",
@@ -102,48 +101,64 @@ export async function applyRulesChange(opts: { wallet: Wallet; live: LiveDesk; c
       throw e;
     }
   }
+  const { coinsAfter, declined } = await import("@mensa/deploy/chained");
+  const send = async (tx: string) => wallet.api.submitTx(await mesh.addWitnesses(tx, await wallet.api.signTx(tx, true)));
+  let swapHash: string | null = null;
   try {
     mark(0, "doing");
-    const input = { record, build, admin: await admin(), ...change };
+    const paying = await admin();
+    const input = { record, build, admin: paying, ...change };
     const planned = swapped ? null : await lib.buildRulesChange({ ...input, provider });
     mark(0, "done", swapped ? "already done, continuing" : undefined);
 
     at = 1;
     if (planned) {
       mark(1, "doing", "check your wallet");
-      const witness = await wallet.api.signTx(planned.tx, true);
-      const hash = await wallet.api.submitTx(await mesh.addWitnesses(planned.tx, witness));
-      mark(1, "done", short(hash, 10, 6));
-      at = 2;
-      mark(2, "doing");
-      await waitFor(hash);
-      mark(2, "done");
+      swapHash = await send(planned.tx);
+      mark(1, "done", short(swapHash, 10, 6));
     } else {
       mark(1, "done", "skipped");
-      mark(2, "done", "skipped");
     }
 
+    // The second transaction publishes the new scripts. It is built from the change
+    // of the first, so both can be signed one after the other.
+    at = 2;
+    mark(2, "doing", "check your wallet");
+    const publish = async (utxos: typeof paying.utxos) => {
+      const refs = await lib.buildRulesReferences({ ...input, admin: { address: paying.address, utxos } });
+      return { changed: refs.changed, hash: await send(refs.tx) };
+    };
+    let published;
+    try {
+      published = await publish(planned ? coinsAfter(paying.utxos, planned.tx, paying.address) : paying.utxos);
+    } catch (e) {
+      // A wallet that will not sign against unconfirmed money: wait, then ask again.
+      if (!swapHash || declined(e)) throw e;
+      mark(2, "doing", "waiting for the first step, then your wallet will ask again");
+      await waitFor(swapHash);
+      published = await publish((await admin()).utxos);
+    }
+    mark(2, "done", short(published.hash, 10, 6));
+
     at = 3;
-    mark(3, "doing", "check your wallet");
-    const refs = await lib.buildRulesReferences({ ...input, admin: await admin() });
-    const refWitness = await wallet.api.signTx(refs.tx, true);
-    const refHash = await wallet.api.submitTx(await mesh.addWitnesses(refs.tx, refWitness));
-    mark(3, "done", short(refHash, 10, 6));
+    mark(3, "doing");
+    if (swapHash) await waitFor(swapHash);
+    await waitFor(published.hash);
+    mark(3, "done");
+
     at = 4;
     mark(4, "doing");
-    await waitFor(refHash);
-    mark(4, "done");
-
-    at = 5;
-    mark(5, "doing");
-    const outs = await lib.findReferenceOutputs(provider, refHash, record, refs.changed.length);
-    const version = lib.versionAfter(record, change, refs.changed, outs);
+    const outs = await lib.findReferenceOutputs(provider, published.hash, record, published.changed.length);
+    const version = lib.versionAfter(record, change, published.changed, outs);
     await api.addDeskVersion(version);
     // Other screens share a short-lived read of the desk; make them see the new one.
     await (await import("./liveDesk")).loadLiveDeskCached(true).catch(() => undefined);
-    mark(5, "done");
+    mark(4, "done");
     return "applied";
   } catch (e) {
+    // If the first step went out, let it arrive before handing back, so that
+    // saving again carries on from it instead of sending it twice.
+    if (swapHash) await waitFor(swapHash).catch(() => undefined);
     mark(at, "failed", e instanceof Error ? e.message.slice(0, 200) : "failed");
     throw e;
   }

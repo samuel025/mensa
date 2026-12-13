@@ -8,6 +8,7 @@ import {
   smartWalletScriptAddress,
   walletConfigToData,
 } from "@contracts-library/meshjs";
+import { coinsAfter, declined } from "./chained.js";
 import {
   type Asset,
   certificate,
@@ -323,16 +324,47 @@ export async function runDeploy(ctx: DeployContext): Promise<DeploymentRecord> {
   const batches: typeof toDeploy[] = [];
   for (let i = 0; i < toDeploy.length; i += 3) batches.push(toDeploy.slice(i, i + 3));
   state.referenceTxs ??= [];
+  // Publishing needs no script to run, so each batch is built from the change of the
+  // one before and sent without waiting. All of them are waited for afterwards.
+  // Anything sent before an interruption has to be there before building on it.
+  const landed = async (i: number) => {
+    try {
+      await waitForTx(ctx.provider, (state.referenceTxs as string[])[i]);
+    } catch (e) {
+      (state.referenceTxs as string[]).length = i;
+      await save();
+      throw new Error(`A step did not reach the network; try again. ${e instanceof Error ? e.message : ""}`);
+    }
+  };
+  for (let i = 0; i < state.referenceTxs.length; i++) await landed(i);
+  let coins: UTxO[] | null = null;
   while (state.referenceTxs.length < batches.length) {
     const n = state.referenceTxs.length;
     log(`deploying reference scripts, batch ${n + 1} of ${batches.length}`);
     // The requester pays, so the admin's seed UTxOs are never spent by a deploy.
     // Neither seed may be spent here, even when the requester and the admin are one wallet.
-    const spare = except(await requester.wallet.getUtxos(), state.settingsSeed, state.walletSeed);
-    const tx = await ctx.build(requester, deployReferenceParts(batches[n], refHolder.address), spare);
-    state.referenceTxs.push(await submit(ctx, requester, tx));
+    const publish = async (from: UTxO[]) => {
+      const tx = await ctx.build(requester, deployReferenceParts(batches[n], refHolder.address), except(from, state.settingsSeed, state.walletSeed));
+      const hash = await requester.wallet.submitTx(await requester.wallet.signTx(tx, true));
+      return { hash, after: coinsAfter(from, tx, requester.address) };
+    };
+    let sent;
+    try {
+      sent = await publish(coins ?? (await requester.wallet.getUtxos()));
+    } catch (e) {
+      // Some wallets will not sign against money that is not on the network yet:
+      // wait for it, then ask again.
+      if (!coins || declined(e)) throw e;
+      await landed(n - 1);
+      if (ctx.settleMs) await waitUntilSpendable(ctx.provider, requester.address, state.referenceTxs[n - 1], ctx.settleMs);
+      sent = await publish(await requester.wallet.getUtxos());
+    }
+    coins = sent.after;
+    state.referenceTxs.push(sent.hash);
     await save();
   }
+  for (let i = 0; i < state.referenceTxs.length; i++) await landed(i);
+  if (coins && ctx.settleMs) await waitUntilSpendable(ctx.provider, requester.address, state.referenceTxs[state.referenceTxs.length - 1], ctx.settleMs);
   const refUtxos: UTxO[] = [];
   for (const h of state.referenceTxs) {
     const outs = (await ctx.provider.fetchUTxOs(h)).filter((u) => u.output.address === refHolder.address);
